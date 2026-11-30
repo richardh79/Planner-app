@@ -1,6 +1,7 @@
 // The new app (planner.html) in real Chromium with a fake GitHub API and made-up data.
 // Every section draws at phone and PC width with no sideways scroll and no script error, and each kind of write
-// lands in the right file: an answer, a date clean-up, a block assignment and a to-do.
+// lands in the right file: an answer, a date clean-up, a block assignment and a to-do. A decision card also takes his
+// own typed answer, shows "Sent: ..." with the time, and can be answered again.
 //
 //   node tests/planner.e2e.js [app folder]        SHOTS=<folder> saves screenshots
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || "playwright");
@@ -40,7 +41,8 @@ const PORT = {
   dormant: [{ name: "Some idea", status: "dormant" }], signoffs: []
 };
 const BRIEF = { at: new Date().toISOString(),
-  needs: [{ q: "ask-1", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which interval for the figure?", options: ["keep", "switch"], rec: "keep", detail: { why: "Reviewers asked" } }],
+  needs: [{ q: "ask-1", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which interval for the figure?", options: ["keep", "switch"], rec: "keep", detail: { why: "Reviewers asked" } },
+          { q: "ask-2", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which journal next?", options: ["Journal A", "Journal B"], detail: { why: "The first one said no" } }],
   tiles: [{ id: "aaaa1111", name: "Paper one", pct: 60, flag: "red", state: "working", next: "Running", you: [] }] };
 const b64 = t => Buffer.from(t, "utf8").toString("base64");
 let files, puts, posts;
@@ -116,6 +118,33 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     await page.goto(base + "#week"); await settle();
     await page.click('.wd.show [data-blk], .wd.today [data-blk]'); await page.click('.sheet.on [data-pick="course"]'); await page.waitForTimeout(800);
     ok(wrote("data/plan.jsonl", /"thread":"course"/), vp.name + ": a project goes on a block in plan.jsonl");
+    // A decision card takes his own words as well as a button: same stream, with the card id, the project and the text.
+    await page.goto(base + "#you"); await settle();
+    ok(/Sent · 1/.test(await page.textContent("main")), vp.name + ": the button answer already given is listed under Sent");
+    await page.click('.drow[data-d="ask-2"]');
+    ok(await page.locator("#ownText").isVisible() && await page.locator('[data-own="ask-2"]').isVisible(), vp.name + ": the card has an 'Other / my own answer' box and a Send button");
+    ok(/Other \/ my own answer/.test(await page.textContent(".sheet.on")) && await page.locator('.sheet.on .opts button[data-a="Journal A"]').isVisible(), vp.name + ": the option buttons are still there");
+    let n0 = puts.length; await page.click('[data-own="ask-2"]'); await settle();
+    ok(puts.length === n0, vp.name + ": Send with an empty box writes nothing");
+    await page.fill("#ownText", "Use the second journal, and say why in the cover letter"); await shot("card-typed");
+    const boxIn = await page.evaluate(() => { const r = document.getElementById("ownText").getBoundingClientRect(), b = document.querySelector("[data-own]").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && b.right <= innerWidth && r.width > 150; });
+    ok(boxIn && (await wide()) <= 0, vp.name + ": the box and Send fit the " + vp.name + " width with no sideways scroll");
+    await page.click('[data-own="ask-2"]'); await page.waitForTimeout(800);
+    ok(wrote("data/answers.jsonl", /"q":"ask-2"[^\n]*"a":"Use the second journal, and say why in the cover letter"[^\n]*"project":"Paper one"[^\n]*"custom":true/), vp.name + ": a typed answer is one line in answers.jsonl with the card id, the project and the text");
+    const sl = await page.textContent('.sheet.on .sentline');
+    ok(/^Sent: Use the second journal/.test(sl) && /\d\d:\d\d/.test(sl), vp.name + ": the card shows 'Sent: ...' with the time (" + sl.trim().slice(-22) + ")");
+    ok((await page.inputValue("#ownText")) === "", vp.name + ": the box is cleared and ready for a correction");
+    await shot("card-sent");
+    await page.click(".sheet.on .sh-x"); await settle();
+    ok(/Sent · 2/.test(await page.textContent("main")) && /Sent: Use the second journal/.test(await page.textContent("main")), vp.name + ": the Sent list shows the typed answer");
+    ok(await page.locator('.drow[data-d="ask-2"]').count() === 0, vp.name + ": the answered card no longer counts as waiting");
+    await page.click('.drow[data-s="ask-2"]'); await page.fill("#ownText", "Correction: Journal B"); await page.click('[data-own="ask-2"]'); await page.waitForTimeout(800);
+    ok(puts.filter(x => x.path === "data/answers.jsonl").pop().text.split("\n").filter(l => /"q":"ask-2"/.test(l)).length === 2 &&
+       /Sent: Correction: Journal B/.test(await page.textContent('.sheet.on .sentline')), vp.name + ": a card can be answered again from the Sent list");
+    await page.click(".sheet.on .sh-x");
+    await page.click('.fold[data-fold] > b'); await page.click('.drow[data-d="q-one"]'); await page.fill("#ownText", "Give it a day, but not before Thursday"); await page.click('[data-own="q-one"]'); await page.waitForTimeout(800);
+    ok(wrote("data/answers.jsonl", /"q":"q-one"[^\n]*"custom":true/) && posts.some(p => /^Answer: Small project/.test(p.title) && /Give it a day, but not before Thursday/.test(p.body)), vp.name + ": a typed answer to a board question also opens its Answer issue");
+    await page.click(".sheet.on .sh-x");
     await page.click("#fab"); await page.fill("#aText", "Buy printer ink"); await page.click('[data-addgo="todo"]'); await page.waitForTimeout(800);
     ok(wrote("data/todos.jsonl", /Buy printer ink/), vp.name + ": a to-do goes to todos.jsonl");
     await page.click("#fresh"); await page.waitForTimeout(800);

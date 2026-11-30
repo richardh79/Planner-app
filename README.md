@@ -17,7 +17,9 @@ sections:
 - **Projects.** Every project as one card, and one page per project.
 - **Week.** The timetable, with a project assigned to a block by one tap.
 - **For you.** Decisions, your own tasks and your to-dos for the projects in
-  work. Past dates, reminders and items from parked work sit folded under
+  work. A decision card has its option buttons and a box for your own answer;
+  what you send stays on the card as "Sent: ..." with the time, listed under
+  Sent for a week, and can be answered again. Past dates, reminders and items from parked work sit folded under
   "Not for today".
 - **More.** The connection, notifications, the send queue and Repair.
 

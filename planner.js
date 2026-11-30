@@ -6,6 +6,10 @@
 
 var PORT = get("pj.port", null), BRIEF = get("pj.brief", null);
 var ANS = get("brief.answered", {});          // answered here; hidden until the PC drops them
+/* What he typed or tapped on a decision card, with a copy of the card, so the card can still say "Sent: ..." and be
+   answered again. Kept for a week on this device only. */
+var SENT = get("planner.sent", {});
+Object.keys(SENT).forEach(function(k){ if(!SENT[k] || !SENT[k].d || Date.now() - new Date(SENT[k].at).getTime() > 7 * 864e5) delete SENT[k]; });
 var cFilter = null;                            // counts row: null | dec | late | work
 var pFilter = getRaw("pl.pfilter") || "active";
 var weekDay = new Date().getDay();
@@ -549,6 +553,10 @@ function vYou(M){
     html += group(k, M.D.filter(function(d){ return d.kind === k && !d.later; }));
   });
   if(!html) html = '<p class="empty">Nothing waits on you. The projects are moving on their own.</p>';
+  var sentList = Object.keys(SENT).map(function(k){ return SENT[k]; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; });
+  if(sentList.length) html += '<h2>Sent · ' + sentList.length + '</h2><div class="box">' + sentList.map(function(s){
+    return '<button class="drow" data-s="' + esc(s.d.q) + '"><span class="mark k-' + s.d.kind + '">✓</span><span style="min-width:0"><span class="dlab any">' +
+      esc(dLabel(s.d.text, s.d.detail && s.d.detail.label)) + '</span><br><span class="dsub any">' + esc(s.d.project) + ' · Sent: ' + esc(s.a) + ' · ' + esc(stamp(s.at)) + '</span></span><span class="dright">›</span></button>'; }).join("") + '</div>';
   var later = M.D.filter(function(d){ return d.later; });
   if(later.length){
     html += '<div class="fold" data-fold role="button" tabindex="0"><b>Not for today (' + later.length + ')</b><div class="fold-body">' +
@@ -570,8 +578,9 @@ function vMore(){
 }
 
 /* ---------- writes ---------- */
-function answerLine(q, a){
+function answerLine(q, a, extra){
   var o = {q:q, a:a, at:new Date().toISOString(), via:"app"};
+  if(extra) Object.keys(extra).forEach(function(k){ o[k] = extra[k]; });
   queue.push({kind:"answer", line:JSON.stringify(o)}); put(K.queue, queue);
   ANS[q] = Date.now(); put("brief.answered", ANS);
 }
@@ -615,7 +624,23 @@ function noteRichard(text){
   put(K.queue, queue); UI.afterWrite("Sent to Richard. He reads it at his next round.");
   return true;
 }
+/* His own words on a decision card go into the same stream as a button: one line in answers.jsonl with the card's id, the
+   project and the text, so the round that reads answers.jsonl picks it up and passes it to the project. */
+function snapOf(d){
+  var s = {q:d.q, via:d.via, kind:d.kind, pid:d.pid, project:d.project, text:d.text, options:d.options, rec:d.rec, detail:d.detail};
+  if(d.via === "q") s.ref = d.ref;
+  return s;
+}
+function sendOwn(d, text){
+  text = String(text || "").trim(); if(!text) return false;
+  var extra = {project:d.project || "", pid:d.pid || null, custom:true};
+  SENT[d.q] = {a:text, at:new Date().toISOString(), d:snapOf(d)}; put("planner.sent", SENT);
+  if(d.via === "q") answerQ(d.ref, text, extra);          // files the answer and opens the Answer issue, as a button does
+  else { answerLine(d.q, text, extra); UI.afterWrite("Sent."); }
+  return true;
+}
 function doAct(d, a){
+  if(d.kind === "question" || d.kind === "go"){ SENT[d.q] = {a:a, at:new Date().toISOString(), d:snapOf(d)}; put("planner.sent", SENT); }
   if(d.via === "brief") answerLine(d.q, a);
   else if(d.via === "q") answerQ(d.ref, a);
   else if(d.via === "todo"){ doneTodo(d.ref.id); closeSheet(); return; }
@@ -651,11 +676,15 @@ function decisionSheet(d){
   add("By", t.by ? esc(fmtS(t.by)) + (dd(t.by, localDay()) >= 0 ? " (" + dd(t.by, localDay()) + " d left)" : ' <span class="chip bad">passed</span>') : "");
   if(d.rec) add("Richard", "recommends " + esc(d.rec));
   var btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '" class="' + (o === d.rec ? "rec" : "") + '">' + esc(o) + '</button>'; }).join("") + '<button data-close>Later</button>';
+  var sent = SENT[d.q] ? '<p class="sentline" data-sent="' + esc(d.q) + '">Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">· ' + esc(stamp(SENT[d.q].at)) + '</span></p>' : "";
+  var own = (d.kind === "question" || d.kind === "go") ?
+    '<div class="own"><label for="ownText">Other / my own answer</label><textarea id="ownText" rows="3" dir="auto" placeholder="Type your own answer"></textarea>' +
+    '<button class="btn pri" data-own="' + esc(d.q) + '">Send</button></div>' : "";
   var note = d.plan ? "Done tells the project's window; it checks the evidence and records the step." :
              d.kind === "go" ? "A critical step: nothing happens until you answer." :
              d.kind === "question" && !t.why ? "The session gave only the question; ask Richard for more if it is not clear." : "";
   openSheet('<div class="sh-k">' + esc(KIND[d.kind].replace(/s$/, "")) + '</div><div class="sh-t any">' + esc(d.kind === "date" ? d.text : dLabel(d.text, t.label)) + '</div>' +
-    '<dl class="kv">' + kv.join("") + '</dl><div class="opts" data-q="' + esc(d.q) + '">' + btn + '</div>' + (note ? '<p class="note">' + note + '</p>' : ""));
+    '<dl class="kv">' + kv.join("") + '</dl>' + sent + '<div class="opts" data-q="' + esc(d.q) + '">' + btn + '</div>' + own + (note ? '<p class="note">' + note + '</p>' : ""));
 }
 function pickList(sel){
   var M = plModel(), list = M.projects.filter(function(x){ return x.th && !isClosed(x) && (!x.path || activePath(x.th) || x.th.critical); });
@@ -715,7 +744,14 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-pf]"))){ pFilter = x.dataset.pf; putRaw("pl.pfilter", pFilter); plDraw(); return; }
   if((x = t.closest("[data-fold]")) && !t.closest(".card") && !t.closest(".fold-body")){ x.classList.toggle("open"); return; }
   if((x = t.closest("[data-d]"))){ var d = plModel().D.filter(function(z){ return z.q === x.dataset.d; })[0]; if(d) decisionSheet(d); return; }
-  if((x = t.closest(".opts [data-a]"))){ var q = x.parentNode.dataset.q, dd2 = plModel().D.filter(function(z){ return z.q === q; })[0]; if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
+  if((x = t.closest("[data-s]"))){ var sn = SENT[x.dataset.s]; if(sn) decisionSheet(sn.d); return; }
+  if((x = t.closest("[data-own]"))){
+    var oq = x.dataset.own, od = plModel().D.filter(function(z){ return z.q === oq; })[0] || (SENT[oq] && SENT[oq].d), ta = $("ownText");
+    if(!od || !ta) return;
+    if(!ta.value.trim()){ ta.focus(); return; }
+    x.disabled = true; sendOwn(od, ta.value); decisionSheet(od); return;
+  }
+  if((x = t.closest(".opts [data-a]"))){ var q = x.parentNode.dataset.q, dd2 = plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
   if((x = t.closest("[data-doc]"))){
     var px = plModel().projects.filter(function(z){ return z.id === $("main").dataset.pid; })[0], r = px ? recOf(px) : {};
     openSheet('<div class="sh-k">' + esc(px ? px.name : "") + '</div><div class="sh-t">' + (x.dataset.doc === "plan" ? "Plan" : "Status report") + '</div><pre class="doc">' + esc(x.dataset.doc === "plan" ? r.doc_plan : r.doc_status) + '</pre>');
