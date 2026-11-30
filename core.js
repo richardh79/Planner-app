@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-11-19.4";   // bumped on every publish, checked against version.json
+var BUILD = "2026-11-30.1";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -857,8 +857,9 @@ function todaysQuestion(){
 
 function qNumber(q){ var all=qList(); for(var i=0;i<all.length;i++) if(all[i].id===q.id) return i+1; return 0; }
 
-function answerQ(q, a){
+function answerQ(q, a, extra){
   var o={q:q.id, a:a, at:new Date().toISOString(), via:WHERE};
+  if(extra) Object.keys(extra).forEach(function(k){ o[k]=extra[k]; });
   answers[q.id]=o; qSkip=0;
   queue.push({kind:"answer", line:JSON.stringify(o)});
   queue.push({kind:"issue", title:"Answer: "+q.q.slice(0,200),

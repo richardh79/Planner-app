@@ -7,7 +7,7 @@ shipped and was found by a person instead of by a check.
 |---|---|
 | `logic.unit.js` | A block assignment survives the timetable being edited. |
 | `names.js` | Every name a page uses is defined by its scripts or the browser. Run it after moving code between files. Needs `npm i acorn eslint-scope`. |
-| `planner.e2e.js` | The app (planner.html) at phone and PC width: every section draws with no sideways scroll, the PC project and its Planner path are one card, and an answer, a date clean-up, a block assignment and a to-do each land in the right file; the old addresses (index, desktop, brief, projects) hold no screen of their own and open the app. |
+| `planner.e2e.js` | The app (planner.html) at phone and PC width: every section draws with no sideways scroll, the PC project and its Planner path are one card, and an answer, a date clean-up, a block assignment and a to-do each land in the right file; the old addresses (index, desktop, brief, projects) hold no screen of their own and open the app. A decision card takes his own typed answer into `answers.jsonl` with the card id, the project and the text, shows "Sent: ..." with the time, fits both widths, and can be answered again. |
 
 Run them before publishing:
 
