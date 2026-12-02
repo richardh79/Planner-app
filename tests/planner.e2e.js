@@ -88,7 +88,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
     reset();
-    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" });
+    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
     const page = await ctx.newPage(), errors = [];
     page.on("pageerror", e => errors.push(String(e)));
     await page.route("https://api.github.com/**", route => {
@@ -124,6 +124,25 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await page.goto(base + "#" + r); await settle();
       ok(!(await broken()) && (await wide()) <= 0, vp.name + ": " + r + " draws, no sideways scroll");
       await shot(r);
+    }
+    // Theme: follows the phone by default, can be set to Bright or Dark, and the choice survives a reload.
+    {
+      const th = () => page.evaluate(() => document.documentElement.dataset.theme);
+      ok(await th() === "dark", vp.name + ": dark scheme gives the dark theme");
+      await page.emulateMedia({ colorScheme: "light" }); await settle();
+      ok(await th() === "light", vp.name + ": light scheme gives the bright theme at once");
+      await page.goto(base + "#more"); await page.waitForSelector("[data-look]"); await settle();
+      ok(await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": More shows Follow phone as chosen");
+      await page.click('[data-look="dark"]'); await settle();
+      ok(await th() === "dark" && await page.getAttribute('[data-look="dark"]', "aria-pressed") === "true", vp.name + ": choosing Dark under a light scheme gives dark");
+      await page.reload(); await page.waitForSelector("[data-look]");
+      ok(await th() === "dark", vp.name + ": the Dark choice survives a reload");
+      await page.click('[data-look="auto"]'); await settle();
+      ok(await th() === "light", vp.name + ": Follow phone returns to the light scheme");
+      await page.click('[data-look="light"]'); await page.emulateMedia({ colorScheme: "dark" }); await settle();
+      ok(await th() === "light", vp.name + ": Bright holds under a dark scheme");
+      await page.click('[data-look="auto"]'); await settle();
+      ok(await th() === "dark", vp.name + ": Follow phone returns to the dark scheme");
     }
     await page.goto(base + "#projects"); await settle();
     ok(await page.$('.card[href="#p/aaaa1111"]') !== null, vp.name + ": the PC project and its Planner path are one card");

@@ -453,7 +453,7 @@ function schedule(x){
   function X(s){ return 10 + (W - 20) * (dd(s, lo) + 1) / span; }
   var s = '<svg viewBox="0 0 ' + W + ' 96" width="' + W + '" height="96" role="img" aria-label="Schedule">';
   s += '<line x1="10" y1="30" x2="' + (W - 10) + '" y2="30" stroke="var(--line)" stroke-width="2"/>';
-  if(p50 && p85) s += '<rect x="' + X(p50) + '" y="22" width="' + Math.max(3, X(p85) - X(p50)) + '" height="16" rx="4" fill="' + (x.late ? "#f8717140" : "#34d39940") + '"/>';
+  if(p50 && p85) s += '<rect x="' + X(p50) + '" y="22" width="' + Math.max(3, X(p85) - X(p50)) + '" height="16" rx="4" fill="' + (x.late ? "color-mix(in srgb,var(--bad) 25%,transparent)" : "color-mix(in srgb,var(--good) 25%,transparent)") + '"/>';
   s += '<line x1="' + X(td) + '" y1="12" x2="' + X(td) + '" y2="46" stroke="var(--accent)" stroke-width="2"/><text x="' + X(td) + '" y="9" fill="var(--accent)" font-size="11" text-anchor="middle">today</text>';
   if(due) s += '<path d="M' + X(due) + ' 18 l0 24 M' + X(due) + ' 18 l9 4 l-9 4" stroke="var(--ink)" stroke-width="2" fill="var(--ink)"/>';
   s += '<text x="10" y="58" fill="var(--dim)" font-size="11">' + esc(fmtS(lo)) + '</text>';
@@ -646,6 +646,7 @@ function vMore(){
     '<div class="box"><h3>Connection</h3><div class="f"><label>Private repository (owner/name)</label><input id="mRepo" value="' + esc(REPO()) + '" autocomplete="off"></div>' +
     '<div class="f"><label>Access token' + (token ? " (one is saved on this device)" : "") + '</label><input id="mTok" type="password" placeholder="' + (token ? "Leave empty to keep it" : "Paste the token") + '" autocomplete="off"></div>' +
     '<button class="btn pri" data-save="1">Save</button><p class="note">The token stays on this device only.</p></div>' +
+    '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow phone"],["light","Bright"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
     '<div class="box"><h3>Notifications</h3><div id="pushWrap"></div></div>' +
     '<div class="box"><h3>Sending</h3><p>' + (queue.length ? queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send." : "Everything is sent.") + '</p>' +
     '<div class="btns" style="margin-top:8px"><button class="btn" data-flush="1">Send now</button><button class="btn" data-repair="1">Repair this app</button></div></div></div>';
@@ -869,6 +870,7 @@ document.addEventListener("click", function(ev){
     if(tk){ token = tk; put(K.tok, tk); }
     plToast("Saved."); plLoad(); return;
   }
+  if((x = t.closest("[data-look]"))){ window.plTheme.set(x.getAttribute("data-look")); vMore(); return; }
   if(t.closest("[data-flush]")){ flushQueue().then(function(){ plToast(queue.length ? "Still waiting: no connection." : "Everything is sent."); plDraw(); }); return; }
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
