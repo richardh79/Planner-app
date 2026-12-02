@@ -88,7 +88,9 @@ function plModel(){
   var tiles = (BRIEF && BRIEF.tiles) || [], tmap = {};
   tiles.forEach(function(t){ tmap[t.id] = t; });
   var projects = P.map(function(p){ return {id:p.id, name:p.name, p:p, t:tmap[p.id] || null, th:p.thread ? T(p.thread) : null}; });
-  tiles.forEach(function(t){ if(!projects.some(function(x){ return x.id === t.id; })) projects.push({id:t.id, name:t.name, p:null, t:t, th:null}); });
+  var have = {};
+  projects.forEach(function(x){ have[x.id] = 1; });
+  tiles.forEach(function(t){ if(!have[t.id]){ have[t.id] = 1; projects.push({id:t.id, name:t.name, p:null, t:t, th:null}); } });
   var used = {};
   projects.forEach(function(x){ if(x.th) used[x.th.id] = 1; });
   board.threads.forEach(function(t){
@@ -148,8 +150,10 @@ function plModel(){
   D.sort(function(a, b){ return order[a.kind] - order[b.kind]; });
   /* "For you" and Today show only what belongs to a project in work on the PC. Past dates, reminders and
      anything from a Planner path or a closed project are kept, folded, under "Not for today". */
+  var byId = {};
+  projects.forEach(function(x){ if(!byId[x.id]) byId[x.id] = x; });
   D.forEach(function(d){
-    var x = d.pid ? projects.filter(function(p){ return p.id === d.pid; })[0] : null;
+    var x = d.pid ? byId[d.pid] : null;
     var ongoing = d.kind === "go" || d.kind === "todo" || (x && !x.path && !isClosed(x));
     /* A task belongs to today only while a window works in its project; a resting or submitted project keeps
        its tasks folded. Questions and Go calls always show. */
@@ -158,7 +162,9 @@ function plModel(){
        behind the session, and "For you" must hold only what a session or he himself has asked for. */
     d.later = d.kind === "date" || d.kind === "reminder" || !ongoing || resting || !!d.plan;
   });
-  projects.forEach(function(x){ x.dec = D.filter(function(d){ return d.pid === x.id && d.kind !== "date"; }); x.light = lightOf(x); x.late = lateOf(x); });
+  var decOfP = {};
+  D.forEach(function(d){ if(d.pid && d.kind !== "date") (decOfP[d.pid] = decOfP[d.pid] || []).push(d); });
+  projects.forEach(function(x){ x.dec = decOfP[x.id] || []; x.light = lightOf(x); x.late = lateOf(x); });
   return {projects:projects, D:D, byThread:byThread};
 }
 function decOf(q){ return plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); }
@@ -365,7 +371,6 @@ function vToday(M){
       '<span class="bd" style="--a:var(' + (b[3] || "--neutral") + ')"><span class="bn any">' + esc(b[1]) + '</span><br>' +
       '<span class="bp any' + (b[6] && !th2 ? " empty" : "") + '">' + esc(th2 ? th2.n : b[6] ? "Empty: tap to put a project on it" : (b[2] || "")) + '</span></span></button>';
   }).join("") : '<p class="empty">No blocks today.</p>') + '</div>';
-  var work = M.projects.filter(function(x){ return x.light === "working"; });
   var right = "";
   var late = M.projects.filter(function(x){ return x.late && !isClosed(x) && !standOf(x).rest; });
   var soon = M.projects.filter(function(x){ var d = recOf(x).dates || {}; return d.due && dd(d.due, localDay()) >= 0 && dd(d.due, localDay()) <= 7 && !isClosed(x); });
@@ -526,7 +531,7 @@ function stageBlocks(x, r){
 function vProject(M, id){
   var x = M.projects.filter(function(z){ return z.id === id; })[0];
   if(!x){ $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a><p class="empty">This project is not in the latest data.</p>'; return; }
-  var r = recOf(x), v = pctOf(x), out = [];
+  var r = recOf(x), v = pctOf(x), out = [], now = x.dec.filter(function(z){ return !z.later; });
   var win = '<span class="light ' + x.light + '"><i></i>' + LIGHT[x.light] + (x.t && x.t.heard ? " · heard " + ago(x.t.heard) : "") + '</span>';
   if(x.p && x.p.claude) win += '<a class="go" href="' + esc(x.p.claude) + '" target="_blank" rel="noopener">Open in Claude</a>';
   if(x.light === "off") win += '<span>Ask Richard when you want work done here.</span>';
@@ -536,8 +541,8 @@ function vProject(M, id){
       (c.outcome ? '<p class="any">' + esc(c.outcome) + '</p>' : "") + '<p class="dsub" style="margin-top:6px">' + (c.left ? c.left + " step" + (c.left > 1 ? "s" : "") + " left" : "Nothing left") + '</p>' +
       (c.left_titles || []).map(function(t){ return '<div class="li any">' + esc(t) + '</div>'; }).join("") +
       (c.restart ? '<p class="note any">Restart when: ' + esc(c.restart) + '</p>' : "") + '</div>');
-  } else if(x.dec.some(function(z){ return !z.later; })){
-    out.push('<div class="box needs wide"><h3>Needs you · ' + x.dec.filter(function(z){ return !z.later; }).length + '</h3>' + x.dec.filter(function(z){ return !z.later; }).map(function(d){ return drow(d, false); }).join("") + '</div>');
+  } else if(now.length){
+    out.push('<div class="box needs wide"><h3>Needs you · ' + now.length + '</h3>' + now.map(function(d){ return drow(d, false); }).join("") + '</div>');
   }
   /* One picture of the project on every page: the same word, percentage and next step as its card and as Today.
      What the written plan says (schedule, steps, risks, past decisions) is kept below, folded, because a plan is
