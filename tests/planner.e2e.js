@@ -144,6 +144,43 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await page.click('[data-look="auto"]'); await settle();
       ok(await th() === "dark", vp.name + ": Follow phone returns to the dark scheme");
     }
+    // The header control: on every screen, four choices, 44 px tall on the phone, in step with the Look box in More.
+    {
+      const th = () => page.evaluate(() => document.documentElement.dataset.theme);
+      await page.emulateMedia({ colorScheme: "dark" });
+      for (const r of ["today", "projects", "week", "you", "more"]) {
+        await page.goto(base + "#" + r); await settle();
+        ok(await page.isVisible("#theme"), vp.name + ": the theme control shows on " + r);
+      }
+      ok((await page.$$eval("#theme option", o => o.map(e => e.value))).join() === "auto,light,mid,dark" && await page.getAttribute("#theme", "aria-label") === "Theme", vp.name + ": the control offers Follow phone, Bright, Middle, Dark");
+      if (vp.name === "phone") ok((await page.$eval("#theme", e => e.getBoundingClientRect().height)) >= 44, vp.name + ": the control is at least 44 px tall");
+      await page.selectOption("#theme", "mid"); await settle();
+      ok(await th() === "mid" && await page.evaluate(() => document.querySelector("meta[name=theme-color]").content) === "#2b3140", vp.name + ": choosing Middle sets the mid theme and its colour");
+      await page.reload(); await page.waitForSelector("#theme"); await settle();
+      ok(await th() === "mid" && await page.inputValue("#theme") === "mid", vp.name + ": the Middle choice survives a reload");
+      await page.goto(base + "#more"); await page.waitForSelector("[data-look]"); await settle();
+      ok(await page.getAttribute('[data-look="mid"]', "aria-pressed") === "true", vp.name + ": the Look box shows Middle after the header choice");
+      await page.click('[data-look="light"]'); await settle();
+      ok(await th() === "light" && await page.inputValue("#theme") === "light", vp.name + ": a Look button updates the header control");
+      await page.selectOption("#theme", "auto"); await settle();
+      ok(await th() === "dark" && await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": Follow phone from the header follows a dark phone");
+      await page.emulateMedia({ colorScheme: "light" }); await settle();
+      ok(await th() === "light", vp.name + ": Follow phone follows a light phone");
+      await page.emulateMedia({ colorScheme: "dark" }); await settle();
+    }
+    // Today: sessions at work, and everything waiting on others.
+    {
+      await page.goto(base); await page.waitForSelector(".now"); await settle();
+      const box = h => page.evaluate(h => { const b = [...document.querySelectorAll(".box")].find(e => e.querySelector("h3") && e.querySelector("h3").textContent.startsWith(h)); return b ? b.textContent : ""; }, h);
+      const wt = await box("Working today"), wg = await box("Waiting");
+      ok(/Working today · 3/.test(wt) && /Paper one/.test(wt) && /Paper A/.test(wt) && /Paper B/.test(wt) && !/Paper C|Paper D|Bank E/.test(wt), vp.name + ": Working today lists the working and idle sessions only");
+      ok(await page.$('main a[href="#p/bbbb2222"] .light.idle') !== null && /Submitted/.test(wt) && /Running/.test(wt), vp.name + ": each row has the state dot and a short status line");
+      ok(/Waiting · 4/.test(wg) && /Paper A/.test(wg) && /Journal X/.test(wg) && /Paper C/.test(wg) && /Revision/.test(wg), vp.name + ": Waiting lists the papers at journals");
+      ok(/Co-author/.test(wg) && /Dr Someone/.test(wg) && !/Bank E/.test(wg) && !/Waiting on others/.test(await page.textContent("main")), vp.name + ": Waiting adds other waits and board threads, not the teaching bank");
+      ok(await page.$('main a[href="#t/wait"]') !== null, vp.name + ": a board thread still links to its page");
+      ok((await wg.match(/Paper A/g)).length === 1, vp.name + ": a journal wait is not repeated");
+      ok(!(await broken()) && (await wide()) <= 0, vp.name + ": Today with the new boxes draws, no sideways scroll");
+    }
     await page.goto(base + "#projects"); await settle();
     ok(await page.$('.card[href="#p/aaaa1111"]') !== null, vp.name + ": the PC project and its Planner path are one card");
     ok((await page.$$('.card[href="#t/p1"]')).length === 0, vp.name + ": no second card for the same project");

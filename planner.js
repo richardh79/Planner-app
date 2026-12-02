@@ -333,6 +333,38 @@ function pathCard(x){
     (t.next ? '<div class="next any">Next: ' + esc(t.next) + '</div>' : "") + '</a>';
 }
 
+/* Rows shared by Today and Projects: windows open and at work, and the papers waiting on journals. */
+function runningNow(live){
+  var run = live.filter(function(x){ var w = x.p && x.p.window ? x.p.window.state : null; return w === "working" || w === "idle"; });
+  return run.sort(function(a, b){
+    var wa = a.p.window.state === "working" ? 0 : 1, wb = b.p.window.state === "working" ? 0 : 1;
+    return wa - wb || String(b.p.window.last_seen || "").localeCompare(String(a.p.window.last_seen || ""));
+  });
+}
+function journalWaits(live){ return live.filter(function(x){ var s = stageOf(x); return s && WAITING[s.key] && (x.p.type === "paper" || !!s.journal); }); }
+function wjRow(x){
+  var s = stageOf(x), priv = isPrivate(x);
+  var bits = [s.label, !priv && s.journal, !priv && s.ms, s.date && !priv ? fmtS(s.date) : "", !priv && s.due ? "due " + fmtS(s.due) : ""].filter(Boolean);
+  return '<a class="li wjrow" href="#p/' + esc(x.id) + '"><b class="any">' + esc(x.name) + '</b><span class="dsub any">' + bits.map(esc).join(" · ") + '</span>' + (standOf(x).word === "Needs you" ? '<span class="chip warn">Needs you</span>' : "") + '</a>';
+}
+/* What a project is on: its stage when the PC gives one, else the session's next step. */
+function shortStatus(x){ var s = stageOf(x); return s ? s.label : (x.t && x.t.next) || (x.p && x.p.next) || ""; }
+var WK2 = {journal:"Journal", "co-author":"Co-author", budget:"Budget", project:"Another project", other:"Other"};
+/* Everything waiting on someone else: journals first, then other waits from each plan, then board threads. */
+function waitingOthers(M){
+  var live = M.projects.filter(function(x){ return !isClosed(x); }), td = localDay();
+  var jw = journalWaits(live).sort(function(a, b){ return String(stageOf(a).date || "~").localeCompare(String(stageOf(b).date || "~")); });
+  var others = [];
+  live.forEach(function(x){
+    var w = x.path ? null : recOf(x).waits_on, inJ = jw.indexOf(x) >= 0;
+    if(!Array.isArray(w)) return;
+    w.forEach(function(k){ if(k.kind !== "author" && !(k.kind === "journal" && inJ)) others.push({x:x, k:k, d:k.since ? dd(td, k.since) : -1}); });
+  });
+  others.sort(function(a, b){ return b.d - a.d; });
+  var th = board.threads.filter(needsChase).sort(function(a, b){ return clockDays(b) - clockDays(a); });
+  return {jw:jw, others:others, th:th, n:jw.length + others.length + th.length};
+}
+
 /* ---------- Today ---------- */
 function vToday(M){
   var now = new Date(), cur = curBlock(), nx = nextBlock(), t = nowMin(), html = "";
@@ -354,6 +386,13 @@ function vToday(M){
   var top = M.D.filter(function(d){ return !d.later; }), n = top.length;
   var left = '<div class="box needs"><h3>For you · ' + n + (n > 3 ? '<a href="#you">all ›</a>' : "") + '</h3>' +
     (n ? top.slice(0, 3).map(function(d){ return drow(d, true); }).join("") : '<p class="empty">Nothing waits on you.</p>') + '</div>';
+  var run = runningNow(M.projects.filter(function(x){ return !isClosed(x); }));
+  left += '<div class="box" style="margin-top:10px"><h3>Working today · ' + run.length + '</h3>' + (run.length ? run.map(function(x){
+    var w = x.p.window, st = shortStatus(x);
+    return '<a class="li" href="#p/' + esc(x.id) + '" style="text-decoration:none;color:inherit;align-items:flex-start">' +
+      '<span class="light ' + (w.state === "working" ? "working" : "idle") + '" style="margin-top:3px"><i></i></span><span class="any" style="flex:1;min-width:0"><b>' + esc(x.name) + '</b><br>' +
+      '<span class="dsub">' + (w.state === "working" ? "Working" : "Idle") + (w.last_seen ? ' · ' + esc(agoLocal(w.last_seen)) : "") + (st ? ' · ' + esc(st) : "") + '</span></span></a>'; }).join("") :
+    '<p class="empty">No session is working now.</p>') + '</div>';
   /* Every project with an open window, whatever it is doing: what it is on and when it last spoke. */
   var open = M.projects.filter(function(x){ return !x.path && x.t && x.t.state && x.t.state !== "off"; });
   left += '<div class="box" style="margin-top:10px"><h3>Open now · ' + open.length + '<a href="#projects">all projects ›</a></h3>' +
@@ -380,11 +419,13 @@ function vToday(M){
       soon.filter(function(x){ return late.indexOf(x) < 0; }).map(function(x){
       return '<a class="li" href="#p/' + esc(x.id) + '" style="text-decoration:none;color:inherit"><span class="chip">due ' + esc(fmtS(recOf(x).dates.due)) + '</span><span class="any">' + esc(x.name) + '</span></a>'; }).join("") + '</div>';
   }
-  var waits = board.threads.filter(needsChase).sort(function(a, b){ return clockDays(b) - clockDays(a); });
-  if(waits.length){
-    right += '<div class="box" style="margin-top:10px"><h3>Waiting on others · ' + waits.length + '</h3>' + waits.slice(0, 4).map(function(th3){
-      return '<a class="li" href="#t/' + esc(th3.id) + '" style="text-decoration:none;color:inherit"><span class="chip warn">' + clockDays(th3) + ' d</span><span class="any">' + esc(cleanWho(th3)) + ': ' + esc(th3.short || th3.n) + '</span></a>'; }).join("") + '</div>';
-  }
+  var W = waitingOthers(M), more = W.th.length - 4;
+  right += '<div class="box" style="margin-top:10px"><h3>Waiting · ' + W.n + '</h3>' + (W.n ? W.jw.map(wjRow).join("") + W.others.map(function(o){
+    var priv = isPrivate(o.x), since = o.k.since && !priv ? "since " + fmtS(o.k.since) : "";
+    return '<a class="li wjrow" href="#p/' + esc(o.x.id) + '"><b class="any">' + esc(o.x.name) + '</b><span class="dsub any">' + esc([WK2[o.k.kind] || "Other", since].filter(Boolean).join(" · ")) + '</span></a>'; }).join("") +
+    W.th.slice(0, 4).map(function(th3){
+    return '<a class="li" href="#t/' + esc(th3.id) + '" style="text-decoration:none;color:inherit"><span class="chip warn">' + clockDays(th3) + ' d</span><span class="any">' + esc(cleanWho(th3)) + ': ' + esc(th3.short || th3.n) + '</span></a>'; }).join("") +
+    (more > 0 ? '<p class="note">and ' + more + ' more</p>' : "") : '<p class="empty">Nothing waits on others.</p>') + '</div>';
   html += '<div class="tgrid"><div>' + left + '</div><div>' + right + '</div></div>';
   $("main").innerHTML = html;
 }
@@ -417,20 +458,12 @@ function vProjects(M){
       (s.pace ? '<div class="dsub any">' + esc(s.pace) + '</div>' : "") + '</div>';
   }).join("");
   var dorm = (PORT && PORT.dormant) || [];
-  var running = live.filter(function(x){ var w = x.p && x.p.window ? x.p.window.state : null; return w === "working" || w === "idle"; });
-  running.sort(function(a, b){
-    var wa = a.p.window.state === "working" ? 0 : 1, wb = b.p.window.state === "working" ? 0 : 1;
-    return wa - wb || String(b.p.window.last_seen || "").localeCompare(String(a.p.window.last_seen || ""));
-  });
-  var wj = live.filter(function(x){ var s = stageOf(x); return s && WAITING[s.key] && (x.p.type === "paper" || !!s.journal); });
+  var running = runningNow(live), wj = journalWaits(live);
   var runStrip = running.length ? '<div class="strip"><h3>Running now</h3><div class="srow">' + running.map(function(x){
     var w = x.p.window, ls = w.last_seen;
     return '<a class="srun" href="#p/' + esc(x.id) + '"><span class="light ' + (w.state === "working" ? "working" : "idle") + '" title="' + (w.state === "working" ? "Working" : "Idle") + '"><i></i></span>' +
       '<b class="any">' + esc(x.name) + '</b>' + (ls ? '<span class="dsub">' + esc(agoLocal(ls)) + '</span>' : "") + '</a>'; }).join("") + '</div></div>' : "";
-  var waitBox = wj.length && !cFilter ? '<div class="box wj"><h3>Waiting on journals · ' + wj.length + '</h3>' + wj.map(function(x){
-    var s = stageOf(x), priv = isPrivate(x);
-    var bits = [s.label, !priv && s.journal, !priv && s.ms, s.date && !priv ? fmtS(s.date) : "", !priv && s.due ? "due " + fmtS(s.due) : ""].filter(Boolean);
-    return '<a class="li wjrow" href="#p/' + esc(x.id) + '"><b class="any">' + esc(x.name) + '</b><span class="dsub any">' + bits.map(esc).join(" · ") + '</span>' + (standOf(x).word === "Needs you" ? '<span class="chip warn">Needs you</span>' : "") + '</a>'; }).join("") + '</div>' : "";
+  var waitBox = wj.length && !cFilter ? '<div class="box wj"><h3>Waiting on journals · ' + wj.length + '</h3>' + wj.map(wjRow).join("") + '</div>' : "";
   /* a row that also needs him stays in the grid, so a decision is never hidden behind the journals list */
   if(!cFilter) shown = shown.filter(function(x){ var s = stageOf(x); return !(s && WAITING[s.key]) || standOf(x).word === "Needs you"; });
   $("main").innerHTML = runStrip + waitBox + (goals ? '<div class="goals">' + goals + '</div>' : "") +
@@ -646,7 +679,7 @@ function vMore(){
     '<div class="box"><h3>Connection</h3><div class="f"><label>Private repository (owner/name)</label><input id="mRepo" value="' + esc(REPO()) + '" autocomplete="off"></div>' +
     '<div class="f"><label>Access token' + (token ? " (one is saved on this device)" : "") + '</label><input id="mTok" type="password" placeholder="' + (token ? "Leave empty to keep it" : "Paste the token") + '" autocomplete="off"></div>' +
     '<button class="btn pri" data-save="1">Save</button><p class="note">The token stays on this device only.</p></div>' +
-    '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow phone"],["light","Bright"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
+    '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow phone"],["light","Bright"],["mid","Middle"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
     '<div class="box"><h3>Notifications</h3><div id="pushWrap"></div></div>' +
     '<div class="box"><h3>Sending</h3><p>' + (queue.length ? queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send." : "Everything is sent.") + '</p>' +
     '<div class="btns" style="margin-top:8px"><button class="btn" data-flush="1">Send now</button><button class="btn" data-repair="1">Repair this app</button></div></div></div>';
@@ -870,7 +903,7 @@ document.addEventListener("click", function(ev){
     if(tk){ token = tk; put(K.tok, tk); }
     plToast("Saved."); plLoad(); return;
   }
-  if((x = t.closest("[data-look]"))){ window.plTheme.set(x.getAttribute("data-look")); vMore(); return; }
+  if((x = t.closest("[data-look]"))){ setLook(x.getAttribute("data-look")); return; }
   if(t.closest("[data-flush]")){ flushQueue().then(function(){ plToast(queue.length ? "Still waiting: no connection." : "Everything is sent."); plDraw(); }); return; }
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
@@ -879,6 +912,10 @@ var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = 
 window.addEventListener("hashchange", function(){ $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); } });
 $("fresh").onclick = plRefresh;
+/* One choice, two places: the control in the top bar and the Look box in More stay in step. */
+function setLook(v){ window.plTheme.set(v); $("theme").value = window.plTheme.get(); if(route() === "more") vMore(); }
+$("theme").value = window.plTheme.get();
+$("theme").onchange = function(){ setLook(this.value); };
 window.addEventListener("online", function(){ flushQueue().then(plDraw); });
 
 mergeAdded(); applyWeekEdits();
