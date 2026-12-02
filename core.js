@@ -29,6 +29,9 @@ function el(t,c,x){ var e=document.createElement(t); if(c) e.className=c; if(x!=
 function getRaw(k){ try{ return localStorage.getItem(k)||""; }catch(e){ return ""; } }
 function putRaw(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 function get(k,d){ try{ var v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }
+/* Like get, but a stored value of another shape than the default (a null, a number, an array for an object)
+   gives the default, so a damaged entry cannot stop the page from starting. */
+function getAs(k,d){ var v=get(k,d); return (v && typeof v===typeof d && Array.isArray(v)===Array.isArray(d)) ? v : d; }
 function put(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 function del(k){ try{ localStorage.removeItem(k); }catch(e){} }
 function hm(t){ var h=Math.floor(t/60)%24, m=t%60; return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
@@ -54,7 +57,7 @@ var DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var FULL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 
 /* ---------- state ---------- */
-var board = get(K.board, null) || DEFAULT;
+var board = (function(b){ return b && b.threads && b.week ? b : DEFAULT; })(get(K.board, null));
 
 var token = get(K.tok, "");
 
@@ -72,8 +75,8 @@ var statuses = {};   // thread id -> {stage, at}, what he has confirmed himself
 var plan = {};       // "YYYY-MM-DD#blockIndex" -> thread id
 var dates = {};      // thread id -> "YYYY-MM-DD", the day he means to touch it
 function runningIds(){ return Object.keys(running); }
-var mins  = get(K.mins, {});
-var queue = get(K.queue, []);
+var mins  = getAs(K.mins, {});
+var queue = getAs(K.queue, []);
 
 var issues = null,
     issuesErr = "";
@@ -391,7 +394,7 @@ function deskRows(){
    into it: it is a line in data/added.jsonl, merged into the board here at
    once, and filed properly by Claude at the next session (project file, goal,
    board). The same line also arrives as an issue so it is not missed. */
-var added = get("planner.added", []);
+var added = getAs("planner.added", []);
 
 function mergeAdded(){
   (added||[]).forEach(function(a){ if(a && a.id && !T(a.id)) board.threads.push(a); });
@@ -528,7 +531,7 @@ function pushPanel(wrap, btnCls, noteCls){
                                    into board.json by Claude
    A block's key is its day, name and start time as they stand in board.json,
    so edits survive a reload and never depend on a position in a list. */
-var weekEdits = get("planner.weekedits", []), baseWeek = null;
+var weekEdits = getAs("planner.weekedits", []), baseWeek = null;
 
 function thisWeekDate(d){
   var x=new Date(); x.setDate(x.getDate()+(d-x.getDay()));
@@ -645,7 +648,7 @@ function blockEditor(wrap, d, blk, cls, done){
    to add, {id, done:true} to tick off; the lines for an id are merged in order.
    They come from the organizer's suggestions, from the thread itself, or from a
    box ticked in the morning message. */
-var todos = get("planner.todos", {});
+var todos = getAs("planner.todos", {});
 
 function pullTodos(){
   return gh("/contents/data/todos.jsonl",{soft404:true}).then(function(r){
@@ -688,7 +691,7 @@ function doneTodo(id){
 }
 
 /* Pins: a starred thread stays at the top. data/pins.jsonl, last line wins. */
-var pins = get("planner.pins", {});
+var pins = getAs("planner.pins", {});
 
 function pullPins(){
   return gh("/contents/data/pins.jsonl",{soft404:true}).then(function(r){

@@ -5,10 +5,10 @@
    PC data: desktop/portfolio.json (project packs, filtered on the PC) and desktop/brief.json (windows, waiting items). */
 
 var PORT = get("pj.port", null), BRIEF = get("pj.brief", null);
-var ANS = get("brief.answered", {});          // answered here; hidden until the PC drops them
+var ANS = getAs("brief.answered", {});          // answered here; hidden until the PC drops them
 /* What he typed or tapped on a decision card, with a copy of the card, so the card can still say "Sent: ..." and be
    answered again. Kept for a week on this device only. */
-var SENT = get("planner.sent", {});
+var SENT = getAs("planner.sent", {});
 Object.keys(SENT).forEach(function(k){ if(!SENT[k] || !SENT[k].d || Date.now() - new Date(SENT[k].at).getTime() > 7 * 864e5) delete SENT[k]; });
 var cFilter = null;                            // counts row: null | dec | late | work
 var pFilter = getRaw("pl.pfilter") || "active";
@@ -850,7 +850,7 @@ document.addEventListener("click", function(ev){
     return;
   }
   if((x = t.closest("[data-todo]"))){ doneTodo(x.dataset.todo); return; }
-  if((x = t.closest("[data-addtodo]"))){ var v = $("tdText").value; if(v.trim()) addTodo(x.dataset.addtodo, v, null, "app"); return; }
+  if((x = t.closest("[data-addtodo]"))){ var tdIn = $("tdText"), v = tdIn ? tdIn.value : ""; if(v.trim()) addTodo(x.dataset.addtodo, v, null, "app"); return; }
   if((x = t.closest("[data-pin]"))){ var pt = T(x.dataset.pin); if(pt) togglePin(pt); return; }
   if((x = t.closest("[data-copy]"))){ var ct = T(x.dataset.copy); if(ct) copyText(chaseDraft(ct), function(ok){ plToast(ok ? "Chase note copied." : "Could not copy here."); }); return; }
   if((x = t.closest("[data-chased]"))){ var mt = T(x.dataset.chased); if(mt) markChased(mt); return; }
