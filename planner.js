@@ -32,7 +32,8 @@ function dLabel(text, given){
   var s = w.slice(0, w.length <= 4 ? 4 : 3).join(" ").replace(/[,:;]+$/, "");
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Decision";
 }
-function domName(id){ var d = (board.domains || []).filter(function(x){ return x.id === id; })[0]; return d ? d.n : ""; }
+function domOf(id){ return (board.domains || []).filter(function(x){ return x.id === id; })[0]; }
+function domName(id){ var d = domOf(id); return d ? d.n : ""; }
 
 /* ---------- data ---------- */
 UI.afterWrite = function(msg){
@@ -64,7 +65,7 @@ function plRefresh(){
   if(FRESH) return;
   var asked = new Date().toISOString();
   FRESH = {asked:asked, t:Date.now()};
-  queue.push({kind:"refresh", line:JSON.stringify({at:asked, via:WHERE})}); put(K.queue, queue);
+  enqueue({kind:"refresh", line:JSON.stringify({at:asked, via:WHERE})});
   plDraw();
   flushQueue().then(plLoad);
   (function wait(){
@@ -160,6 +161,7 @@ function plModel(){
   projects.forEach(function(x){ x.dec = D.filter(function(d){ return d.pid === x.id && d.kind !== "date"; }); x.light = lightOf(x); x.late = lateOf(x); });
   return {projects:projects, D:D, byThread:byThread};
 }
+function decOf(q){ return plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); }
 function countFor(D){ return D.filter(function(d){ return !d.later; }).length; }
 function recOf(x){ return (x.p && x.p.rec) || {}; }
 function isClosed(x){ var s = recOf(x).status; return s === "done" || s === "parked" || s === "dropped" || s === "closed"; }
@@ -649,47 +651,46 @@ function vMore(){
 function answerLine(q, a, extra){
   var o = {q:q, a:a, at:new Date().toISOString(), via:"app"};
   if(extra) Object.keys(extra).forEach(function(k){ o[k] = extra[k]; });
-  queue.push({kind:"answer", line:JSON.stringify(o)}); put(K.queue, queue);
+  enqueue({kind:"answer", line:JSON.stringify(o)});
   ANS[q] = Date.now(); put("brief.answered", ANS);
 }
 function setDateP(t, iso, why){
   if(iso) dates[t.id] = iso; else delete dates[t.id];
   var o = {thread:t.id, "do":iso || null, at:new Date().toISOString()}; if(why) o.why = why;
-  queue.push({kind:"date", line:JSON.stringify(o)}); put(K.queue, queue);
+  enqueue({kind:"date", line:JSON.stringify(o)});
 }
 function dropP(t){
   dropped[t.id] = true; delete dates[t.id];
-  queue.push({kind:"date", line:JSON.stringify({thread:t.id, "do":null, drop:true, at:new Date().toISOString()})}); put(K.queue, queue);
+  enqueue({kind:"date", line:JSON.stringify({thread:t.id, "do":null, drop:true, at:new Date().toISOString()})});
 }
 function setStageP(t, ix){
   if(statuses[t.id] && statuses[t.id].stage === ix) return;
   var lab = (t.st || [])[ix] || "";
   statuses[t.id] = {thread:t.id, stage:ix, label:lab, at:new Date().toISOString()};
-  queue.push({kind:"status", line:JSON.stringify(statuses[t.id])});
-  queue.push({kind:"issue", title:"Update: " + t.n, body:"Stage set to **" + lab + "**.\n\n---\nThread: `" + t.id + "` — " + t.n + "\nSent from the Planner app, " + new Date().toISOString() + "."});
-  put(K.queue, queue); UI.afterWrite("Stage saved.");
+  enqueue({kind:"status", line:JSON.stringify(statuses[t.id])},
+    {kind:"issue", title:"Update: " + t.n, body:"Stage set to **" + lab + "**.\n\n---\nThread: `" + t.id + "` — " + t.n + "\nSent from the Planner app, " + new Date().toISOString() + "."});
+  UI.afterWrite("Stage saved.");
 }
 function assignP(ds, ix, tid){
   plan[ds + "#" + blockId(ds, ix)] = tid;
-  queue.push({kind:"plan", line:JSON.stringify({date:ds, block:ix, key:blockId(ds, ix), thread:tid, at:new Date().toISOString()})});
-  put(K.queue, queue); UI.afterWrite(tid ? "Put on the block." : "Block cleared.");
+  enqueue({kind:"plan", line:JSON.stringify({date:ds, block:ix, key:blockId(ds, ix), thread:tid, at:new Date().toISOString()})}); UI.afterWrite(tid ? "Put on the block." : "Block cleared.");
 }
 function addThreadP(o){
-  var dm = (board.domains || []).filter(function(d){ return d.id === o.dom; })[0];
+  var dm = domOf(o.dom);
   var t = {id:slug(o.n) + "-" + Date.now().toString(36).slice(-4), n:o.n.trim(), dom:o.dom || "", c:(dm && dm.c) || "--neutral", st:stagesFor(o.dom), at:0,
            tag:"New", next:(o.next || "").trim(), goal:"", added:new Date().toISOString(), via:"app"};
   if(o.who){ t.who = o.who.trim(); t.since = localDay(); }
   added.push(t); put("planner.added", added); board.threads.push(t);
-  queue.push({kind:"added", line:JSON.stringify(t)});
-  queue.push({kind:"issue", title:"New thread: " + t.n, body:"Added from the app" + (dm ? " under " + dm.n : "") + "." + (t.next ? "\n\nNext: " + t.next : "") +
+  enqueue({kind:"added", line:JSON.stringify(t)},
+    {kind:"issue", title:"New thread: " + t.n, body:"Added from the app" + (dm ? " under " + dm.n : "") + "." + (t.next ? "\n\nNext: " + t.next : "") +
     (t.who ? "\n\nWith " + t.who + " from today." : "") + "\n\nFile it: project file, goal, and board.json.\n\n---\nThread: `" + t.id + "` — " + t.n + "\nSent from the Planner app, " + t.added + "."});
-  put(K.queue, queue); UI.afterWrite("Added.");
+  UI.afterWrite("Added.");
   return t;
 }
 function noteRichard(text){
   text = String(text || "").trim(); if(!text) return false;
-  queue.push({kind:"issue", title:"Richard: " + text.split("\n")[0].slice(0, 70), body:text + "\n\n---\nSent from the Planner app, " + new Date().toISOString() + "."});
-  put(K.queue, queue); UI.afterWrite("Sent to Richard. He reads it at his next round.");
+  enqueue({kind:"issue", title:"Richard: " + text.split("\n")[0].slice(0, 70), body:text + "\n\n---\nSent from the Planner app, " + new Date().toISOString() + "."});
+  UI.afterWrite("Sent to Richard. He reads it at his next round.");
   return true;
 }
 /* His own words on a decision card go into the same stream as a button: one line in answers.jsonl with the card's id, the
@@ -814,12 +815,12 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-d]"))){ var d = plModel().D.filter(function(z){ return z.q === x.dataset.d; })[0]; if(d) decisionSheet(d); return; }
   if((x = t.closest("[data-s]"))){ var sn = SENT[x.dataset.s]; if(sn) decisionSheet(sn.d); return; }
   if((x = t.closest("[data-own]"))){
-    var oq = x.dataset.own, od = plModel().D.filter(function(z){ return z.q === oq; })[0] || (SENT[oq] && SENT[oq].d), ta = $("ownText");
+    var od = decOf(x.dataset.own), ta = $("ownText");
     if(!od || !ta) return;
     if(!ta.value.trim()){ ta.focus(); return; }
     x.disabled = true; sendOwn(od, ta.value); decisionSheet(od); return;
   }
-  if((x = t.closest(".opts [data-a]"))){ var q = x.parentNode.dataset.q, dd2 = plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
+  if((x = t.closest(".opts [data-a]"))){ var dd2 = decOf(x.parentNode.dataset.q); if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
   if((x = t.closest("[data-doc]"))){
     var px = plModel().projects.filter(function(z){ return z.id === $("main").dataset.pid; })[0], r = px ? recOf(px) : {};
     openSheet('<div class="sh-k">' + esc(px ? px.name : "") + '</div><div class="sh-t">' + (x.dataset.doc === "plan" ? "Plan" : "Status report") + '</div><pre class="doc">' + esc(x.dataset.doc === "plan" ? r.doc_plan : r.doc_status) + '</pre>');

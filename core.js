@@ -78,6 +78,12 @@ var queue = get(K.queue, []);
 var issues = null,
     issuesErr = "";
 
+/* Put one or more writes on the queue and keep the queue on this device. */
+function enqueue(){
+  for(var i=0;i<arguments.length;i++) queue.push(arguments[i]);
+  put(K.queue,queue);
+}
+
 function T(id){ for(var i=0;i<board.threads.length;i++) if(board.threads[i].id===id) return board.threads[i]; return null; }
 
 function gh(path, opts){
@@ -144,23 +150,15 @@ function putFile(path, text, sha, message){
 function pullStatus(){
   return gh("/contents/data/status.jsonl", {soft404:true}).then(function(r){
     statuses={};
-    if(!r||!r.content) return;
-    b64d(r.content).split("\n").forEach(function(ln){
-      if(!ln.trim()) return;
-      var o=null; try{ o=JSON.parse(ln); }catch(e){ return; }
-      if(o&&o.thread) statuses[o.thread]=o;
-    });
+    readLines(r).forEach(function(o){ if(o.thread) statuses[o.thread]=o; });
   });
 }
 
 function pullPlan(){
   return gh("/contents/data/plan.jsonl", {soft404:true}).then(function(r){
     plan={};
-    if(!r||!r.content) return;
-    b64d(r.content).split("\n").forEach(function(ln){
-      if(!ln.trim()) return;
-      var o=null; try{ o=JSON.parse(ln); }catch(e){ return; }
-      if(!o||!o.date||typeof o.block!=="number") return;
+    readLines(r).forEach(function(o){
+      if(!o.date||typeof o.block!=="number") return;
       plan[o.date+"#"+(o.key||blockId(o.date,o.block))]=o.thread||"";
     });
   });
@@ -180,11 +178,8 @@ function planned(dateStr, blockIx){ return plan[dateStr+"#"+blockId(dateStr,bloc
 function pullDates(){
   return gh("/contents/data/dates.jsonl", {soft404:true}).then(function(r){
     dates={};
-    if(!r||!r.content) return;
-    b64d(r.content).split("\n").forEach(function(ln){
-      if(!ln.trim()) return;
-      var o=null; try{ o=JSON.parse(ln); }catch(e){ return; }
-      if(!o||!o.thread) return;
+    readLines(r).forEach(function(o){
+      if(!o.thread) return;
       if(o["do"]) dates[o.thread]=o["do"]; else delete dates[o.thread];
       if(o.drop) dropped[o.thread]=true; else if(o["do"]) delete dropped[o.thread];
     });
@@ -193,9 +188,13 @@ function pullDates(){
 
 function doDate(t){ return dates[t.id]||""; }
 
+function isoDay(d){
+  return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
+}
+
 function dayOffset(n){
   var d=new Date(); d.setDate(d.getDate()+n);
-  return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
+  return isoDay(d);
 }
 
 function bucketOf(t){
@@ -373,8 +372,7 @@ function deskCompute(){
 function linkFolder(folder, threadId){
   var o={folder:folder, thread:threadId||null, at:new Date().toISOString(), via:WHERE};
   links[String(folder).toLowerCase()]={thread:o.thread};
-  queue.push({kind:"link", line:JSON.stringify(o)});
-  put(K.queue,queue); deskCompute();
+  enqueue({kind:"link", line:JSON.stringify(o)}); deskCompute();
   var t=threadId?T(threadId):null;
   afterWrite(t ? ("Folder "+folder+" now counts toward "+t.n+".") : ("Folder "+folder+" is not counted as a project."));
 }
@@ -467,9 +465,8 @@ function enablePush(done){
     var line={id:id, device:WHERE, endpoint:j.endpoint, keys:j.keys, at:new Date().toISOString(),
               ua:(navigator.userAgent||"").slice(0,90)};
     put("planner.pushon", true);
-    queue.push({kind:"push", line:JSON.stringify(line)});
-    queue.push({kind:"issue", title:"Notification test", body:"device: "+id+"\n\nSent from the Planner "+WHERE+" when notifications were turned on."});
-    put(K.queue,queue);
+    enqueue({kind:"push", line:JSON.stringify(line)},
+      {kind:"issue", title:"Notification test", body:"device: "+id+"\n\nSent from the Planner "+WHERE+" when notifications were turned on."});
     afterWrite("Notifications on. A test arrives in about a minute.");
     done(true,"On. A test notification should arrive in about a minute.");
   }).catch(function(e){ done(false, e && e.message ? e.message : String(e)); });
@@ -478,8 +475,7 @@ function enablePush(done){
 function disablePush(done){
   var id=pushId();
   put("planner.pushon", false);
-  queue.push({kind:"push", line:JSON.stringify({id:id, device:WHERE, off:true, at:new Date().toISOString()})});
-  put(K.queue,queue); afterWrite("Notifications off on this device.");
+  enqueue({kind:"push", line:JSON.stringify({id:id, device:WHERE, off:true, at:new Date().toISOString()})}); afterWrite("Notifications off on this device.");
   if(pushSupported()) navigator.serviceWorker.ready.then(function(r){ return r.pushManager.getSubscription(); })
     .then(function(s){ if(s) s.unsubscribe(); }).catch(function(){});
   done(true,"Off on this device.");
@@ -500,9 +496,8 @@ function pushRepair(){
   }).then(function(sub){
     if(!sub) return;
     var j=sub.toJSON(), id=pushId();
-    queue.push({kind:"push", line:JSON.stringify({id:id, device:WHERE, endpoint:j.endpoint, keys:j.keys,
-      at:new Date().toISOString(), ua:(navigator.userAgent||"").slice(0,90), repaired:true})});
-    put(K.queue,queue); afterWrite("Notifications repaired on this device.");
+    enqueue({kind:"push", line:JSON.stringify({id:id, device:WHERE, endpoint:j.endpoint, keys:j.keys,
+      at:new Date().toISOString(), ua:(navigator.userAgent||"").slice(0,90), repaired:true})}); afterWrite("Notifications repaired on this device.");
   }).catch(function(){});
 }
 
@@ -537,7 +532,7 @@ var weekEdits = get("planner.weekedits", []), baseWeek = null;
 
 function thisWeekDate(d){
   var x=new Date(); x.setDate(x.getDate()+(d-x.getDay()));
-  return x.getFullYear()+"-"+("0"+(x.getMonth()+1)).slice(-2)+"-"+("0"+x.getDate()).slice(-2);
+  return isoDay(x);
 }
 
 function applyWeekEdits(){
@@ -680,7 +675,7 @@ function addTodo(tid, text, due, from, quiet){
          text:String(text).trim().slice(0,160), due:due||null, from:from||WHERE, at:new Date().toISOString()};
   if(!o.text) return null;
   todos[o.id]=o; put("planner.todos", todos);
-  queue.push({kind:"todo", line:JSON.stringify(o)}); put(K.queue,queue);
+  enqueue({kind:"todo", line:JSON.stringify(o)});
   if(!quiet) afterWrite("Added to your list.");
   return o;
 }
@@ -688,7 +683,7 @@ function addTodo(tid, text, due, from, quiet){
 function doneTodo(id){
   var o={id:id, done:true, at:new Date().toISOString(), via:WHERE};
   todos[id]=Object.assign(todos[id]||{}, o); put("planner.todos", todos);
-  queue.push({kind:"todo", line:JSON.stringify(o)}); put(K.queue,queue);
+  enqueue({kind:"todo", line:JSON.stringify(o)});
   afterWrite("Done.");
 }
 
@@ -706,8 +701,7 @@ function isPinned(t){ return !!pins[t.id]; }
 
 function togglePin(t){
   pins[t.id]=!pins[t.id]; put("planner.pins", pins);
-  queue.push({kind:"pin", line:JSON.stringify({thread:t.id, pin:pins[t.id], at:new Date().toISOString(), via:WHERE})});
-  put(K.queue,queue); afterWrite(pins[t.id]?"Pinned to the top.":"Unpinned.");
+  enqueue({kind:"pin", line:JSON.stringify({thread:t.id, pin:pins[t.id], at:new Date().toISOString(), via:WHERE})}); afterWrite(pins[t.id]?"Pinned to the top.":"Unpinned.");
 }
 
 function pinnedThreads(){ return board.threads.filter(isPinned); }
@@ -742,7 +736,7 @@ function decideSuggestion(sg, apply, pickTodos, pickStage){
   }
   var o={id:sg.id}; o[apply?"applied":"ignored"]=true; o.at=new Date().toISOString(); o.via=WHERE;
   suggestions[sg.id]=Object.assign(sg, o);
-  queue.push({kind:"sugg", line:JSON.stringify(o)}); put(K.queue,queue);
+  enqueue({kind:"sugg", line:JSON.stringify(o)});
   afterWrite(apply ? (n+" added"+(pickStage&&sg.stage?(", stage set to "+sg.stage):"")+".") : "Ignored.");
 }
 
@@ -779,10 +773,7 @@ function meetingBody(who, decided, actions, notes){
   return out.join("\n\n");
 }
 
-function localDay(){
-  var d=new Date();
-  return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
-}
+function localDay(){ return isoDay(new Date()); }
 
 function lastChase(t){
   var best="";
@@ -827,8 +818,7 @@ function waitTone(t){
 function markChased(t){
   var o={thread:t.id, kind:"chase", day:localDay(), at:new Date().toISOString(), via:WHERE};
   ticks.push(o);
-  queue.push({kind:"tick", line:JSON.stringify(o)});
-  put(K.queue,queue); afterWrite("Chase recorded. The clock restarts today.");
+  enqueue({kind:"tick", line:JSON.stringify(o)}); afterWrite("Chase recorded. The clock restarts today.");
 }
 
 function copyText(s, done){
@@ -861,10 +851,9 @@ function answerQ(q, a, extra){
   var o={q:q.id, a:a, at:new Date().toISOString(), via:WHERE};
   if(extra) Object.keys(extra).forEach(function(k){ o[k]=extra[k]; });
   answers[q.id]=o; qSkip=0;
-  queue.push({kind:"answer", line:JSON.stringify(o)});
-  queue.push({kind:"issue", title:"Answer: "+q.q.slice(0,200),
-    body:a+"\n\n---\nAnswered in the Planner "+WHERE+", "+o.at+"."});
-  put(K.queue,queue); afterWrite("Answer filed.");
+  enqueue({kind:"answer", line:JSON.stringify(o)},
+    {kind:"issue", title:"Answer: "+q.q.slice(0,200), body:a+"\n\n---\nAnswered in the Planner "+WHERE+", "+o.at+"."});
+  afterWrite("Answer filed.");
 }
 
 function shortName(t){ return t.short || String(t.n).split(/[,:(]/)[0].split(" ").slice(0,3).join(" "); }
