@@ -1,13 +1,13 @@
-// WCAG 2.2 AA contrast for both themes, read straight from planner.css.
+// WCAG 2.2 AA contrast for every theme, read straight from planner.css.
 //   node tests/contrast.js          prints the table; exit 1 on any failure
-// Dark values: the first :root{...} block. Bright values: :root[data-theme=light]{...} over the dark ones.
+// Dark values: the first :root{...} block. Every :root[data-theme=X]{...} block is a theme laid over the dark one.
 const fs = require("fs"), path = require("path");
 const css = fs.readFileSync(process.argv.find(a => a.endsWith(".css")) || path.join(__dirname, "..", "planner.css"), "utf8");
 
 function vars(block) { const o = {}; (block || "").replace(/--([a-z0-9-]+)\s*:\s*([^;}]+)/gi, (_, k, v) => { o[k] = v.trim(); }); return o; }
 const dark = vars((css.match(/:root\s*\{([^}]*)\}/) || [])[1]);
-const lightOnly = vars((css.match(/:root\[data-theme=["']?light["']?\]\s*\{([^}]*)\}/) || [])[1]);
-const themes = { dark, light: Object.assign({}, dark, lightOnly) };
+const themes = { dark };
+css.replace(/:root\[data-theme=["']?([a-z]+)["']?\]\s*\{([^}]*)\}/g, (_, n, b) => { themes[n] = Object.assign({}, dark, vars(b)); });
 
 function rgba(v, T, depth) {
   depth = depth || 0; v = (v || "").trim();
@@ -46,5 +46,5 @@ for (const name of Object.keys(themes)) {
     if (!ok || process.argv.includes("-v")) console.log("  " + (ok ? "ok  " : "FAIL") + " " + kind.padEnd(12) + " --" + fg + " on --" + bgk + ": " + r.toFixed(2) + " (needs " + need + ")");
   }
 }
-console.log(bad ? "\n" + bad + " pair(s) below WCAG 2.2 AA" : "\nall pairs pass WCAG 2.2 AA in both themes (" + pairs.length + " per theme)");
+console.log(bad ? "\n" + bad + " pair(s) below WCAG 2.2 AA" : "\nall pairs pass WCAG 2.2 AA in all " + Object.keys(themes).length + " themes (" + pairs.length + " per theme)");
 process.exit(bad ? 1 : 0);

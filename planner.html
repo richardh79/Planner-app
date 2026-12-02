@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1020">
-<script>(function(){var d=document.documentElement,mq=window.matchMedia&&matchMedia("(prefers-color-scheme: light)");function ch(){var v="auto";try{v=localStorage.getItem("pl.theme")||"auto"}catch(e){}return v==="light"||v==="dark"?v:"auto"}function eff(){var c=ch();return c==="auto"?(mq&&mq.matches?"light":"dark"):c}function apply(){var t=eff();d.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute("content",t==="light"?"#fff7ee":"#0b1020")}window.plTheme={get:ch,set:function(v){try{localStorage.setItem("pl.theme",v)}catch(e){}apply()},apply:apply};apply();if(mq){var f=function(){if(ch()==="auto")apply()};mq.addEventListener?mq.addEventListener("change",f):mq.addListener(f)}document.addEventListener("DOMContentLoaded",apply)})();</script>
+<script>(function(){var d=document.documentElement,mq=window.matchMedia&&matchMedia("(prefers-color-scheme: light)");function ch(){var v="auto";try{v=localStorage.getItem("pl.theme")||"auto"}catch(e){}return v==="light"||v==="mid"||v==="dark"?v:"auto"}function eff(){var c=ch();return c==="auto"?(mq&&mq.matches?"light":"dark"):c}function apply(){var t=eff();d.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute("content",t==="light"?"#eeece7":t==="mid"?"#2b3140":"#0b1020")}window.plTheme={get:ch,set:function(v){try{localStorage.setItem("pl.theme",v)}catch(e){}apply()},apply:apply};apply();if(mq){var f=function(){if(ch()==="auto")apply()};mq.addEventListener?mq.addEventListener("change",f):mq.addListener(f)}document.addEventListener("DOMContentLoaded",apply)})();</script>
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -20,7 +20,7 @@
   <div class="top">
     <div class="brand">Planner</div>
     <nav class="nav" id="nav" aria-label="Sections"></nav>
-    <div class="asofrow"><span class="asof" id="asof"></span><button class="fresh" id="fresh" type="button">Refresh</button></div>
+    <div class="asofrow"><span class="asof" id="asof"></span><select class="themesel" id="theme" aria-label="Theme"><option value="auto">Follow phone</option><option value="light">Bright</option><option value="mid">Middle</option><option value="dark">Dark</option></select><button class="fresh" id="fresh" type="button">Refresh</button></div>
   </div>
   <main id="main"><p class="empty">Loading…</p></main>
 </div>
