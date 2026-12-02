@@ -18,4 +18,25 @@ for (const file of ["core.js"]) {
   check("after a block is inserted, C still has its thread", mk.planned(wed,3)==="thread-for-C", mk.planned(wed,3));
   check("and the new block at C's old index does not inherit it", mk.planned(wed,2)==="", mk.planned(wed,2));
 }
+
+/* Forecast dates: hidden when before today or more than 183 days out, unless the PC's flag decides.   (planner.js) */
+{
+  console.log("== planner.js forecast");
+  const src=fs.readFileSync(require("path").join(__dirname,"..","planner.js"),"utf8");
+  const pick=(a,b)=>{ const i=src.indexOf(a); return src.slice(i,src.indexOf(b,i)); };
+  const code=pick("function plDay","function fmtS")+pick("function dd(","function plToast")+pick("function recOf","function isClosed")+pick("function fcDate","function agoLocal");
+  const day=n=>{ const d=new Date(Date.now()+n*86400000); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+  const fc=new Function("localDay",code+"\nreturn fcDate;")(()=>day(0));
+  const row=(dates,p85)=>({p:{p85:p85,rec:{dates:dates}}});
+  check("a near date shows (no flag)", fc(row({p50:day(10)}),"p50")===day(10));
+  check("today shows", fc(row({p85:day(0)}),"p85")===day(0));
+  check("a past date is hidden (no flag)", fc(row({p85:day(-1)}),"p85")===null);
+  check("183 days out shows", fc(row({p85:day(183)}),"p85")===day(183));
+  check("184 days out is hidden (no flag)", fc(row({p85:day(184)}),"p85")===null);
+  check("flag true hides a near date", fc(row({p85:day(5),forecast_hidden:true}),"p85")===null);
+  check("flag true hides the row's own p85", fc(row({forecast_hidden:true}),"p85")===null && fc({p:{p85:day(5),rec:{dates:{forecast_hidden:true}}}},"p85")===null);
+  check("flag false shows a date the rule would hide", fc(row({p85:day(300),forecast_hidden:false}),"p85")===day(300));
+  check("the row's p85 is the fallback", fc({p:{p85:day(7),rec:{dates:{}}}},"p85")===day(7));
+  check("no date gives null", fc(row({}),"p50")===null);
+}
 process.exit(fail?1:0);

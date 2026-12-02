@@ -37,12 +37,40 @@ const PORT = {
       phases: [{ title: "0. Design", status: "passed", gate: true, gate_passed: day(-7), done: 4, total: 4 }, { title: "1. Analysis", status: "active", gate: true, done: 3, total: 8 }],
       trend: [0, 5, 10, 20, 30, 35, 40, 45, 50, 55, 58, 58, 58, 58], risk_count: 2, next3: [{ title: "Draft the results", owner: "assistant" }],
       top_risks: [{ score: 12, title: "a risk" }], tasks: [{ id: "read", title: "Final read of the full draft", blocks: 2, critical: true }],
-      decisions: [], doc_status: "# Status", doc_plan: "## Plan" } }],
+      decisions: [], doc_status: "# Status", doc_plan: "## Plan" } },
+  /* automatic stages: invented projects, journals and numbers */
+  { id: "bbbb2222", name: "Paper A", type: "paper", health: "green", why: [], phase: "2. Review", progress: 100, next: "Wait", p85: day(-5),
+    stage: { key: "submitted", label: "Submitted", date: day(-3), journal: "Journal X", ms: "JX-2026-0001", due: null, confirmed: true, pending: false },
+    window: { state: "idle", name: "Paper A", last_seen: new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 16) },
+    rec: { status: "active", passed: 9, total: 9, dates: { started: day(-60), due: day(-10), p50: day(-8), p85: day(-5) }, phases: [],
+      done_recent: [{ date: day(-3), title: "Submission to Journal X" }], next_step: { title: "Journal decision", owner: "journal", date: day(20) },
+      waits_on: [{ kind: "journal", since: day(-3), until: day(20) }], tasks: [] } },
+  { id: "cccc3333", name: "Paper B", type: "paper", health: "amber", why: [], phase: "1. Data", progress: 30, next: "Collect", p85: day(320),
+    stage: { key: "in_work", label: "In work", date: day(-12), journal: null, ms: null, due: null, confirmed: false, pending: true },
+    window: { state: "working", name: "Paper B", last_seen: new Date(Date.now() - 600000).toISOString().slice(0, 16) },
+    rec: { status: "active", passed: 3, total: 10, dates: { started: day(-30), due: day(200), p50: day(300), p85: day(320) }, phases: [],
+      done_recent: [], next_step: { title: "Collect the data", owner: "author", date: null }, waits_on: [], tasks: [] } },
+  { id: "dddd4444", name: "Paper C", type: "paper", health: "green", why: [], phase: "3. Revision", progress: 80, next: "Reply", p85: day(10),
+    stage: { key: "revision", label: "Revision", date: day(-6), journal: null, ms: null, due: day(14), confirmed: true, pending: false },
+    window: { state: "off", name: "Paper C", last_seen: null },
+    rec: { status: "active", passed: 8, total: 10, dates: { started: day(-90), due: day(14), p50: day(8), p85: day(10), forecast_hidden: false }, phases: [],
+      done_recent: [], next_step: null, waits_on: [{ kind: "co-author", since: day(-2), until: null }], tasks: [] } },
+  { id: "eeee5555", name: "Paper D", type: "paper", health: "green", why: [], phase: "1. Draft", progress: 40, next: "Draft", p85: day(5),
+    stage: { key: "in_work", label: "In work", date: day(-1), journal: null, ms: null, due: null, confirmed: true, pending: false },
+    window: { state: "off", name: "Paper D", last_seen: null },
+    rec: { status: "active", passed: 4, total: 10, dates: { started: day(-20), due: day(9), p50: day(4), p85: day(5), forecast_hidden: true }, phases: [], tasks: [] } },
+  { id: "ffff6666", name: "Bank E", type: "teaching", health: "green", why: [], phase: "2. Hand-in", progress: 100, next: "Wait", p85: null,
+    stage: { key: "submitted", label: "Submitted", date: day(-6), journal: null, ms: null, due: null, confirmed: true, pending: false },
+    window: { state: "off", name: "Bank E", last_seen: null },
+    rec: { status: "active", passed: 5, total: 5, dates: { started: day(-30), due: null, p50: null, p85: null, forecast_hidden: true }, phases: [], tasks: [] } }],
   dormant: [{ name: "Some idea", status: "dormant" }], signoffs: []
 };
 const BRIEF = { at: new Date().toISOString(),
   needs: [{ q: "ask-1", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which interval for the figure?", options: ["keep", "switch"], rec: "keep", detail: { why: "Reviewers asked" } },
-          { q: "ask-2", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which journal next?", options: ["Journal A", "Journal B"], detail: { why: "The first one said no" } }],
+          { q: "ask-2", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which journal next?", options: ["Journal A", "Journal B"], detail: { why: "The first one said no" } },
+    { q: "ask-4", kind: "ask", project: "Paper C", pid: "dddd4444", text: "Reply to the reviewers in one file?", options: ["Yes", "No"], rec: "Yes", detail: { why: "Format" } },
+    { q: "stage-cccc3333-0a1b2c3d", kind: "ask", project: "Paper B", pid: "cccc3333", text: "Is Paper B now at stage Submitted?", options: ["Yes", "No"], rec: "Yes",
+      stage: { key: "submitted", label: "Submitted" }, detail: { why: "A log line suggests it", raised: new Date().toISOString() } }],
   tiles: [{ id: "aaaa1111", name: "Paper one", pct: 60, flag: "red", state: "working", next: "Running", you: [] }] };
 const b64 = t => Buffer.from(t, "utf8").toString("base64");
 let files, puts, posts;
@@ -105,10 +133,51 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     await page.goto(base + "#p/aaaa1111"); await settle();
     ok(!(await broken()) && (await wide()) <= 0 && (await page.$(".sched svg")) !== null, vp.name + ": project page with schedule and Planner path");
     await shot("project");
+    /* automatic stages */
+    await page.goto(base + "#projects"); await settle();
+    const pj = await page.textContent("main");
+    ok(/Running now/.test(pj) && (await page.$$(".srun")).length === 3, vp.name + ": Running now strip lists the working and idle windows only");
+    ok(await page.$('.srun[href="#p/bbbb2222"] .light.idle') !== null, vp.name + ": strip shows the state dot");
+    ok(await page.$('.srun[href="#p/dddd4444"]') === null, vp.name + ": a shut window is not in the strip");
+    ok(/In work/.test(await page.textContent('.card[href="#p/eeee5555"] .hw')) && !/In work/.test(await page.textContent('.card[href="#p/eeee5555"] .stg')) && /\d/.test(await page.textContent('.card[href="#p/eeee5555"] .stg')), vp.name + ": the card's top-right word is the stage, its stage line keeps only the date");
+    ok(/last seen/.test(await page.textContent('.srun[href="#p/bbbb2222"]')) === false && /\d+h ago/.test(await page.textContent('.srun[href="#p/bbbb2222"]')), vp.name + ": strip chips are compact");
+    const order = await page.$$eval(".srun", els => els.map(e => e.getAttribute("href")));
+    ok(order.length === 3 && order[2] === "#p/bbbb2222", vp.name + ": working windows come first, idle after");
+    if (vp.name === "phone") ok(await page.$eval(".srow", e => e.scrollWidth <= e.clientWidth || getComputedStyle(e).overflowX === "auto"), vp.name + ": strip is one scrolling row");
+    ok(/to confirm/.test(await page.textContent('.card[href="#p/cccc3333"]')) && !/to confirm/.test(await page.textContent('.card[href="#p/eeee5555"]')), vp.name + ": only a pending stage carries the marker");
+    const wjText = await page.textContent(".wj");
+    ok(/Waiting on journals · 2/.test(wjText) && /Paper A/.test(wjText) && /Journal X/.test(wjText) && /JX-2026-0001/.test(wjText) && /Paper C/.test(wjText) && /Revision/.test(wjText), vp.name + ": Waiting on journals groups submitted, review and revision rows");
+    ok(!/Bank E/.test(wjText), vp.name + ": a submitted non-paper with no journal stays out of Waiting on journals");
+    ok(!/Journal X · JX-2026-0001.*null|null/.test(wjText) && /due /.test(wjText), vp.name + ": missing journal and ms are left out, the revision date is shown");
+    ok(/Needs you/.test(await page.textContent('.wj a[href="#p/dddd4444"]')) && /Needs you/.test(await page.textContent('.grid .card[href="#p/dddd4444"] .hw')), vp.name + ": a journal-waiting row that needs you stays in the grid and says so");
+    ok(await page.$('.grid .card[href="#p/bbbb2222"]') === null && await page.$('.grid .card[href="#p/aaaa1111"]') !== null, vp.name + ": grouped rows leave the grid, the rest stays");
+    ok(!/likely/.test(await page.textContent('.card[href="#p/cccc3333"]')), vp.name + ": a forecast more than 183 days out is hidden (flag absent)");
+    ok(!/likely/.test(await page.textContent('.card[href="#p/eeee5555"]')), vp.name + ": forecast_hidden true hides the date");
+    ok(/likely/.test(await page.textContent('.card[href="#p/aaaa1111"]')), vp.name + ": a near forecast is still shown");
+    await page.goto(base + "#p/bbbb2222"); await settle();
+    let pg = await page.textContent("main");
+    ok(/Running now/.test(pg) && /Done recently/.test(pg) && /Submission to Journal X/.test(pg) && /Journal decision/.test(pg) && /The journal/.test(pg) && /Waits on/.test(pg) && /A journal/.test(pg) && /since /.test(pg) && /until /.test(pg), vp.name + ": project page shows the four blocks");
+    ok(!(await broken()) && (await wide()) <= 0, vp.name + ": stage project page draws, no sideways scroll");
+    await shot("project-stage");
+    await page.goto(base + "#p/cccc3333"); await settle();
+    pg = await page.textContent("main");
+    ok(/Nothing passed in the last 7 days/.test(pg) && /Collect the data/.test(pg) && /You/.test(pg), vp.name + ": empty done list and a next step without a date");
+    await page.goto(base + "#p/dddd4444"); await settle();
+    pg = await page.textContent("main");
+    ok(/No window open/.test(pg) && /A co-author/.test(pg) && !/>Next</.test(await page.innerHTML("main")), vp.name + ": shut window, co-author wait, no next-step block when null");
+    await page.goto(base + "#p/aaaa1111"); await settle();
+    pg = await page.innerHTML("main");
+    ok(!/Done recently|Waits on|<h3>Running now/.test(pg), vp.name + ": older data without the new fields draws as before");
     await page.goto(base + "#t/wait"); await settle();
     ok(/Waiting on Dr Someone/.test(await page.textContent("main")), vp.name + ": path page shows who it waits on");
 
     await page.goto(base + "#you"); await settle();
+    ok(await page.$('.drow[data-d="stage-cccc3333-0a1b2c3d"]') !== null, vp.name + ": a stage card shows in For you");
+    await page.click('.drow[data-d="stage-cccc3333-0a1b2c3d"]');
+    ok(/Is Paper B now at stage Submitted\?/.test(await page.textContent(".sheet.on")) && (await page.$$('.sheet.on .opts button[data-a]')).length === 2, vp.name + ": the stage card offers Yes and No");
+    await page.click('.sheet.on .opts button[data-a="Yes"]'); await page.waitForTimeout(800);
+    ok(wrote("data/answers.jsonl", /"q":"stage-cccc3333-0a1b2c3d","a":"Yes"/), vp.name + ": a stage answer goes to answers.jsonl");
+    ok(await page.locator('.drow[data-d="stage-cccc3333-0a1b2c3d"]').count() === 0, vp.name + ": the answered stage card is gone");
     await page.click('.drow[data-d="ask-1"]'); await page.click('.sheet.on .opts button[data-a="keep"]'); await page.waitForTimeout(800);
     ok(wrote("data/answers.jsonl", /"q":"ask-1","a":"keep"/), vp.name + ": an answer goes to answers.jsonl");
     ok(await page.locator('.drow[data-d="date-old"]').isHidden(), vp.name + ": past dates are folded away under Not for today");
@@ -120,7 +189,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     ok(wrote("data/plan.jsonl", /"thread":"course"/), vp.name + ": a project goes on a block in plan.jsonl");
     // A decision card takes his own words as well as a button: same stream, with the card id, the project and the text.
     await page.goto(base + "#you"); await settle();
-    ok(/Sent · 1/.test(await page.textContent("main")), vp.name + ": the button answer already given is listed under Sent");
+    const sentN = async () => +((/Sent · (\d+)/.exec(await page.textContent("main")) || [])[1] || 0);
+    const sent0 = await sentN();
+    ok(sent0 >= 1, vp.name + ": the button answer already given is listed under Sent");
     await page.click('.drow[data-d="ask-2"]');
     ok(await page.locator("#ownText").isVisible() && await page.locator('[data-own="ask-2"]').isVisible(), vp.name + ": the card has an 'Other / my own answer' box and a Send button");
     ok(/Other \/ my own answer/.test(await page.textContent(".sheet.on")) && await page.locator('.sheet.on .opts button[data-a="Journal A"]').isVisible(), vp.name + ": the option buttons are still there");
@@ -136,7 +207,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     ok((await page.inputValue("#ownText")) === "", vp.name + ": the box is cleared and ready for a correction");
     await shot("card-sent");
     await page.click(".sheet.on .sh-x"); await settle();
-    ok(/Sent · 2/.test(await page.textContent("main")) && /Sent: Use the second journal/.test(await page.textContent("main")), vp.name + ": the Sent list shows the typed answer");
+    ok((await sentN()) === sent0 + 1 && /Sent: Use the second journal/.test(await page.textContent("main")), vp.name + ": the Sent list shows the typed answer");
     ok(await page.locator('.drow[data-d="ask-2"]').count() === 0, vp.name + ": the answered card no longer counts as waiting");
     await page.click('.drow[data-s="ask-2"]'); await page.fill("#ownText", "Correction: Journal B"); await page.click('[data-own="ask-2"]'); await page.waitForTimeout(800);
     ok(puts.filter(x => x.path === "data/answers.jsonl").pop().text.split("\n").filter(l => /"q":"ask-2"/.test(l)).length === 2 &&

@@ -174,7 +174,7 @@ function lightOf(x){
 function lateOf(x){
   if(x.t && x.t.submitted) return 0;            /* handed over: its date no longer runs */
   if(!x.t || x.t.state === "off") return 0;     /* resting: no window is working towards the date */
-  var d = recOf(x).dates || {}, due = d.due || (x.p && x.p.due), p85 = d.p85 || (x.p && x.p.p85);
+  var d = recOf(x).dates || {}, due = d.due || (x.p && x.p.due), p85 = fcDate(x, "p85");
   return due && p85 && dd(p85, due) > 0 ? dd(p85, due) : 0;
 }
 /* Where a project stands, in one word. The plan's health is only the last word while the project is in work:
@@ -182,8 +182,15 @@ function lateOf(x){
    waiting on him is "Resting", not a problem. */
 /* The session is the voice of a project; its written plan is only the fallback when no session ever reported.
    So an open project's word follows its window (in work, needs you, stopped), never a stale plan's health. */
+var STAGE_COL = {in_work:"--good", ready:"--warn", submitted:"--good", under_review:"--good", revision:"--warn", accepted:"--good", resting:"--off", stopped:"--bad", done:"--off"};
 function standOf(x){
   if(x.path) return {word:"", col:x.th.c || "--neutral"};
+  /* When the PC gives a stage, the word on the card is that stage; only a waiting decision outranks it. */
+  var sg = stageOf(x);
+  if(sg){
+    if((x.dec || []).some(function(d){ return !d.later && (d.kind === "question" || d.kind === "go"); })) return {word:"Needs you", col:"--warn"};
+    return {word:sg.label, col:STAGE_COL[sg.key] || "--off", rest:sg.key === "resting", sub:WAITING[sg.key] === 1};
+  }
   if(x.t && x.t.submitted) return {word:"Submitted", col:"--good", sub:true};
   var asks = (x.dec || []).some(function(d){ return !d.later && (d.kind === "question" || d.kind === "go"); });
   var w = x.p && x.p.window ? x.p.window.state : null, s = x.t ? x.t.state : null;
@@ -195,6 +202,29 @@ function standOf(x){
   return {word:x.p && x.p.health ? HW[x.p.health] : "No plan", col:x.p && x.p.health ? H[x.p.health] : "--off"};
 }
 function hcol(x){ return standOf(x).col; }
+/* Automatic stages and forecasts, read from the PC's rows. Every field is optional: older data draws as before. */
+var WAITING = {submitted:1, under_review:1, revision:1};
+var OWNER = {author:"You", assistant:"The assistant", journal:"The journal", "co-author":"A co-author", other:"Someone else"};
+var WKIND = {author:"You", journal:"A journal", "co-author":"A co-author", budget:"Budget", project:"Another project", other:"Something else"};
+function stageOf(x){ return x.p && x.p.stage && x.p.stage.label ? x.p.stage : null; }
+function isPrivate(x){ return !!x.p && (!x.p.rec || x.p.private === true || x.p.type === "patent"); }
+/* A forecast date is shown only when it is today or later and at most 183 days out. The PC says so itself in
+   rec.dates.forecast_hidden; when that field is absent (older data) the app applies the same rule. */
+function fcDate(x, key){
+  var d = recOf(x).dates || {}, v = d[key] || (key === "p85" && x.p ? x.p.p85 : null);
+  if(!v || d.forecast_hidden === true) return null;
+  if(d.forecast_hidden === false) return v;
+  var n = dd(v, localDay());
+  return n < 0 || n > 183 ? null : v;
+}
+function agoLocal(s){ return s ? ago(String(s).length === 16 ? s + ":00" : s) : ""; }
+function stageLine(x){
+  var s = stageOf(x); if(!s) return "";
+  var showLabel = standOf(x).word !== s.label, date = s.date && !isPrivate(x) ? fmtS(s.date) : "";
+  var txt = [showLabel ? s.label : "", date].filter(Boolean).join(" · ");
+  if(!txt && !s.pending) return "";
+  return '<div class="stg any"><b>' + esc(txt) + '</b>' + (s.pending ? ' <span class="chip warn" title="A card in For you asks you to confirm this stage">to confirm</span>' : "") + '</div>';
+}
 /* The session's own report wins over the plan when it is the newer of the two. */
 function fromSession(x){ return !!(x.t && x.t.pct != null); }
 function pctOf(x){
@@ -255,7 +285,7 @@ function drow(d, withProject){
 }
 function plCard(x){
   if(x.path) return pathCard(x);
-  var r = recOf(x), d = r.dates || {}, v = pctOf(x), due = d.due || (x.p && x.p.due), p85 = d.p85 || (x.p && x.p.p85);
+  var r = recOf(x), d = r.dates || {}, v = pctOf(x), due = d.due || (x.p && x.p.due), p85 = fcDate(x, "p85");
   var dates = [];
   if(isClosed(x)) dates.push('<span class="chip">' + (r.status === "parked" ? "Parked" : "Closed") + (r.closed && r.closed.date ? " " + esc(fmtS(r.closed.date)) : "") + '</span>');
   else {
@@ -272,6 +302,7 @@ function plCard(x){
   return '<a class="card" href="#p/' + esc(x.id) + '" style="--h:var(' + hcol(x) + ')">' +
     '<div class="row"><span class="name any">' + esc(x.name) + '</span><span class="hw">' + esc(standOf(x).word) + '</span></div>' +
     '<div class="row" style="margin-top:4px"><span class="light ' + x.light + '"><i></i>' + LIGHT[x.light] + '</span>' + (nd ? '<span class="flag">⚑ ' + nd + '</span>' : "") + '</div>' +
+    stageLine(x) +
     '<div class="stage any">' + [esc(phaseOf(x)), v != null ? v + "%" : ""].filter(Boolean).join(" · ") + '</div>' +
     (v != null ? '<div class="bar"><i style="width:' + Math.min(100, v) + '%"></i></div>' : "") +
     (dates.length ? '<div class="dates">' + dates.join(" ") + '</div>' : "") +
@@ -379,7 +410,23 @@ function vProjects(M){
       (s.pace ? '<div class="dsub any">' + esc(s.pace) + '</div>' : "") + '</div>';
   }).join("");
   var dorm = (PORT && PORT.dormant) || [];
-  $("main").innerHTML = (goals ? '<div class="goals">' + goals + '</div>' : "") +
+  var running = live.filter(function(x){ var w = x.p && x.p.window ? x.p.window.state : null; return w === "working" || w === "idle"; });
+  running.sort(function(a, b){
+    var wa = a.p.window.state === "working" ? 0 : 1, wb = b.p.window.state === "working" ? 0 : 1;
+    return wa - wb || String(b.p.window.last_seen || "").localeCompare(String(a.p.window.last_seen || ""));
+  });
+  var wj = live.filter(function(x){ var s = stageOf(x); return s && WAITING[s.key] && (x.p.type === "paper" || !!s.journal); });
+  var runStrip = running.length ? '<div class="strip"><h3>Running now</h3><div class="srow">' + running.map(function(x){
+    var w = x.p.window, ls = w.last_seen;
+    return '<a class="srun" href="#p/' + esc(x.id) + '"><span class="light ' + (w.state === "working" ? "working" : "idle") + '" title="' + (w.state === "working" ? "Working" : "Idle") + '"><i></i></span>' +
+      '<b class="any">' + esc(x.name) + '</b>' + (ls ? '<span class="dsub">' + esc(agoLocal(ls)) + '</span>' : "") + '</a>'; }).join("") + '</div></div>' : "";
+  var waitBox = wj.length && !cFilter ? '<div class="box wj"><h3>Waiting on journals · ' + wj.length + '</h3>' + wj.map(function(x){
+    var s = stageOf(x), priv = isPrivate(x);
+    var bits = [s.label, !priv && s.journal, !priv && s.ms, s.date && !priv ? fmtS(s.date) : "", !priv && s.due ? "due " + fmtS(s.due) : ""].filter(Boolean);
+    return '<a class="li wjrow" href="#p/' + esc(x.id) + '"><b class="any">' + esc(x.name) + '</b><span class="dsub any">' + bits.map(esc).join(" · ") + '</span>' + (standOf(x).word === "Needs you" ? '<span class="chip warn">Needs you</span>' : "") + '</a>'; }).join("") + '</div>' : "";
+  /* a row that also needs him stays in the grid, so a decision is never hidden behind the journals list */
+  if(!cFilter) shown = shown.filter(function(x){ var s = stageOf(x); return !(s && WAITING[s.key]) || standOf(x).word === "Needs you"; });
+  $("main").innerHTML = runStrip + waitBox + (goals ? '<div class="goals">' + goals + '</div>' : "") +
     '<div class="counts">' +
       '<button class="count dec' + (cFilter === "dec" ? " on" : "") + '" data-f="dec"><b>' + n + '</b><span>for you</span></button>' +
       '<button class="count late' + (cFilter === "late" ? " on" : "") + '" data-f="late"><b>' + late + '</b><span>late</span></button>' +
@@ -393,7 +440,7 @@ function vProjects(M){
 
 function schedule(x){
   var r = recOf(x), d = r.dates || {}, ph = r.phases || [];
-  var start = d.started || localDay(), due = d.due, p50 = d.p50, p85 = d.p85, td = localDay();
+  var start = d.started || localDay(), due = d.due, p50 = fcDate(x, "p50"), p85 = fcDate(x, "p85"), td = localDay();
   var pts = [start, td, due, p50, p85].filter(Boolean).sort(), lo = pts[0], hi = pts[pts.length - 1];
   var span = Math.max(1, dd(hi, lo) + 2), W = Math.max(280, Math.min(1240, ($("main").clientWidth || 360) - 30));
   function X(s){ return 10 + (W - 20) * (dd(s, lo) + 1) / span; }
@@ -455,6 +502,25 @@ function pathBoxes(t){
   return out;
 }
 
+function stageBlocks(x, r){
+  var w = x.p && x.p.window, s = stageOf(x), b = [];
+  if(w && (w.last_seen !== undefined || s)){
+    b.push('<div class="box"><h3>Running now</h3>' + (w.state === "working" || w.state === "idle" ?
+      '<p><span class="light ' + w.state + '"><i></i>' + (w.state === "working" ? "Working" : "Idle") + '</span>' + (w.last_seen ? ' <span class="dsub">last seen ' + esc(agoLocal(w.last_seen)) + '</span>' : "") + '</p>' :
+      '<p class="dsub">No window open</p>') + '</div>');
+  }
+  if(Array.isArray(r.done_recent)) b.push('<div class="box"><h3>Done recently</h3>' + (r.done_recent.length ? r.done_recent.map(function(d){
+    return '<div class="li"><span class="dsub" style="white-space:nowrap">' + esc(fmtS(d.date)) + '</span><span class="any">' + esc(d.title) + '</span></div>'; }).join("") : '<p class="dsub">Nothing passed in the last 7 days</p>') + '</div>');
+  if(r.next_step && r.next_step.title){
+    var n = r.next_step;
+    b.push('<div class="box"><h3>Next</h3><div class="li"><span class="any">' + esc(n.title) + '</span><span class="who' + (n.owner === "author" ? " you" : "") + '" style="margin-left:auto">' + esc(OWNER[n.owner] || "") + '</span></div>' +
+      (n.date ? '<div class="dsub">' + esc(fmtS(n.date)) + '</div>' : "") + '</div>');
+  }
+  if(Array.isArray(r.waits_on)) b.push('<div class="box"><h3>Waits on</h3>' + (r.waits_on.length ? r.waits_on.map(function(k){
+    var dts = [k.since ? "since " + fmtS(k.since) : "", k.until ? "until " + fmtS(k.until) : ""].filter(Boolean).join(" · ");
+    return '<div class="li"><span class="any">' + esc(WKIND[k.kind] || "Someone") + '</span><span class="dsub" style="margin-left:auto">' + esc(dts) + '</span></div>'; }).join("") : '<p class="dsub">Nothing</p>') + '</div>');
+  return b.join("");
+}
 function vProject(M, id){
   var x = M.projects.filter(function(z){ return z.id === id; })[0];
   if(!x){ $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a><p class="empty">This project is not in the latest data.</p>'; return; }
@@ -474,10 +540,12 @@ function vProject(M, id){
   /* One picture of the project on every page: the same word, percentage and next step as its card and as Today.
      What the written plan says (schedule, steps, risks, past decisions) is kept below, folded, because a plan is
      often behind the session. */
+  var blocks = stageBlocks(x, r);
   var plan = [], fromPlan = x.dec.filter(function(z){ return z.later; });
   if(!isClosed(x)) out.push('<div class="box wide"><h3>Now</h3><div class="prog"><span class="big">' + (v != null ? v + "%" : "–") + '</span><span class="sub">' +
       esc(standOf(x).word) + (phaseOf(x) ? " · " + esc(phaseOf(x)) : "") + '<br>' + esc(LIGHT[x.light] || "") + (x.t && x.t.heard ? " · last report " + esc(ago(x.t.heard)) : "") + '</span></div>' +
-      ((x.t && x.t.next) || (x.p && x.p.next) ? '<p class="any" style="margin-top:8px"><b>Next:</b> ' + esc((x.t && x.t.next) || x.p.next) + '</p>' : "") + '</div>');
+      (!(blocks && r.next_step && r.next_step.title) && ((x.t && x.t.next) || (x.p && x.p.next)) ? '<p class="any" style="margin-top:8px"><b>Next:</b> ' + esc((x.t && x.t.next) || x.p.next) + '</p>' : "") + '</div>');
+  if(blocks) out.push(blocks);
   if(r.phases && r.phases.length) plan.push(schedule(x));
   if(v != null) plan.push('<div class="box"><h3>Progress in the plan</h3><div class="prog"><span class="big">' + (x.p && x.p.progress != null ? Math.round(x.p.progress) : v) + '%</span><span class="sub">' +
       (r.total ? r.passed + " of " + r.total + " steps done<br>" : "") + esc((x.p && x.p.phase) || "") + '</span></div>' + spark(r.trend) + '</div>');
