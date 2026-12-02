@@ -356,9 +356,10 @@ function waitingOthers(M){
   var jw = journalWaits(live).sort(function(a, b){ return String(stageOf(a).date || "~").localeCompare(String(stageOf(b).date || "~")); });
   var others = [];
   live.forEach(function(x){
+    /* Only a paper waits on a journal (his rule, 2 Dec): a journal wait elsewhere is a misread of the pack. */
     var w = x.path ? null : recOf(x).waits_on, inJ = jw.indexOf(x) >= 0;
     if(!Array.isArray(w)) return;
-    w.forEach(function(k){ if(k.kind !== "author" && !(k.kind === "journal" && inJ)) others.push({x:x, k:k, d:k.since ? dd(td, k.since) : -1}); });
+    w.forEach(function(k){ if(k.kind !== "author" && !(k.kind === "journal" && (inJ || !x.p || x.p.type !== "paper"))) others.push({x:x, k:k, d:k.since ? dd(td, k.since) : -1}); });
   });
   others.sort(function(a, b){ return b.d - a.d; });
   var th = board.threads.filter(needsChase).sort(function(a, b){ return clockDays(b) - clockDays(a); });

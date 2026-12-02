@@ -62,7 +62,7 @@ const PORT = {
   { id: "ffff6666", name: "Bank E", type: "teaching", health: "green", why: [], phase: "2. Hand-in", progress: 100, next: "Wait", p85: null,
     stage: { key: "submitted", label: "Submitted", date: day(-6), journal: null, ms: null, due: null, confirmed: true, pending: false },
     window: { state: "off", name: "Bank E", last_seen: null },
-    rec: { status: "active", passed: 5, total: 5, dates: { started: day(-30), due: null, p50: null, p85: null, forecast_hidden: true }, phases: [], tasks: [] } }],
+    rec: { status: "active", passed: 5, total: 5, dates: { started: day(-30), due: null, p50: null, p85: null, forecast_hidden: true }, phases: [], tasks: [], waits_on: [{ kind: "journal", since: day(-6), until: null }] } }],
   dormant: [{ name: "Some idea", status: "dormant" }], signoffs: []
 };
 const BRIEF = { at: new Date().toISOString(),
