@@ -39,4 +39,30 @@ for (const file of ["core.js"]) {
   check("the row's p85 is the fallback", fc({p:{p85:day(7),rec:{dates:{}}}},"p85")===day(7));
   check("no date gives null", fc(row({}),"p50")===null);
 }
+/* Card labels, "Running now" and the old to-do rule.   (planner.js) */
+{
+  console.log("== planner.js labels and running now");
+  const src=fs.readFileSync(require("path").join(__dirname,"..","planner.js"),"utf8");
+  const pick=(a,b)=>{ const i=src.indexOf(a); return src.slice(i,src.indexOf(b,i)); };
+  const code=pick("function plCap","function domOf")+pick("function runningNow","function journalWaits");
+  const td="2026-12-10";
+  const m=new Function("localDay",code+"\nreturn {dLabel:dLabel, runningNow:runningNow, workedToday:workedToday};")(()=>td);
+  const L=m.dLabel;
+  check("a short question shows whole", L("Does anyone on the team read French?")==="Does anyone on the team read French", L("Does anyone on the team read French?"));
+  const long="Should the first paper be sent to the second journal now or kept until the co-author has replied?";
+  check("a long question uses the session's own label", L(long,"Send or hold")==="Send or hold");
+  const cutL=L(long);
+  check("a long question with no label is cut on a word boundary with an ellipsis", /\u2026$/.test(cutL) && cutL.length<=50 && long.indexOf(cutL.slice(0,-1))===0 && /\s/.test(long.charAt(cutL.length-1)), cutL);
+  const w62="Reconcile the registration of both cohorts before running the comparison tonight";
+  const c62=L(w62);
+  check("a cut never lands inside a word", /\u2026$/.test(c62) && w62.indexOf(c62.slice(0,-1))===0 && /\s/.test(w62.charAt(c62.length-1)), c62);
+  check("no label and no text gives Decision", L("")==="Decision");
+  check("the label starts with a capital", L("send it now")==="Send it now");
+  const row=(state,seen)=>({p:{window:{state:state,last_seen:seen}}});
+  const live=[row("working",td+"T09:00"),row("idle",td+"T05:00"),row("idle","2026-12-09T22:00"),row("off",null),{p:{}}];
+  check("Running now holds busy windows only", m.runningNow(live).length===1 && m.runningNow(live)[0].p.window.state==="working");
+  const wt=m.workedToday(live);
+  check("Working today holds busy windows and idle ones heard today", wt.length===2 && wt[0].p.window.state==="working" && wt[1].p.window.last_seen===td+"T05:00");
+  check("an idle window from yesterday is not in either list", wt.indexOf(live[2])<0 && m.runningNow(live).indexOf(live[2])<0);
+}
 process.exit(fail?1:0);

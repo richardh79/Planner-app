@@ -29,6 +29,8 @@ const BOARD = {
   events: [], open: [{ id: "q-one", q: "Small project: what happens next?", why: "Nothing moved for weeks.", opts: [{ a: "Give it a day" }, { a: "Drop it" }] }],
   week: wk
 };
+/* a window's last-seen stamp the way the PC writes it: local time, to the minute */
+function lastSeen(msAgo){ const d = new Date(Date.now() - msAgo), p = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); }
 const PORT = {
   at: new Date().toISOString(), richard: { at: new Date().toISOString(), kind: "evening", lines: ["Moved today: Paper one 50% to 58%", "Due soon: Paper one"] },
   projects: [{ id: "aaaa1111", name: "Paper one", thread: "p1", type: "paper", health: "red", why: ["EXCEPTION: late"], phase: "1. Analysis", progress: 58,
@@ -41,13 +43,13 @@ const PORT = {
   /* automatic stages: invented projects, journals and numbers */
   { id: "bbbb2222", name: "Paper A", type: "paper", health: "green", why: [], phase: "2. Review", progress: 100, next: "Wait", p85: day(-5),
     stage: { key: "submitted", label: "Submitted", date: day(-3), journal: "Journal X", ms: "JX-2026-0001", due: null, confirmed: true, pending: false },
-    window: { state: "idle", name: "Paper A", last_seen: new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 16) },
+    window: { state: "idle", name: "Paper A", last_seen: lastSeen(3 * 60000) },
     rec: { status: "active", passed: 9, total: 9, dates: { started: day(-60), due: day(-10), p50: day(-8), p85: day(-5) }, phases: [],
       done_recent: [{ date: day(-3), title: "Submission to Journal X" }], next_step: { title: "Journal decision", owner: "journal", date: day(20) },
       waits_on: [{ kind: "journal", since: day(-3), until: day(20) }], tasks: [] } },
   { id: "cccc3333", name: "Paper B", type: "paper", health: "amber", why: [], phase: "1. Data", progress: 30, next: "Collect", p85: day(320),
     stage: { key: "in_work", label: "In work", date: day(-12), journal: null, ms: null, due: null, confirmed: false, pending: true },
-    window: { state: "working", name: "Paper B", last_seen: new Date(Date.now() - 600000).toISOString().slice(0, 16) },
+    window: { state: "working", name: "Paper B", last_seen: lastSeen(600000) },
     rec: { status: "active", passed: 3, total: 10, dates: { started: day(-30), due: day(200), p50: day(300), p85: day(320) }, phases: [],
       done_recent: [], next_step: { title: "Collect the data", owner: "author", date: null }, waits_on: [], tasks: [] } },
   { id: "dddd4444", name: "Paper C", type: "paper", health: "green", why: [], phase: "3. Revision", progress: 80, next: "Reply", p85: day(10),
@@ -57,7 +59,7 @@ const PORT = {
       done_recent: [], next_step: null, waits_on: [{ kind: "co-author", since: day(-2), until: null }], tasks: [] } },
   { id: "eeee5555", name: "Paper D", type: "paper", health: "green", why: [], phase: "1. Draft", progress: 40, next: "Draft", p85: day(5),
     stage: { key: "in_work", label: "In work", date: day(-1), journal: null, ms: null, due: null, confirmed: true, pending: false },
-    window: { state: "off", name: "Paper D", last_seen: null },
+    window: { state: "idle", name: "Paper D", last_seen: lastSeen(30 * 3600000) },
     rec: { status: "active", passed: 4, total: 10, dates: { started: day(-20), due: day(9), p50: day(4), p85: day(5), forecast_hidden: true }, phases: [], tasks: [] } },
   { id: "ffff6666", name: "Bank E", type: "teaching", health: "green", why: [], phase: "2. Hand-in", progress: 100, next: "Wait", p85: null,
     stage: { key: "submitted", label: "Submitted", date: day(-6), journal: null, ms: null, due: null, confirmed: true, pending: false },
@@ -76,7 +78,8 @@ const b64 = t => Buffer.from(t, "utf8").toString("base64");
 let files, puts, posts;
 function reset() {
   files = { "data/board.json": JSON.stringify(BOARD), "desktop/portfolio.json": JSON.stringify(PORT), "desktop/brief.json": JSON.stringify(BRIEF),
-            "data/dates.jsonl": JSON.stringify({ thread: "old", do: day(-10), at: "x" }) + "\n" };
+            "data/dates.jsonl": JSON.stringify({ thread: "old", do: day(-10), at: "x" }) + "\n",
+            "data/todos.jsonl": JSON.stringify({ id: "td-stale", text: "Renew the old licence", due: day(-30), at: "x" }) + "\n" };
   puts = []; posts = [];
 }
 let fails = 0;
@@ -173,8 +176,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await page.goto(base); await page.waitForSelector(".now"); await settle();
       const box = h => page.evaluate(h => { const b = [...document.querySelectorAll(".box")].find(e => e.querySelector("h3") && e.querySelector("h3").textContent.startsWith(h)); return b ? b.textContent : ""; }, h);
       const wt = await box("Working today"), wg = await box("Waiting");
-      ok(/Working today · 3/.test(wt) && /Paper one/.test(wt) && /Paper A/.test(wt) && /Paper B/.test(wt) && !/Paper C|Paper D|Bank E/.test(wt), vp.name + ": Working today lists the working and idle sessions only");
-      ok(await page.$('main a[href="#p/bbbb2222"] .light.idle') !== null && /Submitted/.test(wt) && /Running/.test(wt), vp.name + ": each row has the state dot and a short status line");
+      ok(/Working today · 3/.test(wt) && /Paper one/.test(wt) && /Paper A/.test(wt) && /Paper B/.test(wt) && !/Paper C|Paper D|Bank E/.test(wt), vp.name + ": Working today lists the busy windows and the idle ones heard today, not an idle one from yesterday");
+      ok(await page.$('main a[href="#p/bbbb2222"] .light.idle') !== null && /Idle · \d+m ago/.test(wt) && /Submitted/.test(wt) && /Running/.test(wt), vp.name + ": an idle row says Idle with its time, a busy one Working");
       ok(/Waiting · 4/.test(wg) && /Paper A/.test(wg) && /Journal X/.test(wg) && /Paper C/.test(wg) && /Revision/.test(wg), vp.name + ": Waiting lists the papers at journals");
       ok(/Co-author/.test(wg) && /Dr Someone/.test(wg) && !/Bank E/.test(wg) && !/Waiting on others/.test(await page.textContent("main")), vp.name + ": Waiting adds other waits and board threads, not the teaching bank");
       ok(await page.$('main a[href="#t/wait"]') !== null, vp.name + ": a board thread still links to its page");
@@ -192,13 +195,13 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     /* automatic stages */
     await page.goto(base + "#projects"); await settle();
     const pj = await page.textContent("main");
-    ok(/Running now/.test(pj) && (await page.$$(".srun")).length === 3, vp.name + ": Running now strip lists the working and idle windows only");
-    ok(await page.$('.srun[href="#p/bbbb2222"] .light.idle') !== null, vp.name + ": strip shows the state dot");
+    ok(/Running now/.test(pj) && (await page.$$(".srun")).length === 2, vp.name + ": Running now strip lists the busy windows only");
+    ok(await page.$('.srun[href="#p/cccc3333"] .light.working') !== null && await page.$('.srun[href="#p/bbbb2222"]') === null && await page.$('.srun[href="#p/eeee5555"]') === null, vp.name + ": strip shows the state dot, no idle window in it");
     ok(await page.$('.srun[href="#p/dddd4444"]') === null, vp.name + ": a shut window is not in the strip");
     ok(/In work/.test(await page.textContent('.card[href="#p/eeee5555"] .hw')) && !/In work/.test(await page.textContent('.card[href="#p/eeee5555"] .stg')) && /\d/.test(await page.textContent('.card[href="#p/eeee5555"] .stg')), vp.name + ": the card's top-right word is the stage, its stage line keeps only the date");
-    ok(/last seen/.test(await page.textContent('.srun[href="#p/bbbb2222"]')) === false && /\d+h ago/.test(await page.textContent('.srun[href="#p/bbbb2222"]')), vp.name + ": strip chips are compact");
+    ok(/last seen/.test(await page.textContent('.srun[href="#p/cccc3333"]')) === false && /\d+m ago/.test(await page.textContent('.srun[href="#p/cccc3333"]')), vp.name + ": strip chips are compact");
     const order = await page.$$eval(".srun", els => els.map(e => e.getAttribute("href")));
-    ok(order.length === 3 && order[2] === "#p/bbbb2222", vp.name + ": working windows come first, idle after");
+    ok(order.length === 2 && order[0] === "#p/cccc3333", vp.name + ": the strip holds working windows only, newest first");
     if (vp.name === "phone") ok(await page.$eval(".srow", e => e.scrollWidth <= e.clientWidth || getComputedStyle(e).overflowX === "auto"), vp.name + ": strip is one scrolling row");
     ok(/to confirm/.test(await page.textContent('.card[href="#p/cccc3333"]')) && !/to confirm/.test(await page.textContent('.card[href="#p/eeee5555"]')), vp.name + ": only a pending stage carries the marker");
     const wjText = await page.textContent(".wj");
@@ -212,7 +215,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     ok(/likely/.test(await page.textContent('.card[href="#p/aaaa1111"]')), vp.name + ": a near forecast is still shown");
     await page.goto(base + "#p/bbbb2222"); await settle();
     let pg = await page.textContent("main");
-    ok(/Running now/.test(pg) && /Done recently/.test(pg) && /Submission to Journal X/.test(pg) && /Journal decision/.test(pg) && /The journal/.test(pg) && /Waits on/.test(pg) && /A journal/.test(pg) && /since /.test(pg) && /until /.test(pg), vp.name + ": project page shows the four blocks");
+    ok(/Window/.test(pg) && !/<h3>Running now/.test(await page.innerHTML("main")) && /Done recently/.test(pg) && /Submission to Journal X/.test(pg) && /Journal decision/.test(pg) && /The journal/.test(pg) && /Waits on/.test(pg) && /A journal/.test(pg) && /since /.test(pg) && /until /.test(pg), vp.name + ": project page shows the four blocks");
     ok(!(await broken()) && (await wide()) <= 0, vp.name + ": stage project page draws, no sideways scroll");
     await shot("project-stage");
     await page.goto(base + "#p/cccc3333"); await settle();
@@ -237,7 +240,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     await page.click('.drow[data-d="ask-1"]'); await page.click('.sheet.on .opts button[data-a="keep"]'); await page.waitForTimeout(800);
     ok(wrote("data/answers.jsonl", /"q":"ask-1","a":"keep"/), vp.name + ": an answer goes to answers.jsonl");
     ok(await page.locator('.drow[data-d="date-old"]').isHidden(), vp.name + ": past dates are folded away under Not for today");
+    ok(await page.locator('.drow[data-d="td-stale"]').isHidden() && !/Your to-dos/.test(await page.textContent("main")), vp.name + ": a to-do more than 14 days past its date is folded away, not listed as a to-do");
     await page.click('.fold[data-fold] > b');
+    ok(/Past dates to clean up · 2/.test(await page.textContent("main")) && await page.locator('.drow[data-d="td-stale"]').isVisible(), vp.name + ": the old to-do sits with the past dates to clean up");
     await page.click('.drow[data-d="date-old"]'); await page.click('.sheet.on .opts button[data-a="In 4 weeks"]'); await page.waitForTimeout(800);
     ok(wrote("data/dates.jsonl", /"thread":"old","do":"\d{4}-\d\d-\d\d"/), vp.name + ": a past date is re-dated in dates.jsonl");
     await page.goto(base + "#week"); await settle();

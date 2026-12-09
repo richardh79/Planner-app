@@ -26,11 +26,19 @@ function dd(a, b){ return Math.round((plDay(a) - plDay(b)) / 86400000); }
 function plToast(m){ var t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(plToast.t); plToast.t = setTimeout(function(){ t.style.display = "none"; }, 2800); }
 function words(t){ return (String(t).toLowerCase().match(/[a-z0-9]{4,}/g) || []); }
 function overlap(a, b){ var A = words(a), B = words(b), n = 0; A.forEach(function(w){ if(B.indexOf(w) >= 0) n++; }); return n / Math.max(1, Math.min(A.length, B.length)); }
+function plCap(t){ return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+/* The card's short label. A short question shows whole; a long one uses the session's own label when it gave one,
+   else it is cut on a word boundary with an ellipsis. Never in the middle of a word. */
 function dLabel(text, given){
+  var t = String(text || "").replace(/\s+/g, " ").trim().replace(/[?.!]+$/, "");
+  if(t && t.length <= 60) return plCap(t);
   if(given) return given;
-  var w = String(text || "").replace(/[?.!]+$/, "").replace(/\s*\(.*?\)\s*/g, " ").split(/\s+/).filter(function(x){ return x && !STOP[x.toLowerCase()]; });
-  var s = w.slice(0, w.length <= 4 ? 4 : 3).join(" ").replace(/[,:;]+$/, "");
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Decision";
+  if(!t) return "Decision";
+  t = t.replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  if(t.length <= 60) return plCap(t);
+  var cut = t.slice(0, 48);
+  if(t.charAt(48) !== " "){ var k = cut.lastIndexOf(" "); if(k > 12) cut = cut.slice(0, k); }
+  return plCap(cut.replace(/[\s,:;]+$/, "")) + "\u2026";
 }
 function domOf(id){ return (board.domains || []).filter(function(x){ return x.id === id; })[0]; }
 function domName(id){ var d = domOf(id); return d ? d.n : ""; }
@@ -160,7 +168,9 @@ function plModel(){
     var resting = d.kind === "task" && x && (!x.t || x.t.state === "off" || x.t.submitted);
     /* Steps copied from a project's written plan are shown on the project's own page only: a plan is often
        behind the session, and "For you" must hold only what a session or he himself has asked for. */
-    d.later = d.kind === "date" || d.kind === "reminder" || !ongoing || resting || !!d.plan;
+    /* A to-do more than 14 days past its date is an old date to clean up, not something for today. */
+    d.stale = d.kind === "todo" && !!(d.detail && d.detail.by) && dd(localDay(), d.detail.by) > 14;
+    d.later = d.kind === "date" || d.kind === "reminder" || !ongoing || resting || !!d.plan || d.stale;
   });
   var decOfP = {};
   D.forEach(function(d){ if(d.pid && d.kind !== "date") (decOfP[d.pid] = decOfP[d.pid] || []).push(d); });
@@ -334,8 +344,19 @@ function pathCard(x){
 }
 
 /* Rows shared by Today and Projects: windows open and at work, and the papers waiting on journals. */
+/* "Running now" is a window that is busy right now. An idle window (it can sit for hours) keeps its last-heard time
+   on its own tile and under Working today; it is never called working. */
 function runningNow(live){
-  var run = live.filter(function(x){ var w = x.p && x.p.window ? x.p.window.state : null; return w === "working" || w === "idle"; });
+  var run = live.filter(function(x){ var w = x.p && x.p.window ? x.p.window.state : null; return w === "working"; });
+  return run.sort(function(a, b){ return String(b.p.window.last_seen || "").localeCompare(String(a.p.window.last_seen || "")); });
+}
+/* Working today: windows busy now, then idle ones last heard on today's date (shown as Idle with the time). */
+function workedToday(live){
+  var td = localDay();
+  var run = live.filter(function(x){
+    var w = x.p && x.p.window ? x.p.window : null; if(!w) return false;
+    return w.state === "working" || (w.state === "idle" && w.last_seen && String(w.last_seen).slice(0, 10) === td);
+  });
   return run.sort(function(a, b){
     var wa = a.p.window.state === "working" ? 0 : 1, wb = b.p.window.state === "working" ? 0 : 1;
     return wa - wb || String(b.p.window.last_seen || "").localeCompare(String(a.p.window.last_seen || ""));
@@ -387,13 +408,13 @@ function vToday(M){
   var top = M.D.filter(function(d){ return !d.later; }), n = top.length;
   var left = '<div class="box needs"><h3>For you · ' + n + (n > 3 ? '<a href="#you">all ›</a>' : "") + '</h3>' +
     (n ? top.slice(0, 3).map(function(d){ return drow(d, true); }).join("") : '<p class="empty">Nothing waits on you.</p>') + '</div>';
-  var run = runningNow(M.projects.filter(function(x){ return !isClosed(x); }));
+  var run = workedToday(M.projects.filter(function(x){ return !isClosed(x); }));
   left += '<div class="box" style="margin-top:10px"><h3>Working today · ' + run.length + '</h3>' + (run.length ? run.map(function(x){
     var w = x.p.window, st = shortStatus(x);
     return '<a class="li" href="#p/' + esc(x.id) + '" style="text-decoration:none;color:inherit;align-items:flex-start">' +
       '<span class="light ' + (w.state === "working" ? "working" : "idle") + '" style="margin-top:3px"><i></i></span><span class="any" style="flex:1;min-width:0"><b>' + esc(x.name) + '</b><br>' +
       '<span class="dsub">' + (w.state === "working" ? "Working" : "Idle") + (w.last_seen ? ' · ' + esc(agoLocal(w.last_seen)) : "") + (st ? ' · ' + esc(st) : "") + '</span></span></a>'; }).join("") :
-    '<p class="empty">No session is working now.</p>') + '</div>';
+    '<p class="empty">No session has worked today.</p>') + '</div>';
   /* Every project with an open window, whatever it is doing: what it is on and when it last spoke. */
   var open = M.projects.filter(function(x){ return !x.path && x.t && x.t.state && x.t.state !== "off"; });
   left += '<div class="box" style="margin-top:10px"><h3>Open now · ' + open.length + '<a href="#projects">all projects ›</a></h3>' +
@@ -546,7 +567,7 @@ function pathBoxes(t){
 function stageBlocks(x, r){
   var w = x.p && x.p.window, s = stageOf(x), b = [];
   if(w && (w.last_seen !== undefined || s)){
-    b.push('<div class="box"><h3>Running now</h3>' + (w.state === "working" || w.state === "idle" ?
+    b.push('<div class="box"><h3>' + (w.state === "working" ? "Running now" : "Window") + '</h3>' + (w.state === "working" || w.state === "idle" ?
       '<p><span class="light ' + w.state + '"><i></i>' + (w.state === "working" ? "Working" : "Idle") + '</span>' + (w.last_seen ? ' <span class="dsub">last seen ' + esc(agoLocal(w.last_seen)) + '</span>' : "") + '</p>' :
       '<p class="dsub">No window open</p>') + '</div>');
   }
@@ -582,7 +603,7 @@ function vProject(M, id){
      What the written plan says (schedule, steps, risks, past decisions) is kept below, folded, because a plan is
      often behind the session. */
   var blocks = stageBlocks(x, r);
-  var plan = [], fromPlan = x.dec.filter(function(z){ return z.later; });
+  var plan = [], fromPlan = x.dec.filter(function(z){ return z.later && !z.stale; });
   if(!isClosed(x)) out.push('<div class="box wide"><h3>Now</h3><div class="prog"><span class="big">' + (v != null ? v + "%" : "–") + '</span><span class="sub">' +
       esc(standOf(x).word) + (phaseOf(x) ? " · " + esc(phaseOf(x)) : "") + '<br>' + esc(LIGHT[x.light] || "") + (x.t && x.t.heard ? " · last report " + esc(ago(x.t.heard)) : "") + '</span></div>' +
       (!(blocks && r.next_step && r.next_step.title) && ((x.t && x.t.next) || (x.p && x.p.next)) ? '<p class="any" style="margin-top:8px"><b>Next:</b> ' + esc((x.t && x.t.next) || x.p.next) + '</p>' : "") + '</div>');
@@ -669,7 +690,7 @@ function vYou(M){
   var later = M.D.filter(function(d){ return d.later; });
   if(later.length){
     html += '<div class="fold" data-fold role="button" tabindex="0"><b>Not for today (' + later.length + ')</b><div class="fold-body">' +
-      ["question", "task", "reminder", "date"].map(function(k){ return group(k, later.filter(function(d){ return d.kind === k; })); }).join("") + '</div></div>';
+      ["question", "task", "reminder", "date"].map(function(k){ return group(k, later.filter(function(d){ return k === "date" ? (d.kind === "date" || d.stale) : (d.kind === k && !d.stale); })); }).join("") + '</div></div>';
   }
   $("main").innerHTML = html;
 }
