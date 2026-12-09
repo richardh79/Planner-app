@@ -56,6 +56,9 @@ for (const file of ["core.js"]) {
   const w62="Reconcile the registration of both cohorts before running the comparison tonight";
   const c62=L(w62);
   check("a cut never lands inside a word", /\u2026$/.test(c62) && w62.indexOf(c62.slice(0,-1))===0 && /\s/.test(w62.charAt(c62.length-1)), c62);
+  check("a short word early in the text still cuts on a word boundary", /^Ab\u2026$/.test(L("ab cdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst uvw")), L("ab cdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst uvw"));
+  check("one over-long word is cut inside with an ellipsis", L("x".repeat(70)).length===48 && /\u2026$/.test(L("x".repeat(70))));
+  check("the session's label is capitalised and capped", L(long,"send or hold")==="Send or hold" && L(long,"word ".repeat(30)).length<=40 && /\u2026$/.test(L(long,"word ".repeat(30))));
   check("no label and no text gives Decision", L("")==="Decision");
   check("the label starts with a capital", L("send it now")==="Send it now");
   const row=(state,seen)=>({p:{window:{state:state,last_seen:seen}}});

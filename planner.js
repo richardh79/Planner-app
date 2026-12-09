@@ -29,16 +29,20 @@ function overlap(a, b){ var A = words(a), B = words(b), n = 0; A.forEach(functio
 function plCap(t){ return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 /* The card's short label. A short question shows whole; a long one uses the session's own label when it gave one,
    else it is cut on a word boundary with an ellipsis. Never in the middle of a word. */
+function plCut(t, n){
+  if(t.length <= n) return t;
+  var cut = t.slice(0, n - 1);
+  if(t.charAt(n - 1) !== " " && cut.indexOf(" ") >= 0) cut = cut.slice(0, cut.lastIndexOf(" "));   /* always on a word boundary; only one over-long word is cut inside */
+  return cut.replace(/[\s,:;-]+$/, "") + "\u2026";
+}
 function dLabel(text, given){
   var t = String(text || "").replace(/\s+/g, " ").trim().replace(/[?.!]+$/, "");
   if(t && t.length <= 60) return plCap(t);
-  if(given) return given;
+  if(given){ var g = String(given).replace(/\s+/g, " ").trim(); if(g) return plCap(plCut(g, 40)); }
   if(!t) return "Decision";
   t = t.replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
   if(t.length <= 60) return plCap(t);
-  var cut = t.slice(0, 48);
-  if(t.charAt(48) !== " "){ var k = cut.lastIndexOf(" "); if(k > 12) cut = cut.slice(0, k); }
-  return plCap(cut.replace(/[\s,:;]+$/, "")) + "\u2026";
+  return plCap(plCut(t, 48));
 }
 function domOf(id){ return (board.domains || []).filter(function(x){ return x.id === id; })[0]; }
 function domName(id){ var d = domOf(id); return d ? d.n : ""; }
@@ -586,7 +590,7 @@ function stageBlocks(x, r){
 function vProject(M, id){
   var x = M.projects.filter(function(z){ return z.id === id; })[0];
   if(!x){ $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a><p class="empty">This project is not in the latest data.</p>'; return; }
-  var r = recOf(x), v = pctOf(x), out = [], now = x.dec.filter(function(z){ return !z.later; });
+  var r = recOf(x), v = pctOf(x), out = [], now = x.dec.filter(function(z){ return !z.later || z.stale; });
   var win = '<span class="light ' + x.light + '"><i></i>' + LIGHT[x.light] + (x.t && x.t.heard ? " · heard " + ago(x.t.heard) : "") + '</span>';
   if(x.p && x.p.claude) win += '<a class="go" href="' + esc(x.p.claude) + '" target="_blank" rel="noopener">Open in Claude</a>';
   if(x.light === "off") win += '<span>Ask Richard when you want work done here.</span>';
