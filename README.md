@@ -75,12 +75,41 @@ stage is where you stand, and `final` is the flag at the end. `next` is the
 one step after this one. Nothing about that is stored differently; it is the
 same board read as a walk rather than a table.
 
+### Project tools (`pm.js`)
+
+Every project page has five tabs: Overview, Gantt, Tasks, Links and Files.
+They read what is already there (`phases`, `tasks`, `dates` in
+`desktop/portfolio.json`) and add nothing the PC must write.
+
+To-dos in `data/todos.jsonl` may now carry optional fields. Old lines need no
+change:
+
+```
+project  the project id the to-do belongs to
+start    "YYYY-MM-DD", when work on it begins
+after[]  ids of to-dos it waits on (no loops: the app refuses them)
+dropped  true when removed
+edited   time of an edit line (an edit has no `text`, so `at` stays the creation)
+```
+
+`data/files.jsonl` holds links filed from the Files tab:
+`{id, project, title, url, at}`, with `dropped: true` to remove one. Only
+https links are kept, and never on patent projects.
+
+`desktop/receipts.jsonl` is optional and written by the PC runner, one line
+`{q, at, project}` when it has delivered an answer to the project. Until it
+exists the app infers the third step of a receipt from the question leaving
+`brief.json`, `board.json` and `portfolio.json`.
+
+A red bar shows when the PC's last beat is more than 33 minutes old.
+
 ## Files
 
 | File | What it is |
 |---|---|
 | `planner.html` | The page: the frame, the navigation and the two scripts. |
 | `planner.js`, `planner.css` | The five sections and how they look. |
+| `pm.js` | Project tools: Gantt, to-dos with dependencies, the link map, files, receipts and the old-data alert. Loaded before `planner.js`. |
 | `core.js` | Shared logic: reading the repository, the write queue, the timetable, dates, to-dos, notifications, the version check. |
 | `sw.js` | The service worker: keeps the app's own files for offline use and shows notifications. It never caches data. |
 | `update.html` | The repair page: clears a stale install and reopens the app. |
@@ -92,7 +121,7 @@ same board read as a walk rather than a table.
 ## Changing it
 
 1. Edit `planner.js`, `planner.css` or `core.js`.
-2. Run the tests: `node tests/logic.unit.js`, `node tests/names.js`,
+2. Run the tests: `node tests/logic.unit.js`, `node tests/names.js`, `node tests/pm.unit.js`,
    `node tests/planner.e2e.js` (see `tests/README.md` for what they need).
 3. Bump the version in every place together: `build` in `version.json`,
    `BUILD` in `core.js`, the `?v=` numbers in `planner.html` and in the `SHELL`
