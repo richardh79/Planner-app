@@ -103,6 +103,23 @@ exists the app infers the third step of a receipt from the question leaving
 
 A red bar shows when the PC's last beat is more than 33 minutes old.
 
+### The cloud job (`cloud/run.py`)
+
+`.github/workflows/planner-cloud.yml` runs every ten minutes on this public
+repository's free Actions, so it works when the PC is off. It checks out the
+private data repository with the `PLANNER_TOKEN` secret and:
+
+- files the boxes ticked in open briefs,
+- sends the morning brief from 06:37 Riyadh and the Saturday one from 07:37,
+  once a day, skipping a day that already has one,
+- sends one notification when the PC has been quiet for more than 33 minutes,
+  never between 23:00 and 07:00.
+
+It writes `data/cloud.jsonl` in the data repository. Because this repository is
+public, the job prints no data: every script's output is swallowed. Until the
+secret exists it does nothing. `PLANNER_TOKEN` is a fine-grained token for the
+data repository only, with Contents and Issues read and write.
+
 ## Files
 
 | File | What it is |
@@ -121,7 +138,7 @@ A red bar shows when the PC's last beat is more than 33 minutes old.
 ## Changing it
 
 1. Edit `planner.js`, `planner.css` or `core.js`.
-2. Run the tests: `node tests/logic.unit.js`, `node tests/names.js`, `node tests/pm.unit.js`,
+2. Run the tests: `node tests/logic.unit.js`, `node tests/names.js`, `node tests/pm.unit.js`, `python3 tests/cloud.unit.py`,
    `node tests/planner.e2e.js` (see `tests/README.md` for what they need).
 3. Bump the version in every place together: `build` in `version.json`,
    `BUILD` in `core.js`, the `?v=` numbers in `planner.html` and in the `SHELL`
