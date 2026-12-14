@@ -12,6 +12,7 @@ var SENT = getAs("planner.sent", {});
 Object.keys(SENT).forEach(function(k){ if(!SENT[k] || !SENT[k].d || Date.now() - new Date(SENT[k].at).getTime() > 7 * 864e5) delete SENT[k]; });
 var cFilter = null;                            // counts row: null | dec | late | work
 var pFilter = getRaw("pl.pfilter") || "active";
+var pView = getRaw("pl.pview") === "tl" ? "tl" : "cards";   // Projects as cards or as one timeline
 var weekDay = new Date().getDay();
 var H = {red:"--bad", amber:"--warn", green:"--good"};
 var HW = {red:"Problem", amber:"Needs attention", green:"On track"};
@@ -60,7 +61,7 @@ function deskFile(name){
 function plLoad(){
   if(!token || !REPO()){ plDraw(); return; }
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
-              deskFile("portfolio.json"), deskFile("brief.json")].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
+              deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
@@ -273,7 +274,8 @@ function plNav(M){
   }).join("");
   /* The Brief carries a heartbeat ("beat") that moves at least every 30 minutes while the PC is on,
      so only a gap longer than that means the PC is not feeding the app. */
-  var at = pcAt(), stale = at && Date.now() - new Date(at).getTime() > 45 * 60000;
+  var at = pcAt(), stale = !!pmStale(at, Date.now());
+  pmAlert();
   $("asof").className = "asof" + (stale ? " stale" : "");
   $("fresh").disabled = !!FRESH; $("fresh").textContent = FRESH ? "Asking the PC…" : "Refresh";
   $("asof").textContent = (at ? "From the PC, " + ago(at) + (stale ? ": the PC may be off or asleep" : "") : (token ? "Waiting for the PC" : "Not connected: open More")) +
@@ -284,8 +286,7 @@ function plDraw(){
   var M = plModel(), r = route(), main = $("main");
   plNav(M);
   try{
-    if(r.indexOf("p/") === 0) vProject(M, r.slice(2));
-    else if(r.indexOf("t/") === 0) vPath(M, r.slice(2));
+    if(r.indexOf("p/") === 0 || r.indexOf("t/") === 0){ var rp = r.slice(2).split("/"); pmPage(M, r.charAt(0), rp[0], rp[1] || "o"); }
     else if(r === "projects") vProjects(M);
     else if(r === "week") vWeek(M);
     else if(r === "you" || r === "decisions") vYou(M);
@@ -497,8 +498,9 @@ function vProjects(M){
       '<button class="count dec' + (cFilter === "dec" ? " on" : "") + '" data-f="dec"><b>' + n + '</b><span>for you</span></button>' +
       '<button class="count late' + (cFilter === "late" ? " on" : "") + '" data-f="late"><b>' + late + '</b><span>late</span></button>' +
       '<button class="count work' + (cFilter === "work" ? " on" : "") + '" data-f="work"><b>' + work + '</b><span>working now</span></button></div>' +
+    '<div class="seg pv" role="group" aria-label="View">' + [["cards", "Cards"], ["tl", "Timeline"]].map(function(o){ return '<button class="btn" data-pv="' + o[0] + '" aria-pressed="' + (pView === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div>' +
     (cFilter ? "" : '<div class="chips">' + chips.map(function(c){ return '<button class="fchip' + (pFilter === c[0] ? " on" : "") + '" data-pf="' + esc(c[0]) + '">' + esc(c[1]) + '</button>'; }).join("") + '</div>') +
-    (shown.length ? '<div class="grid">' + shown.map(plCard).join("") + '</div>' : '<p class="empty">Nothing in this view.</p>') +
+    (!shown.length ? '<p class="empty">Nothing in this view.</p>' : pView === "tl" ? pmTimeline(shown) : '<div class="grid">' + shown.map(plCard).join("") + '</div>') +
     (done.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Closed (' + done.length + ')</b><div class="fold-body"><div class="grid">' + done.map(plCard).join("") + '</div></div></div>' : "") +
     (dorm.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Dormant (' + dorm.length + ')</b> · no project plan yet<div class="fold-body">' +
       dorm.map(function(d){ return '<div class="mini any"><span>' + esc(d.name) + '</span><em>' + esc(d.status) + '</em></div>'; }).join("") + '</div></div>' : "");
@@ -690,7 +692,7 @@ function vYou(M){
   var sentList = Object.keys(SENT).map(function(k){ return SENT[k]; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; });
   if(sentList.length) html += '<h2>Sent · ' + sentList.length + '</h2><div class="box">' + sentList.map(function(s){
     return '<button class="drow" data-s="' + esc(s.d.q) + '"><span class="mark k-' + s.d.kind + '">✓</span><span style="min-width:0"><span class="dlab any">' +
-      esc(dLabel(s.d.text, s.d.detail && s.d.detail.label)) + '</span><br><span class="dsub any">' + esc(s.d.project) + ' · Sent: ' + esc(s.a) + ' · ' + esc(stamp(s.at)) + '</span></span><span class="dright">›</span></button>'; }).join("") + '</div>';
+      esc(dLabel(s.d.text, s.d.detail && s.d.detail.label)) + '</span><br><span class="dsub any">' + esc(s.d.project) + ' · Sent: ' + esc(s.a) + ' · ' + esc(stamp(s.at)) + '</span><br>' + pmRcptHtml(s.d.q, true) + '</span><span class="dright">›</span></button>'; }).join("") + '</div>';
   var later = M.D.filter(function(d){ return d.later; });
   if(later.length){
     html += '<div class="fold" data-fold role="button" tabindex="0"><b>Not for today (' + later.length + ')</b><div class="fold-body">' +
@@ -810,7 +812,7 @@ function decisionSheet(d){
   add("By", t.by ? esc(fmtS(t.by)) + (dd(t.by, localDay()) >= 0 ? " (" + dd(t.by, localDay()) + " d left)" : ' <span class="chip bad">passed</span>') : "");
   if(d.rec) add("Richard", "recommends " + esc(d.rec));
   var btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '" class="' + (o === d.rec ? "rec" : "") + '">' + esc(o) + '</button>'; }).join("") + '<button data-close>Later</button>';
-  var sent = SENT[d.q] ? '<p class="sentline" data-sent="' + esc(d.q) + '">Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">· ' + esc(stamp(SENT[d.q].at)) + '</span></p>' : "";
+  var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">· ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";
   var own = (d.kind === "question" || d.kind === "go") ?
     '<div class="own"><label for="ownText">Other / my own answer</label><textarea id="ownText" rows="3" dir="auto" placeholder="Type your own answer"></textarea>' +
     '<button class="btn pri" data-own="' + esc(d.q) + '">Send</button></div>' : "";
@@ -877,6 +879,28 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-f]"))){ cFilter = cFilter === x.dataset.f ? null : x.dataset.f; plDraw(); return; }
   if((x = t.closest("[data-pf]"))){ pFilter = x.dataset.pf; putRaw("pl.pfilter", pFilter); plDraw(); return; }
   if((x = t.closest("[data-fold]")) && !t.closest(".card") && !t.closest(".fold-body")){ x.classList.toggle("open"); return; }
+  if((x = t.closest("[data-gt]"))){ pmBarSheet(x.getAttribute("data-gt")); return; }
+  if((x = t.closest("[data-pv]"))){ pView = x.dataset.pv; putRaw("pl.pview", pView); plDraw(); return; }
+  if((x = t.closest("[data-pmtf]"))){ pmTF = x.dataset.pmtf; plDraw(); return; }
+  if((x = t.closest("[data-pmgv]"))){ pmGV = x.dataset.pmgv; plDraw(); return; }
+  if((x = t.closest("[data-pmtd]"))){ var tdx = pmHere(); if(tdx) pmTodoSheet(tdx, x.dataset.pmtd); return; }
+  if((x = t.closest("[data-pmtick]"))){ var tk = todos[x.dataset.pmtick]; if(tk){ closeSheet(); if(tk.done) pmEditTodo(tk.id, {done:false}, "Open again."); else doneTodo(tk.id); } return; }
+  if((x = t.closest("[data-pmadd]"))){
+    var ax = pmHere(), at2 = $("pmText"); if(!ax || !at2 || !at2.value.trim()){ if(at2) at2.focus(); return; }
+    var aft = $("pmAfter") && $("pmAfter").value;
+    pmAddTodo(ax, {text:at2.value, start:$("pmStart").value || null, due:$("pmDue").value || null, after:aft ? [aft] : []}); return;
+  }
+  if((x = t.closest("[data-pmsave]"))){
+    var sid = x.dataset.pmsave, chk = [].map.call(document.querySelectorAll("#sheet .checks input:checked"), function(c){ return c.value; });
+    var st0 = $("peStart").value || null, du0 = $("peDue").value || null;
+    if(st0 && du0 && du0 < st0){ plToast("The due day is before the start."); return; }
+    closeSheet(); pmEditTodo(sid, {start:st0, due:du0, after:chk}); return;
+  }
+  if((x = t.closest("[data-pmdrop]"))){ closeSheet(); pmEditTodo(x.dataset.pmdrop, {done:true, dropped:true}, "Removed."); return; }
+  if((x = t.closest("[data-pmview]"))){ pmViewFile(x.dataset.pmview); return; }
+  if((x = t.closest("[data-pmlink]"))){ var lx = pmHere(); if(lx && !pmAddLink(lx, $("pmLkT").value, $("pmLkU").value)) plToast("A name and an https link, please."); return; }
+  if((x = t.closest("[data-pmunlink]"))){ pmDropLink(x.dataset.pmunlink); return; }
+  if((x = t.closest("[data-pmfresh]"))){ plRefresh(); return; }
   if((x = t.closest("[data-d]"))){ var d = plModel().D.filter(function(z){ return z.q === x.dataset.d; })[0]; if(d) decisionSheet(d); return; }
   if((x = t.closest("[data-s]"))){ var sn = SENT[x.dataset.s]; if(sn) decisionSheet(sn.d); return; }
   if((x = t.closest("[data-own]"))){
@@ -934,7 +958,7 @@ document.addEventListener("click", function(ev){
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
 document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSheet(); });
-var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(route().indexOf("p/") === 0) plDraw(); }, 200); });
+var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^[pt]\//.test(route()) && !busyHands()) plDraw(); }, 200); });
 window.addEventListener("hashchange", function(){ $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); } });
 $("fresh").onclick = plRefresh;

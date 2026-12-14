@@ -240,3 +240,106 @@ pre.doc{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,C
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg .btn{min-height:44px}
 .seg .btn[aria-pressed=true]{border-color:var(--accent);background:var(--tint-accent)}
+
+/* ---------- project management (pm.js) ---------- */
+/* the red alert when the PC's data is old */
+.alert{display:none}
+.alert.on{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;margin:0 0 12px;padding:11px 14px;border-radius:var(--r);
+  background:var(--tint-bad);border:1px solid color-mix(in srgb,var(--bad) 55%,transparent);color:var(--ink)}
+.alert.on b{color:var(--bad);font-size:15px}
+.alert.on span{grid-column:1;font-size:13px;color:var(--dim)}
+.alert.on .btn{grid-column:2;grid-row:1/span 2;border-color:var(--bad);color:var(--bad);white-space:nowrap}
+@media(max-width:520px){.alert.on{grid-template-columns:1fr}.alert.on .btn{grid-column:1;grid-row:auto;justify-self:start}}
+/* project tabs */
+.ptabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:2px 0 12px;border-bottom:1px solid var(--line)}
+.ptabs::-webkit-scrollbar{display:none}
+.ptabs a{flex:1 0 auto;text-align:center;text-decoration:none;color:var(--dim);font-weight:600;font-size:14px;padding:10px 12px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.ptabs a.on{color:var(--ink);border-bottom-color:var(--accent)}
+.ptabs .n{display:inline-block;margin-left:5px;font-size:11px;background:var(--panel2);border-radius:9px;padding:0 6px;color:var(--dim)}
+/* Gantt */
+.gbox{overflow:hidden}
+.gantt{display:block;max-width:100%;height:auto;font-family:inherit}
+.gantt .gx{stroke:var(--line);stroke-width:1}
+.gantt .gl{fill:var(--dim);font-size:10.5px}
+.gantt .gh{fill:var(--dim);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.gantt .ghit{fill:transparent}
+.gantt .gr:hover .ghit{fill:var(--tint-accent)}
+.gantt .gr{cursor:pointer}
+.gantt .gt{fill:var(--ink);font-size:12px;paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.gantt .gt.crit{fill:var(--bad);font-weight:600}
+.gb{fill:var(--line)}
+.gb.done{fill:var(--good)} .gb.active{fill:color-mix(in srgb,var(--accent) 35%,transparent);stroke:var(--accent);stroke-width:1}
+.gb.planned{fill:color-mix(in srgb,var(--dim) 25%,transparent)}
+.gb.est{stroke:var(--dim);stroke-dasharray:4 3;stroke-width:1}
+.gb.task{fill:color-mix(in srgb,var(--dim) 18%,transparent);stroke:var(--dim);stroke-dasharray:3 3;stroke-width:1}
+.gb.task.you{stroke:var(--warn)} .gb.task.crit{stroke:var(--bad);stroke-dasharray:none}
+.gb.todo{fill:var(--accent)} .gb.late{fill:var(--bad)} .gb.blk{fill:var(--warn)}
+.gfill{fill:var(--accent)}
+.gb.done + .gfill{fill:var(--good)}
+.gate{fill:var(--bg);stroke:var(--ink);stroke-width:1.2} .gate.ok{fill:var(--good)}
+.ga{fill:none;stroke:var(--dim);stroke-width:1.3} .ga.crit{stroke:var(--bad);stroke-width:2}
+.gmk{fill:var(--dim)}
+.gtoday{stroke:var(--accent);stroke-width:2} .gtl{fill:var(--accent);font-size:11px;font-weight:600}
+.glikely{fill:color-mix(in srgb,var(--good) 12%,transparent)}
+.gdue{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 3} .gdl{fill:var(--ink);font-size:11px;font-weight:600}
+.legend .lg.done{color:var(--good)} .legend .lg.active,.legend .lg.todo{color:var(--accent)} .legend .lg.planned{color:var(--dim)}
+.legend .lg.late,.legend .lg.crit{color:var(--bad)} .legend .lg.blk{color:var(--warn)}
+/* Tasks */
+.counts.four{grid-template-columns:repeat(4,1fr)}
+@media(max-width:520px){.counts.four{grid-template-columns:repeat(2,1fr)}}
+.pbar{height:8px;border-radius:5px;background:var(--panel2);overflow:hidden;margin:2px 0 4px}
+.pbar i{display:block;height:100%;background:var(--good)}
+.tdrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.tdrow.done .any{text-decoration:line-through;color:var(--dim)}
+.tick{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;font-weight:700;color:var(--on);margin-top:1px}
+.tick.on{background:var(--good);border-color:var(--good)}
+.tdmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pmadd{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.pmadd.small{border-top:0;padding-top:0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.checks{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
+.checks .fx{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+/* Links */
+.dmap{display:block;max-width:100%;height:auto}
+.dmap .node{cursor:pointer}
+.dmap .node rect{fill:var(--panel2);stroke:var(--accent);stroke-width:1.4}
+.dmap .node.done rect{stroke:var(--good);opacity:.7} .dmap .node.late rect{stroke:var(--bad)} .dmap .node.blk rect{stroke:var(--warn)}
+.dmap .node.crit rect{stroke-width:3}
+.dmap .nt{fill:var(--ink);font-size:12.5px;font-weight:600} .dmap .ns{fill:var(--dim);font-size:11px}
+.dmap .ma{fill:none;stroke:var(--dim);stroke-width:1.4} .dmap .ma.crit{stroke:var(--bad);stroke-width:2.4}
+.critk{color:var(--bad)}
+.chain{display:flex;flex-direction:column;align-items:stretch}
+.chain .ph{display:flex;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:14px}
+.chain .ph.done{border-color:var(--good)} .chain .ph.active{border-color:var(--accent);background:var(--tint-accent)}
+.chain .arr{text-align:center;color:var(--dim);font-size:13px;padding:3px 0}
+/* Files */
+.files{display:flex;flex-direction:column;gap:6px}
+.file{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);text-decoration:none;color:var(--ink);min-width:0;width:100%}
+.file i{font-style:normal;font-size:20px;flex:none}
+.file > span,.file > a{display:flex;flex-direction:column;min-width:0;flex:1;text-decoration:none;color:var(--ink)}
+.file .x{flex:none;font-size:20px;color:var(--dim);padding:0 6px}
+/* Projects timeline */
+.seg.pv{display:inline-flex;gap:4px;margin:0 0 10px}
+.seg.pv .btn[aria-pressed=true]{border-color:var(--accent);background:var(--tint-accent)}
+.tl{padding:10px 12px 12px}
+.tlax{position:relative;height:18px;margin-left:0;font-size:11px;color:var(--dim);border-bottom:1px solid var(--line);margin-bottom:4px}
+.tlax span{position:absolute;top:0;padding-left:3px;border-left:1px solid var(--line)}
+.tlax em{position:absolute;top:0;transform:translateX(-50%);color:var(--accent);font-style:normal;font-weight:600}
+.tlr{display:grid;grid-template-columns:1fr auto;grid-template-areas:"n p" "t t";gap:3px 8px;padding:7px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.tln{grid-area:n;font-size:13.5px;font-weight:600;min-width:0}
+.tlp{grid-area:p;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.tlt{grid-area:t;position:relative;height:14px}
+.tlb{position:absolute;top:2px;height:10px;border-radius:5px;background:color-mix(in srgb,var(--accent) 28%,transparent);overflow:hidden}
+.tlb i{display:block;height:100%;background:var(--good)}
+.tlb.late{background:color-mix(in srgb,var(--bad) 35%,transparent)}
+.tlb.est{outline:1px dashed var(--dim);outline-offset:-1px}
+.tlnow{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--accent);opacity:.8}
+.tldue{position:absolute;top:-2px;width:3px;height:18px;background:var(--ink);border-radius:2px}
+/* delivery receipts */
+.sentline p{margin:0 0 8px}
+.rcpt{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;counter-reset:r}
+.rcpt li{font-size:11.5px;color:var(--dim);display:flex;flex-direction:column;gap:3px;line-height:1.25}
+.rcpt li i{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700}
+.rcpt li.ok{color:var(--ink)} .rcpt li.ok i{background:var(--good);border-color:var(--good);color:var(--on)}
+.rc{font-size:11.5px;color:var(--good);letter-spacing:.5px} .rc s{text-decoration:none;color:var(--line)}
+.rc.n1,.rc.n2{color:var(--warn)}
