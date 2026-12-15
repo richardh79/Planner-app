@@ -1,0 +1,61 @@
+name: Planner cloud
+
+# The planner's jobs that do not need his PC, so they keep running when it is
+# off: the morning and Saturday briefs, filing the boxes he ticks in them, and
+# one notification when the PC stops sending data. See cloud/run.py.
+#
+# This repository is public, so this job must never print his data. It checks
+# out the private data repository with the PLANNER_TOKEN secret (a fine-grained
+# token for that one repository: Contents and Issues, read and write) and runs
+# cloud/run.py, which swallows every script's output. Until the secret exists
+# it does nothing. Public repositories run Actions for free.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: planner-cloud
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Is the token there
+        id: gate
+        env:
+          T: ${{ secrets.PLANNER_TOKEN }}
+        run: |
+          if [ -n "$T" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "No PLANNER_TOKEN secret yet, nothing to do."; fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == '1'
+        with:
+          sparse-checkout: cloud
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == '1'
+        with:
+          repository: richardh79/Planner
+          token: ${{ secrets.PLANNER_TOKEN }}
+          path: d
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == '1'
+        with:
+          python-version: "3.12"
+
+      - name: Run the jobs
+        if: steps.gate.outputs.go == '1'
+        env:
+          GH_TOKEN: ${{ secrets.PLANNER_TOKEN }}
+        run: |
+          pip install --quiet cryptography > /dev/null 2>&1
+          python3 cloud/run.py --data d
