@@ -68,4 +68,27 @@ for (const file of ["core.js"]) {
   check("Working today holds busy windows and idle ones heard today", wt.length===2 && wt[0].p.window.state==="working" && wt[1].p.window.last_seen===td+"T05:00");
   check("an idle window from yesterday is not in either list", wt.indexOf(live[2])<0 && m.runningNow(live).indexOf(live[2])<0);
 }
+
+/* A project that moved to its own cloud project follows its board line, not the PC's last report.   (planner.js) */
+{
+  console.log("== planner.js cloud project");
+  const src=fs.readFileSync(require("path").join(__dirname,"..","planner.js"),"utf8");
+  const core=fs.readFileSync(require("path").join(__dirname,"..","core.js"),"utf8");
+  const pick=(s,a,b)=>{ const i=s.indexOf(a); if(i<0) throw new Error("missing "+a); return s.slice(i,s.indexOf(b,i)); };
+  const code="var LIGHT="+pick(src,"{working:","\n").replace(/;\s*$/,"")+";\nvar STAGE_COL={},WAITING={},HW={},H={};\n"+
+    pick(core,"function stageIx","function finalOf")+pick(core,"function walked","\n/*")+
+    pick(src,"function cloudOverlay","function decOf")+pick(src,"function recOf","function lateOf")+pick(src,"function standOf","function stageOf");
+  const f=new Function("statuses","stageCount",code+"\nreturn {cloudOverlay:cloudOverlay, lightOf:lightOf, standOf:standOf, isClosed:isClosed};")({},function(t){ return (t.st||[]).length; });
+  const th={id:"ather", st:["Scoping","Building","Testing","Shipped"], at:3, tag:"Live", next:"Directory sign-ins", home:"cloud", asof:"2026-12-15T15:00+03:00"};
+  const x={id:"p1", name:"Ather launch", th:th, t:{state:"off", heard:"2026-12-10T23:50", next:"Cloud digest 10 Dec"},
+           p:{window:{state:"off", last_seen:"2026-12-10T12:00"}, stage:{key:"in_work", label:"In work"}, next:"old", rec:{status:"active"}}, dec:[]};
+  f.cloudOverlay(x);
+  check("cloud project takes its date from the board line", x.t.heard===th.asof, x.t.heard);
+  check("cloud project takes its next step from the board line", x.t.next==="Directory sign-ins" && x.p.next==="Directory sign-ins");
+  check("cloud project is not shown as shut", f.lightOf(x)==="cloud", f.lightOf(x));
+  check("cloud project's word is its board tag", f.standOf(x).word==="Live", f.standOf(x).word);
+  const y={id:"p2", name:"Other", th:{id:"o", st:["A","B"], at:0}, t:{state:"off"}, p:{window:{state:"off"}, rec:{}}, dec:[]};
+  f.cloudOverlay(y);
+  check("a project without home cloud is left as the PC reports it", !y.cloud && y.t.state==="off");
+}
 process.exit(fail?1:0);

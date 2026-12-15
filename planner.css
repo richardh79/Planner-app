@@ -74,7 +74,7 @@ h2 a{margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px;text-d
 .light{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dim);white-space:nowrap}
 .light i{width:8px;height:8px;border-radius:50%;background:var(--off);flex:none}
 .light.working i{background:var(--good);animation:pulse 1.4s infinite}
-.light.waiting i{background:var(--warn)} .light.idle i{background:var(--idle)} .light.blocked i{background:var(--bad)}
+.light.waiting i{background:var(--warn)} .light.cloud i{background:var(--good)} .light.idle i{background:var(--idle)} .light.blocked i{background:var(--bad)}
 .light.closed i,.light.path i{background:transparent;border:1.5px solid var(--faint)}
 @keyframes pulse{50%{opacity:.25}}
 .stage{font-size:13px;color:var(--dim);margin-top:6px}
