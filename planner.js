@@ -16,7 +16,7 @@ var pView = getRaw("pl.pview") === "tl" ? "tl" : "cards";   // Projects as cards
 var weekDay = new Date().getDay();
 var H = {red:"--bad", amber:"--warn", green:"--good"};
 var HW = {red:"Problem", amber:"Needs attention", green:"On track"};
-var LIGHT = {working:"Working", waiting:"Waiting for you", idle:"Idle", silent:"Idle", blocked:"Stopped", off:"Shut", closed:"Closed", path:"Planner path"};
+var LIGHT = {working:"Working", cloud:"Cloud project", waiting:"Waiting for you", idle:"Idle", silent:"Idle", blocked:"Stopped", off:"Shut", closed:"Closed", path:"Planner path"};
 var KIND = {go:"Go decisions", question:"Questions", task:"Your tasks", todo:"Your to-dos", date:"Past dates to clean up", reminder:"Reminders"};
 var STOP = {the:1,a:1,an:1,to:1,for:1,of:1,and:1,with:1,on:1,in:1,at:1,by:1,from:1,as:1,via:1,into:1,your:1,his:1,both:1,all:1,is:1,be:1,author:1};
 
@@ -101,6 +101,7 @@ function plModel(){
   var tiles = (BRIEF && BRIEF.tiles) || [], tmap = {};
   tiles.forEach(function(t){ tmap[t.id] = t; });
   var projects = P.map(function(p){ return {id:p.id, name:p.name, p:p, t:tmap[p.id] || null, th:p.thread ? T(p.thread) : null}; });
+  projects.forEach(cloudOverlay);
   var have = {};
   projects.forEach(function(x){ have[x.id] = 1; });
   tiles.forEach(function(t){ if(!have[t.id]){ have[t.id] = 1; projects.push({id:t.id, name:t.name, p:null, t:t, th:null}); } });
@@ -182,6 +183,16 @@ function plModel(){
   projects.forEach(function(x){ x.dec = decOfP[x.id] || []; x.light = lightOf(x); x.late = lateOf(x); });
   return {projects:projects, D:D, byThread:byThread};
 }
+/* A project that moved to its own cloud project (its board line says home "cloud") no longer reports from a PC
+   window, so the PC's last word on it goes stale. Its card then takes the stage, next step and date from its board
+   line, which is kept from that cloud project. The PC's written plan stays, folded, on the project page. */
+function cloudOverlay(x){
+  var th = x.th;
+  if(x.path || !th || th.home !== "cloud") return;
+  x.cloud = true;
+  x.t = {id:x.id, name:x.name, state:"cloud", heard:th.asof || null, next:th.next || "", pct:walked(th), submitted:false, you:(x.t && x.t.you) || []};
+  if(x.p) x.p = Object.assign({}, x.p, {window:null, stage:null, next:th.next || x.p.next, claude:null});
+}
 function decOf(q){ return plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); }
 function countFor(D){ return D.filter(function(d){ return !d.later; }).length; }
 function recOf(x){ return (x.p && x.p.rec) || {}; }
@@ -195,6 +206,7 @@ function lightOf(x){
   return s === "silent" ? "idle" : (LIGHT[s] ? s : "off");
 }
 function lateOf(x){
+  if(x.cloud) return 0;                          /* its dates live in its cloud project, not in the PC plan */
   if(x.t && x.t.submitted) return 0;            /* handed over: its date no longer runs */
   if(!x.t || x.t.state === "off") return 0;     /* resting: no window is working towards the date */
   var d = recOf(x).dates || {}, due = d.due || (x.p && x.p.due), p85 = fcDate(x, "p85");
@@ -208,6 +220,7 @@ function lateOf(x){
 var STAGE_COL = {in_work:"--good", ready:"--warn", submitted:"--good", under_review:"--good", revision:"--warn", accepted:"--good", resting:"--off", stopped:"--bad", done:"--off"};
 function standOf(x){
   if(x.path) return {word:"", col:x.th.c || "--neutral"};
+  if(x.cloud && !isClosed(x)) return {word:x.th.tag || stageName(x.th), col:"--good"};
   /* When the PC gives a stage, the word on the card is that stage; only a waiting decision outranks it. */
   var sg = stageOf(x);
   if(sg){
@@ -596,6 +609,7 @@ function vProject(M, id){
   var win = '<span class="light ' + x.light + '"><i></i>' + LIGHT[x.light] + (x.t && x.t.heard ? " · heard " + ago(x.t.heard) : "") + '</span>';
   if(x.p && x.p.claude) win += '<a class="go" href="' + esc(x.p.claude) + '" target="_blank" rel="noopener">Open in Claude</a>';
   if(x.light === "off") win += '<span>Ask Richard when you want work done here.</span>';
+  if(x.cloud) win += '<span>Runs in its own cloud project. This page follows its Planner line' + (x.th.asof ? ', as of ' + esc(fmtS(String(x.th.asof).slice(0, 10))) : '') + '.</span>';
   if(isClosed(x)){
     var c = r.closed || {};
     out.push('<div class="box wide"><h3>' + (r.status === "parked" ? "Parked" : "Closed") + (c.date ? " " + esc(fmtS(c.date)) : "") + '</h3>' +
