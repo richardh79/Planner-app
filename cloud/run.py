@@ -10,6 +10,8 @@ and the log shows only one short status line per job. The jobs:
   harvest   file the boxes he ticked in open briefs (scripts/brief.py harvest)
   brief     the morning message once a day from 06:37 Riyadh, the weekly one
             on Saturday from 07:37, unless one was already sent that day
+  cloudlink file his answers on the cloud projects' cards into their ops/DIRECTIONS.md
+            (scripts/cloud_link.py in the data repository; needs the CLOUD_LINK_TOKEN secret, handed to that one script)
   watch     when the PC's data is more than 33 minutes old, one notification
             per outage, never between 23:00 and 07:00 (it waits for 07:00)
 
@@ -177,6 +179,7 @@ def main():
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     data, at, done = a.data, now(), []
+    link_token = os.environ.pop("CLOUD_LINK_TOKEN", "")    # taken out of the environment at once: no other script sees it
 
     try:
         code, _ = (0, "") if a.dry else run([sys.executable, "scripts/brief.py", "harvest"], data,
@@ -195,6 +198,16 @@ def main():
                 say("brief", "%s: not due" % which)
         except Exception as e:
             say("brief", "%s failed: %s" % (which, type(e).__name__))
+
+    try:                                              # his answers on the cloud projects' cards -> their ops/DIRECTIONS.md
+        if link_token and os.path.exists(os.path.join(data, "scripts", "cloud_link.py")):
+            code, _ = run([sys.executable, "scripts/cloud_link.py", "--cloud", "--data", "."] + (["--dry"] if a.dry else []),
+                          data, {"CLOUD_LINK_TOKEN": link_token})      # the token goes to this one script only
+            say("cloudlink", "ok" if code == 0 else "failed")
+        else:
+            say("cloudlink", "no token or script yet")
+    except Exception as e:
+        say("cloudlink", "failed: %s" % type(e).__name__)
 
     try:
         pc = pc_time(data)
