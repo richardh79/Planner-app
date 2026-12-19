@@ -70,6 +70,9 @@ const PORT = {
 const BRIEF = { at: new Date().toISOString(),
   needs: [{ q: "ask-1", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which interval for the figure?", options: ["keep", "switch"], rec: "keep", detail: { why: "Reviewers asked" } },
           { q: "ask-2", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which journal next?", options: ["Journal A", "Journal B"], detail: { why: "The first one said no" } },
+    { q: "so-title", kind: "signoff", project: "Paper one", pid: "aaaa1111", text: "Which title do we use for the paper?",
+      options: ["A: A long first title that names the design, the population and the main result in full words", "B: A second title that is just as long and wraps over more than one line on a phone screen, with the reason it is better", "C: Third title, shorter", "Reject"],
+      rec: "B", detail: { why: "B names the outcome the editors asked for.", what: ["Evidence line one"], undo: "Titles can change until submission", raised: new Date().toISOString() } },
     { q: "ask-4", kind: "ask", project: "Paper C", pid: "dddd4444", text: "Reply to the reviewers in one file?", options: ["Yes", "No"], rec: "Yes", detail: { why: "Format" } },
     { q: "stage-cccc3333-0a1b2c3d", kind: "ask", project: "Paper B", pid: "cccc3333", text: "Is Paper B now at stage Submitted?", options: ["Yes", "No"], rec: "Yes",
       stage: { key: "submitted", label: "Submitted" }, detail: { why: "A log line suggests it", raised: new Date().toISOString() } }],
@@ -248,6 +251,18 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     await page.goto(base + "#week"); await settle();
     await page.click('.wd.show [data-blk], .wd.today [data-blk]'); await page.click('.sheet.on [data-pick="course"]'); await page.waitForTimeout(800);
     ok(wrote("data/plan.jsonl", /"thread":"course"/), vp.name + ": a project goes on a block in plan.jsonl");
+    // The decision card shows the question, each option's full text on its own button, one why line; the rest is behind Details.
+    await page.goto(base + "#you"); await settle();
+    await page.click('.drow[data-d="so-title"]');
+    const optTxt = await page.$$eval(".sheet.on .opts button[data-a]", bs => bs.map(b => ({ a: b.dataset.a, t: b.textContent, w: Math.round(b.getBoundingClientRect().width), top: Math.round(b.getBoundingClientRect().top) })));
+    ok(optTxt.length === 4 && optTxt[1].t.indexOf("B: A second title that is just as long and wraps over more than one line on a phone screen, with the reason it is better") === 0 && optTxt.every((o, i) => i === 0 || o.top > optTxt[i - 1].top), vp.name + ": each option's full text is its own button, one per line");
+    ok(new Set(optTxt.map(o => o.w)).size === 1, vp.name + ": the option buttons are full width");
+    ok(await page.locator('.sheet.on .opts button.rec').count() === 1 && /^B:/.test(await page.textContent('.sheet.on .opts button.rec')), vp.name + ": the recommended option is marked when rec is a bare label");
+    ok(/Which title do we use for the paper\?/.test(await page.textContent(".sheet.on .sh-t")) && await page.locator(".sheet.on .why").isVisible() && /B names the outcome/.test(await page.textContent(".sheet.on .why")), vp.name + ": the question and the why line are visible");
+    ok(await page.evaluate(() => { const d = document.querySelector(".sheet.on details.more"); return !!d && !d.open && /Details/.test(d.querySelector("summary").textContent); }) && await page.locator(".sheet.on details.more dl.kv").isHidden(), vp.name + ": Details is collapsed by default");
+    ok(await page.evaluate(() => { const s = document.querySelector(".sheet.on"); return s.scrollWidth <= s.clientWidth + 1 && [...s.querySelectorAll(".opts button")].every(b => b.getBoundingClientRect().right <= innerWidth); }) && (await wide()) <= 0, vp.name + ": the card fits the " + vp.name + " width with no sideways scroll");
+    await page.click('.sheet.on .opts button[data-a^="B:"]'); await page.waitForTimeout(800);
+    ok(wrote("data/answers.jsonl", /"q":"so-title","a":"B: A second title that is just as long and wraps over more than one line on a phone screen, with the reason it is better"/), vp.name + ": tapping B writes the full option text into answers.jsonl");
     // A decision card takes his own words as well as a button: same stream, with the card id, the project and the text.
     await page.goto(base + "#you"); await settle();
     const sentN = async () => +((/Sent · (\d+)/.exec(await page.textContent("main")) || [])[1] || 0);

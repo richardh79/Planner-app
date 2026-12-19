@@ -302,7 +302,7 @@ function drow(d, withProject){
   var by = d.detail && d.detail.by ? (d.detail.by < localDay() ? "was " : "by ") + fmtS(d.detail.by) :
            d.detail && d.detail.raised ? "asked " + ago(d.detail.raised) : "";
   return '<button class="drow" data-d="' + esc(d.q) + '"><span class="mark k-' + d.kind + '">' + mk + '</span>' +
-    '<span style="min-width:0"><span class="dlab any">' + esc(d.kind === "date" ? d.text : dLabel(d.text, d.detail && d.detail.label)) + '</span>' +
+    '<span style="min-width:0"><span class="dlab any">' + esc(d.kind === "date" ? d.text : bareList(d.text) ? dQuestion(d) : dLabel(d.text, d.detail && d.detail.label)) + '</span>' +
     (withProject ? '<br><span class="dsub any">' + esc(d.project) + '</span>' : "") + '</span>' +
     '<span class="dright">' + esc(by) + ' ›</span></button>';
 }
@@ -692,7 +692,7 @@ function vYou(M){
   var sentList = Object.keys(SENT).map(function(k){ return SENT[k]; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; });
   if(sentList.length) html += '<h2>Sent · ' + sentList.length + '</h2><div class="box">' + sentList.map(function(s){
     return '<button class="drow" data-s="' + esc(s.d.q) + '"><span class="mark k-' + s.d.kind + '">✓</span><span style="min-width:0"><span class="dlab any">' +
-      esc(dLabel(s.d.text, s.d.detail && s.d.detail.label)) + '</span><br><span class="dsub any">' + esc(s.d.project) + ' · Sent: ' + esc(s.a) + ' · ' + esc(stamp(s.at)) + '</span><br>' + pmRcptHtml(s.d.q, true) + '</span><span class="dright">›</span></button>'; }).join("") + '</div>';
+      esc(bareList(s.d.text) ? dQuestion(s.d) : dLabel(s.d.text, s.d.detail && s.d.detail.label)) + '</span><br><span class="dsub any">' + esc(s.d.project) + ' · Sent: ' + esc(s.a) + ' · ' + esc(stamp(s.at)) + '</span><br>' + pmRcptHtml(s.d.q, true) + '</span><span class="dright">›</span></button>'; }).join("") + '</div>';
   var later = M.D.filter(function(d){ return d.later; });
   if(later.length){
     html += '<div class="fold" data-fold role="button" tabindex="0"><b>Not for today (' + later.length + ')</b><div class="fold-body">' +
@@ -795,32 +795,46 @@ function closeSheet(){
   if(reviewLog.length){ reviewFinish(); }
 }
 function stamp(s){ var x = new Date(s); return isNaN(x) ? String(s) : x.toLocaleDateString("en-GB", {weekday:"short", day:"numeric", month:"short"}) + " " + x.toLocaleTimeString("en-GB", {hour:"2-digit", minute:"2-digit"}); }
+/* A bare option list ("A | B | C") is no question: the row says what kind of decision it is instead. */
+function bareList(t){
+  var s = String(t || "").trim();
+  if(!s) return true;
+  var parts = s.split(/\s*[|\/]\s*/);
+  return parts.length > 1 && parts.every(function(x){ return x.length <= 3; });
+}
+function dQuestion(d){ return bareList(d.text) ? "Decision needed" + (d.project ? " · " + d.project : "") : String(d.text).replace(/\s+/g, " ").trim(); }
+/* d.rec may be the whole option or its bare label ("A", "1"); a label matches an option that starts with it and then : . or ) */
+function isRec(o, rec){
+  if(rec == null || rec === "") return false;
+  o = String(o); rec = String(rec).trim();
+  if(o === rec) return true;
+  return o.indexOf(rec) === 0 && /^[:.)]/.test(o.slice(rec.length)) && rec.length <= 3;
+}
 function decisionSheet(d){
-  var t = d.detail || {}, kv = [];
+  var t = d.detail || {}, kv = [], recDone = false;
   function add(k, v){ if(v) kv.push('<dt>' + k + '</dt><dd>' + v + '</dd>'); }
-  add("What", esc(d.text) + (t.what && t.what.length ? '<br><span class="dsub">' + t.what.map(esc).join("<br>") + '</span>' : ""));
+  if(t.what && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
   add("Project", esc(d.project));
-  if(t.raised) add("Asked", esc(stamp(t.raised)) + " · " + esc(ago(t.raised)));
+  if(t.raised) add("Asked", esc(stamp(t.raised)) + " \u00b7 " + esc(ago(t.raised)));
   if(t.since && t.since.length) add("Since then", t.since.map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
       '<br><span class="dsub">The project moved after this was asked. If you already settled it in the session, this card is still the official answer.</span>');
-  add("Why", esc(t.why));
-  if(d.kind === "question" || d.kind === "go"){
-    add("If yes", esc(t.yes)); add("If no", esc(t.no));
-    if(!t.yes && d.options.length > 1) add("Options", d.options.map(function(o){ return esc(o) + (o === d.rec ? " (recommended)" : ""); }).join("<br>"));
-  }
+  if(d.kind === "question" || d.kind === "go"){ add("If yes", esc(t.yes)); add("If no", esc(t.no)); }
   add("Undo?", esc(t.undo));
   add("By", t.by ? esc(fmtS(t.by)) + (dd(t.by, localDay()) >= 0 ? " (" + dd(t.by, localDay()) + " d left)" : ' <span class="chip bad">passed</span>') : "");
-  if(d.rec) add("Richard", "recommends " + esc(d.rec));
-  var btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '" class="' + (o === d.rec ? "rec" : "") + '">' + esc(o) + '</button>'; }).join("") + '<button data-close>Later</button>';
-  var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">· ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";
+  var btn = d.options.map(function(o){
+    var r = !recDone && isRec(o, d.rec); if(r) recDone = true;
+    return '<button data-a="' + esc(o) + '" class="' + (r ? "rec" : "") + '">' + esc(o) + '</button>'; }).join("") + '<button data-close class="later">Later</button>';
+  var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">\u00b7 ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";
   var own = (d.kind === "question" || d.kind === "go") ?
     '<div class="own"><label for="ownText">Other / my own answer</label><textarea id="ownText" rows="3" dir="auto" placeholder="Type your own answer"></textarea>' +
     '<button class="btn pri" data-own="' + esc(d.q) + '">Send</button></div>' : "";
   var note = d.plan ? "Done tells the project's window; it checks the evidence and records the step." :
              d.kind === "go" ? "A critical step: nothing happens until you answer." :
              d.kind === "question" && !t.why ? "The session gave only the question; ask Richard for more if it is not clear." : "";
-  openSheet('<div class="sh-k">' + esc(KIND[d.kind].replace(/s$/, "")) + '</div><div class="sh-t any">' + esc(d.kind === "date" ? d.text : dLabel(d.text, t.label)) + '</div>' +
-    '<dl class="kv">' + kv.join("") + '</dl>' + sent + '<div class="opts" data-q="' + esc(d.q) + '">' + btn + '</div>' + own + (note ? '<p class="note">' + note + '</p>' : ""));
+  var more = kv.join("") || note ? '<details class="more"><summary>Details</summary>' + (kv.length ? '<dl class="kv">' + kv.join("") + '</dl>' : "") + (note ? '<p class="note">' + note + '</p>' : "") + '</details>' : "";
+  openSheet('<div class="sh-k">' + esc(KIND[d.kind].replace(/s$/, "")) + '</div><div class="sh-t any">' + esc(d.kind === "date" ? d.text : dQuestion(d)) + '</div>' +
+    (t.why ? '<p class="why dsub any">' + esc(t.why) + '</p>' : "") +
+    sent + '<div class="opts" data-q="' + esc(d.q) + '">' + btn + '</div>' + own + more);
 }
 function pickList(sel){
   var M = plModel(), list = M.projects.filter(function(x){ return x.th && !isClosed(x) && (!x.path || activePath(x.th) || x.th.critical); });
