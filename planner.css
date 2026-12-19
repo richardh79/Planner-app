@@ -199,6 +199,12 @@ h2 a{margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px;text-d
 .opts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .opts button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:600}
 .opts button.rec{border-color:var(--accent);background:var(--tint-accent)}
+.sheet .opts{flex-direction:column;align-items:stretch}
+.sheet .opts button{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.sheet .opts button.later{width:auto;align-self:flex-start;font-weight:500;color:var(--dim);padding:6px 12px}
+.sh-t+.why{margin:-6px 0 12px;font-size:13px}
+details.more{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+details.more summary{cursor:pointer;color:var(--dim);font-size:13px;margin-bottom:10px}
 .opts button.rec::after{content:"  ★ recommended";font-weight:500;color:var(--accent);font-size:12px}
 pre.doc{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,Consolas,monospace;color:var(--ink)}
 .f{margin-bottom:10px} .f label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
