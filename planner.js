@@ -493,7 +493,7 @@ function vProjects(M){
   }).join("");
   var dormAll = (PORT && PORT.dormant) || [];
   var dormWait = dormAll.filter(function(d){ return d.stage && WAITING[d.stage.key]; });   // registry-only papers out with a journal
-  var dorm = dormAll.filter(function(d){ return dormWait.indexOf(d) < 0; });
+  var dorm = cFilter ? dormAll : dormAll.filter(function(d){ return dormWait.indexOf(d) < 0; });   // the journals box is hidden under a filter, so keep them in the fold
   var running = runningNow(live), wj = journalWaits(live);
   var runStrip = running.length ? '<div class="strip"><h3>Running now</h3><div class="srow">' + running.map(function(x){
     var w = x.p.window, ls = w.last_seen;
