@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-19.1";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-20.1";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -875,7 +875,7 @@ function goalSlots(g){
     if(i<earlier) tiles.push({s:"done", label:"Earlier"});
     else if(i<filled){
       var t=reached[i-earlier];
-      tiles.push({s: stageIx(t)<stageCount(t)-1 ? "review" : "done", label:shortName(t), t:t});
+      tiles.push({s:"done", label:shortName(t), t:t});  // submitted is the target: a reached tile is done
     } else {
       var w=walking[i-filled];
       tiles.push({s: w?"walk":"empty", label: w?shortName(w):"", t:w});
@@ -898,6 +898,7 @@ function drifting(){
     if(doDate(t)) return false;
     if(((mins[t.id]||0)+(deskMins[t.id]||0))>0) return false;
     if(isUnset(t)) return true;
+    if(targetMet(t)) return false;
     return stageIx(t) < stageCount(t)-1;
   });
 }
@@ -983,16 +984,40 @@ function nextBlock(){
 function threadsIn(dom){ return board.threads.filter(function(t){ return t.dom===dom; }); }
 function stageCount(t){ return (t.st||[]).length; }
 
+/* The PC's own journal stage for a thread (PORT is only there in the Planner page), as an index into t.st; -1 when none. */
+function pcStageIx(t){
+  var P=(typeof PORT!=="undefined" && PORT) ? PORT : null, st=t.st||[], best=-1;
+  if(!P) return -1;
+  var sub=st.indexOf("Submitted"), rev=st.indexOf("In review"), acc=st.indexOf("Accepted");
+  ((P.projects||[]).concat(P.dormant||[])).forEach(function(r){
+    if(!r || r.thread!==t.id || !r.stage) return;
+    var k=r.stage.key, ix=-1;
+    if(k==="submitted") ix=sub;
+    else if(k==="under_review" || k==="revision") ix=rev>=0?rev:sub;
+    else if(k==="accepted") ix=acc>=0?acc:sub;
+    if(ix>best) best=ix;
+  });
+  return best;
+}
+
 function stageIx(t){
-  var s=statuses[t.id];
-  if(s && typeof s.stage==="number") return Math.max(0,Math.min(s.stage,stageCount(t)-1));
-  return t.at||0;
+  var s=statuses[t.id], at=t.at||0, ix=at;
+  /* a phone tap counts unless the steward's explicit tag confirms a later board stage (tag equals that stage's name) */
+  if(s && typeof s.stage==="number" && !(at>s.stage && t.tag===(t.st||[])[at]))
+    ix=Math.max(0,Math.min(s.stage,stageCount(t)-1));
+  /* the PC's journal stage only lifts the thread, never lowers it */
+  return Math.max(ix, pcStageIx(t));
+}
+/* A thread whose stage has reached its goal's counting stage has met the target (submission, not acceptance). */
+function targetMet(t){
+  var g=(board.goals||[]).filter(function(x){ return x.id===t.goal; })[0], ci=g&&g.counts?(t.st||[]).indexOf(g.counts):-1;
+  return ci>=0 && stageIx(t)>=ci;
 }
 
 function stageName(t){ return (t.st||[])[stageIx(t)] || ""; }
 function isUnset(t){ return !!t.unset && !statuses[t.id]; }
 function finalOf(t){ var st=t.st||[]; return t.final || st[st.length-1] || ""; }
-function walked(t){ var last=stageCount(t)-1; if(last<1) return 0; return Math.round(stageIx(t)/last*100); }
+function walked(t){ var last=stageCount(t)-1; if(last<1) return 0; if(targetMet(t)) return 100; return Math.round(stageIx(t)/last*100); }
 
 /* ---------- tracking ---------- */
 /* A timer left running is the commonest lie in the log: three ran for a week.

@@ -252,6 +252,7 @@ function stageLine(x){
 function fromSession(x){ return !!(x.t && x.t.pct != null); }
 function pctOf(x){
   if(x.path) return isUnset(x.th) ? null : walked(x.th);
+  if(x.th && targetMet(x.th)) return 100;
   if(x.t && x.t.submitted) return 100;
   var v = fromSession(x) ? x.t.pct : (x.p && x.p.progress != null ? x.p.progress : null); return v == null ? null : Math.round(v);
 }
@@ -373,6 +374,12 @@ function wjRow(x){
   var bits = [s.label, !priv && s.journal, !priv && s.ms, s.date && !priv ? fmtS(s.date) : "", !priv && s.due ? "due " + fmtS(s.due) : ""].filter(Boolean);
   return '<a class="li wjrow" href="#p/' + esc(x.id) + '"><b class="any">' + esc(x.name) + '</b><span class="dsub any">' + bits.map(esc).join(" · ") + '</span>' + (standOf(x).word === "Needs you" ? '<span class="chip warn">Needs you</span>' : "") + '</a>';
 }
+/* A registry-only project's stage line, "Submitted · 19 Dec", and its row in the journals box. */
+function dormStage(d){ var s = d.stage; return s && s.label ? [s.label, s.date ? fmtS(s.date) : ""].filter(Boolean).join(" \u00b7 ") : ""; }
+function dormWaitRow(d){
+  var s = d.stage, bits = [dormStage(d), s.journal].filter(Boolean);
+  return '<div class="li wjrow"><b class="any">' + esc(d.name) + '</b><span class="dsub any">' + bits.map(esc).join(" \u00b7 ") + '</span></div>';
+}
 /* What a project is on: its stage when the PC gives one, else the session's next step. */
 function shortStatus(x){ var s = stageOf(x); return s ? s.label : (x.t && x.t.next) || (x.p && x.p.next) || ""; }
 var WK2 = {journal:"Journal", "co-author":"Co-author", budget:"Budget", project:"Another project", other:"Other"};
@@ -484,13 +491,15 @@ function vProjects(M){
     return '<div class="goal" style="border-left:3px solid var(' + (g.c || "--accent") + ')"><b class="any">' + esc(g.n) + '</b><span class="gn">' + s.filled + ' <small>of ' + s.target + '</small></span>' +
       (s.pace ? '<div class="dsub any">' + esc(s.pace) + '</div>' : "") + '</div>';
   }).join("");
-  var dorm = (PORT && PORT.dormant) || [];
+  var dormAll = (PORT && PORT.dormant) || [];
+  var dormWait = dormAll.filter(function(d){ return d.stage && WAITING[d.stage.key]; });   // registry-only papers out with a journal
+  var dorm = dormAll.filter(function(d){ return dormWait.indexOf(d) < 0; });
   var running = runningNow(live), wj = journalWaits(live);
   var runStrip = running.length ? '<div class="strip"><h3>Running now</h3><div class="srow">' + running.map(function(x){
     var w = x.p.window, ls = w.last_seen;
     return '<a class="srun" href="#p/' + esc(x.id) + '"><span class="light ' + (w.state === "working" ? "working" : "idle") + '" title="' + (w.state === "working" ? "Working" : "Idle") + '"><i></i></span>' +
       '<b class="any">' + esc(x.name) + '</b>' + (ls ? '<span class="dsub">' + esc(agoLocal(ls)) + '</span>' : "") + '</a>'; }).join("") + '</div></div>' : "";
-  var waitBox = wj.length && !cFilter ? '<div class="box wj"><h3>Waiting on journals · ' + wj.length + '</h3>' + wj.map(wjRow).join("") + '</div>' : "";
+  var waitBox = (wj.length || dormWait.length) && !cFilter ? '<div class="box wj"><h3>Waiting on journals · ' + (wj.length + dormWait.length) + '</h3>' + wj.map(wjRow).join("") + dormWait.map(dormWaitRow).join("") + '</div>' : "";
   /* a row that also needs him stays in the grid, so a decision is never hidden behind the journals list */
   if(!cFilter) shown = shown.filter(function(x){ var s = stageOf(x); return !(s && WAITING[s.key]) || standOf(x).word === "Needs you"; });
   $("main").innerHTML = runStrip + waitBox + (goals ? '<div class="goals">' + goals + '</div>' : "") +
@@ -503,7 +512,7 @@ function vProjects(M){
     (!shown.length ? '<p class="empty">Nothing in this view.</p>' : pView === "tl" ? pmTimeline(shown) : '<div class="grid">' + shown.map(plCard).join("") + '</div>') +
     (done.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Closed (' + done.length + ')</b><div class="fold-body"><div class="grid">' + done.map(plCard).join("") + '</div></div></div>' : "") +
     (dorm.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Dormant (' + dorm.length + ')</b> · no project plan yet<div class="fold-body">' +
-      dorm.map(function(d){ return '<div class="mini any"><span>' + esc(d.name) + '</span><em>' + esc(d.status) + '</em></div>'; }).join("") + '</div></div>' : "");
+      dorm.map(function(d){ return '<div class="mini any"><span>' + esc(d.name) + '</span><em>' + esc(dormStage(d) || d.status) + '</em></div>'; }).join("") + '</div></div>' : "");
 }
 
 function schedule(x){

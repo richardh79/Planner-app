@@ -65,7 +65,7 @@ const PORT = {
     stage: { key: "submitted", label: "Submitted", date: day(-6), journal: null, ms: null, due: null, confirmed: true, pending: false },
     window: { state: "off", name: "Bank E", last_seen: null },
     rec: { status: "active", passed: 5, total: 5, dates: { started: day(-30), due: null, p50: null, p85: null, forecast_hidden: true }, phases: [], tasks: [], waits_on: [{ kind: "journal", since: day(-6), until: null }] } }],
-  dormant: [{ name: "Some idea", status: "dormant" }], signoffs: []
+  dormant: [{ name: "Some idea", status: "dormant" }, { name: "Paper Q", status: "active", thread: null, stage: { key: "submitted", label: "Submitted", date: day(-1), journal: "Journal B" } }], signoffs: []
 };
 const BRIEF = { at: new Date().toISOString(),
   needs: [{ q: "ask-1", kind: "ask", project: "Paper one", pid: "aaaa1111", text: "Which interval for the figure?", options: ["keep", "switch"], rec: "keep", detail: { why: "Reviewers asked" } },
@@ -208,7 +208,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     if (vp.name === "phone") ok(await page.$eval(".srow", e => e.scrollWidth <= e.clientWidth || getComputedStyle(e).overflowX === "auto"), vp.name + ": strip is one scrolling row");
     ok(/to confirm/.test(await page.textContent('.card[href="#p/cccc3333"]')) && !/to confirm/.test(await page.textContent('.card[href="#p/eeee5555"]')), vp.name + ": only a pending stage carries the marker");
     const wjText = await page.textContent(".wj");
-    ok(/Waiting on journals · 2/.test(wjText) && /Paper A/.test(wjText) && /Journal X/.test(wjText) && /JX-2026-0001/.test(wjText) && /Paper C/.test(wjText) && /Revision/.test(wjText), vp.name + ": Waiting on journals groups submitted, review and revision rows");
+    ok(/Waiting on journals · 3/.test(wjText) && /Paper A/.test(wjText) && /Journal X/.test(wjText) && /JX-2026-0001/.test(wjText) && /Paper C/.test(wjText) && /Revision/.test(wjText), vp.name + ": Waiting on journals groups submitted, review and revision rows");
+    ok(/Paper Q/.test(wjText) && /Journal B/.test(wjText), vp.name + ": a registry-only submitted paper is listed under Waiting on journals");
+    ok(!/Paper Q/.test(await page.textContent(".fold")) && /Some idea/.test(await page.textContent(".fold")), vp.name + ": and it leaves the Dormant fold");
     ok(!/Bank E/.test(wjText), vp.name + ": a submitted non-paper with no journal stays out of Waiting on journals");
     ok(!/Journal X · JX-2026-0001.*null|null/.test(wjText) && /due /.test(wjText), vp.name + ": missing journal and ms are left out, the revision date is shown");
     ok(/Needs you/.test(await page.textContent('.wj a[href="#p/dddd4444"]')) && /Needs you/.test(await page.textContent('.grid .card[href="#p/dddd4444"] .hw')), vp.name + ": a journal-waiting row that needs you stays in the grid and says so");
