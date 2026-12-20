@@ -68,4 +68,54 @@ for (const file of ["core.js"]) {
   check("Working today holds busy windows and idle ones heard today", wt.length===2 && wt[0].p.window.state==="working" && wt[1].p.window.last_seen===td+"T05:00");
   check("an idle window from yesterday is not in either list", wt.indexOf(live[2])<0 && m.runningNow(live).indexOf(live[2])<0);
 }
+/* A submitted paper counts as the target reached: the PC lift, the tag rule, the done tile, 100 %.   (core.js) */
+{
+  console.log("== core.js submitted target");
+  const code=grab("core.js","/* The PC's own journal stage","function stageName")+grab("core.js","function shortName","function drifting")+
+    "function stageCount(t){ return (t.st||[]).length; }\nfunction isUnset(t){ return !!t.unset && !statuses[t.id]; }\nfunction walked(t){ var last=stageCount(t)-1; if(last<1) return 0; if(targetMet(t)) return 100; return Math.round(stageIx(t)/last*100); }\n"+
+    "return {stageIx:stageIx, goalSlots:goalSlots, walked:walked, targetMet:targetMet, set:function(b,s,p){ board=b; statuses=s; PORT=p; }};";
+  const m=new Function("var board,statuses,PORT=null;\n"+code)();
+  const th=(o)=>Object.assign({id:"px",n:"Paper X",goal:"papers",st:["Drafting","Finalising","Submitted","Accepted"],at:0},o);
+  const goal={id:"papers",n:"Papers",target:3,now:0,counts:"Submitted"};
+  const pc=(key,where)=>{ const r={thread:"px",stage:{key:key,label:key}}; return where==="d"?{projects:[],dormant:[r]}:{projects:[r],dormant:[]}; };
+  const run=(t,tap,port)=>{ m.set({threads:[t],goals:[goal]}, tap===null?{}:{px:{stage:tap}}, port); return t; };
+  let t=run(th({at:2}),1,null);
+  check("with no PC data an old lower tap still wins", m.stageIx(t)===1);
+  t=run(th({at:0}),1,pc("submitted"));
+  check("an old lower tap plus a PC submitted gives Submitted", m.stageIx(t)===2);
+  t=run(th({at:0}),0,pc("submitted","d"));
+  check("a registry-only (dormant) PC stage lifts too", m.stageIx(t)===2);
+  t=run(th({at:0}),1,pc("in_work"));
+  check("a PC in_work stage never lowers or lifts", m.stageIx(t)===1);
+  t=run(th({at:3}),3,pc("submitted"));
+  check("a PC submitted never lowers a thread already Accepted", m.stageIx(t)===3);
+  t=run(th({at:0}),0,pc("rejected"));
+  check("an unknown PC key does nothing", m.stageIx(t)===0);
+  t=run(th({at:0,id:"other"}),0,pc("submitted"));
+  check("a PC stage for another thread does not lift this one", m.stageIx(t)===0);
+  t=run(th({at:0,st:["Drafting","Submitted"]}),0,pc("under_review"));
+  check("under review maps to Submitted when no In review stage exists", m.stageIx(t)===1);
+  t=run(th({at:0,st:["Drafting","Submitted","In review","Accepted"]}),0,pc("revision"));
+  check("revision maps to In review when present", m.stageIx(t)===2);
+  t=run(th({at:2,tag:"Submitted"}),1,null);
+  check("tag rule: the steward's tag confirming the board beats an older lower tap", m.stageIx(t)===2);
+  t=run(th({at:2,tag:"Waiting"}),1,null);
+  check("tag rule negative: a tag that is not the stage name keeps the tap", m.stageIx(t)===1);
+  t=run(th({at:1,tag:"Finalising"}),2,null);
+  check("tag rule negative: a higher tap is never lowered by the board", m.stageIx(t)===2);
+  t=run(th({at:0}),1,pc("submitted"));
+  const s1=m.goalSlots(goal);
+  check("a submitted paper fills a done tile", s1.filled===1 && s1.tiles[0].s==="done" && s1.tiles[1].s==="empty", JSON.stringify(s1.tiles));
+  t=run(th({at:0}),0,pc("accepted"));
+  check("an accepted paper is also a done tile", m.goalSlots(goal).tiles[0].s==="done");
+  t=run(th({at:0}),1,null);
+  const s2=m.goalSlots(goal);
+  check("a paper still being finalised is not counted", s2.filled===0 && s2.tiles[0].s==="walk", JSON.stringify(s2.tiles));
+  t=run(th({at:0}),1,pc("submitted"));
+  check("walked is 100 once the counting stage is reached", m.walked(t)===100);
+  t=run(th({at:0}),1,null);
+  check("walked is partial before it (1 of 3 steps = 33)", m.walked(t)===33, m.walked(t));
+  t=run(th({at:0,goal:undefined}),2,null);
+  check("a thread with no goal keeps the plain walked share", m.walked(t)===67, m.walked(t));
+}
 process.exit(fail?1:0);
