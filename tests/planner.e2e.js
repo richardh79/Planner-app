@@ -80,7 +80,10 @@ const BRIEF = { at: new Date().toISOString(),
 const b64 = t => Buffer.from(t, "utf8").toString("base64");
 let files, puts, posts;
 function reset() {
-  files = { "data/board.json": JSON.stringify(BOARD), "desktop/portfolio.json": JSON.stringify(PORT), "desktop/brief.json": JSON.stringify(BRIEF),
+  const lifeAt = new Date().toISOString();
+  files = { "data/life.jsonl": JSON.stringify({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0,1,2,3,4,5,6], start: "07:00", end: "07:30", at: lifeAt }) + "\n" +
+      JSON.stringify({ op: "set", id: "read", n: "Evening reading", area: "health", kind: "routine", days: [1,3], start: "21:00", at: lifeAt }) + "\n",
+    "data/board.json": JSON.stringify(BOARD), "desktop/portfolio.json": JSON.stringify(PORT), "desktop/brief.json": JSON.stringify(BRIEF),
             "data/dates.jsonl": JSON.stringify({ thread: "old", do: day(-10), at: "x" }) + "\n",
             "data/todos.jsonl": JSON.stringify({ id: "td-stale", text: "Renew the old licence", due: day(-30), at: "x" }) + "\n" };
   puts = []; posts = [];
@@ -88,15 +91,9 @@ function reset() {
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 
-(async () => {
-  await new Promise(r => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + server.address().port + "/planner.html";
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
-    reset();
-    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
-    const page = await ctx.newPage(), errors = [];
-    page.on("pageerror", e => errors.push(String(e)));
+// A page with a stand-in for the GitHub API that reads and writes `files`.
+async function openWith(ctx) {
+    const page = await ctx.newPage();
     await page.route("https://api.github.com/**", route => {
       const req = route.request(), p = new URL(req.url()).pathname.replace(/^\/repos\/[^/]+\/[^/]+/, "");
       const json = (code, o) => route.fulfill({ status: code, contentType: "application/json", body: JSON.stringify(o) });
@@ -109,6 +106,18 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     });
     await page.route(/fonts\.(googleapis|gstatic)/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
     await page.addInitScript(() => { if (!sessionStorage.getItem("set")) { localStorage.clear(); localStorage.setItem("planner.token", JSON.stringify("t")); localStorage.setItem("planner.repo", "me/p"); sessionStorage.setItem("set", "1"); } });
+    return page;
+}
+
+(async () => {
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + server.address().port + "/planner.html";
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
+    reset();
+    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
+    const page = await openWith(ctx), errors = [];
+    page.on("pageerror", e => errors.push(String(e)));
     const wide = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     const broken = () => page.evaluate(() => /could not be drawn/.test(document.body.innerText));
     const shot = n => process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, vp.name + "-" + n + ".png"), fullPage: true }) : null;
@@ -122,7 +131,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await page.goto(base.replace("planner.html", old)); await page.waitForSelector(".now, #main"); await settle();
       ok(/\/planner\.html/.test(page.url()), vp.name + ": " + old + " opens the app");
     }
-    await page.goto(base); await page.waitForSelector(".now"); await settle();
+    await page.goto(base.replace("planner.html", "index.html#now")); await page.waitForSelector(".now"); await settle();
+    ok(/#now$/.test(page.url()), vp.name + ": a notification's link keeps its place through the old address");
+    await page.goto(base + "#today"); await page.waitForSelector(".now"); await settle();
     ok(!(await broken()) && (await wide()) <= 0, vp.name + ": Today draws, no sideways scroll");
     ok(/Richard/.test(await page.textContent("main")), vp.name + ": Today shows Richard's brief");
     await shot("today");
@@ -138,17 +149,17 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await page.emulateMedia({ colorScheme: "light" }); await settle();
       ok(await th() === "light", vp.name + ": light scheme gives the bright theme at once");
       await page.goto(base + "#more"); await page.waitForSelector("[data-look]"); await settle();
-      ok(await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": More shows Follow phone as chosen");
+      ok(await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": More shows Follow device as chosen");
       await page.click('[data-look="dark"]'); await settle();
       ok(await th() === "dark" && await page.getAttribute('[data-look="dark"]', "aria-pressed") === "true", vp.name + ": choosing Dark under a light scheme gives dark");
       await page.reload(); await page.waitForSelector("[data-look]");
       ok(await th() === "dark", vp.name + ": the Dark choice survives a reload");
       await page.click('[data-look="auto"]'); await settle();
-      ok(await th() === "light", vp.name + ": Follow phone returns to the light scheme");
+      ok(await th() === "light", vp.name + ": Follow device returns to the light scheme");
       await page.click('[data-look="light"]'); await page.emulateMedia({ colorScheme: "dark" }); await settle();
       ok(await th() === "light", vp.name + ": Bright holds under a dark scheme");
       await page.click('[data-look="auto"]'); await settle();
-      ok(await th() === "dark", vp.name + ": Follow phone returns to the dark scheme");
+      ok(await th() === "dark", vp.name + ": Follow device returns to the dark scheme");
     }
     // The header control: on every screen, four choices, 44 px tall on the phone, in step with the Look box in More.
     {
@@ -158,25 +169,25 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
         await page.goto(base + "#" + r); await settle();
         ok(await page.isVisible("#theme"), vp.name + ": the theme control shows on " + r);
       }
-      ok((await page.$$eval("#theme option", o => o.map(e => e.value))).join() === "auto,light,mid,dark" && await page.getAttribute("#theme", "aria-label") === "Theme", vp.name + ": the control offers Follow phone, Bright, Middle, Dark");
+      ok((await page.$$eval("#theme option", o => o.map(e => e.value))).join() === "auto,light,mid,dark" && await page.getAttribute("#theme", "aria-label") === "Theme", vp.name + ": the control offers Follow device, Bright, Parchment, Dark");
       if (vp.name === "phone") ok((await page.$eval("#theme", e => e.getBoundingClientRect().height)) >= 44, vp.name + ": the control is at least 44 px tall");
       await page.selectOption("#theme", "mid"); await settle();
-      ok(await th() === "mid" && await page.evaluate(() => document.querySelector("meta[name=theme-color]").content) === "#2b3140", vp.name + ": choosing Middle sets the mid theme and its colour");
+      ok(await th() === "mid" && await page.evaluate(() => document.querySelector("meta[name=theme-color]").content) === "#d9c794", vp.name + ": choosing Parchment sets the mid theme and its colour");
       await page.reload(); await page.waitForSelector("#theme"); await settle();
-      ok(await th() === "mid" && await page.inputValue("#theme") === "mid", vp.name + ": the Middle choice survives a reload");
+      ok(await th() === "mid" && await page.inputValue("#theme") === "mid", vp.name + ": the Parchment choice survives a reload");
       await page.goto(base + "#more"); await page.waitForSelector("[data-look]"); await settle();
-      ok(await page.getAttribute('[data-look="mid"]', "aria-pressed") === "true", vp.name + ": the Look box shows Middle after the header choice");
+      ok(await page.getAttribute('[data-look="mid"]', "aria-pressed") === "true", vp.name + ": the Look box shows Parchment after the header choice");
       await page.click('[data-look="light"]'); await settle();
       ok(await th() === "light" && await page.inputValue("#theme") === "light", vp.name + ": a Look button updates the header control");
       await page.selectOption("#theme", "auto"); await settle();
-      ok(await th() === "dark" && await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": Follow phone from the header follows a dark phone");
+      ok(await th() === "dark" && await page.getAttribute('[data-look="auto"]', "aria-pressed") === "true", vp.name + ": Follow device from the header follows a dark phone");
       await page.emulateMedia({ colorScheme: "light" }); await settle();
-      ok(await th() === "light", vp.name + ": Follow phone follows a light phone");
+      ok(await th() === "light", vp.name + ": Follow device follows a light phone");
       await page.emulateMedia({ colorScheme: "dark" }); await settle();
     }
     // Today: sessions at work, and everything waiting on others.
     {
-      await page.goto(base); await page.waitForSelector(".now"); await settle();
+      await page.goto(base + "#today"); await page.waitForSelector(".now"); await settle();
       const box = h => page.evaluate(h => { const b = [...document.querySelectorAll(".box")].find(e => e.querySelector("h3") && e.querySelector("h3").textContent.startsWith(h)); return b ? b.textContent : ""; }, h);
       const wt = await box("Working today"), wg = await box("Waiting");
       ok(/Working today · 3/.test(wt) && /Paper one/.test(wt) && /Paper A/.test(wt) && /Paper B/.test(wt) && !/Paper C|Paper D|Bank E/.test(wt), vp.name + ": Working today lists the busy windows and the idle ones heard today, not an idle one from yesterday");
@@ -296,11 +307,110 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
     await page.click(".sheet.on .sh-x");
     await page.click("#fab"); await page.fill("#aText", "Buy printer ink"); await page.click('[data-addgo="todo"]'); await page.waitForTimeout(800);
     ok(wrote("data/todos.jsonl", /Buy printer ink/), vp.name + ": a to-do goes to todos.jsonl");
+    // The star: every level opens, Back goes one level, and each life write lands in data/life.jsonl.
+    {
+      const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s);
+      await page.goto(base + "#today"); await page.goto(base); await page.evaluate(() => { location.hash = ""; }); await page.waitForSelector("#sStage"); await page.waitForTimeout(1100);
+      ok(!(await broken()) && (await wide()) <= 0, vp.name + ": the app opens on the star, no sideways scroll");
+      ok(await page.locator(".s-lab").count() === 8, vp.name + ": eight areas are named around the star");
+      ok(/Morning walk/.test(await txt("#sPanel")), vp.name + ": today's routine shows in the panel");
+      await page.locator('#sStar svg[data-ring="0"] .s-tile[data-i="0"]').dispatchEvent("click"); await page.waitForTimeout(1100);
+      ok(await hash() === "#star/work" && /Papers/.test(await txt("#sFront")), vp.name + ": the Work tile opens Work with its kinds");
+      await page.locator('#sFront .s-col').first().dispatchEvent("click"); await page.waitForTimeout(1000);
+      ok(await hash() === "#star/work/Papers" && await page.locator("#sFront .s-col").count() > 3, vp.name + ": Papers opens one column per paper");
+      await page.click('#sPanel .s-row:has-text("Paper one")'); await page.waitForTimeout(500);
+      ok(/Next step/.test(await txt("#sPanel")) && await page.locator('#sPanel [data-stage="p1:1"]').count() === 1, vp.name + ": a paper shows its next step and its stages");
+      ok((await wide()) <= 0, vp.name + ": the open paper has no sideways scroll");
+      await shot("star-paper");
+      const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);
+      ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
+      const box = await page.locator("#sStage").boundingBox(); await page.mouse.move(box.x + 20, box.y + 20);
+      if (vp.width < 1000) { await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200); const b1 = await page.locator("#sStage").boundingBox(); await page.mouse.move(b1.x + 20, b1.y + 60); await page.mouse.wheel(0, 200); await page.waitForTimeout(500); ok(/^#star\/work\/Papers\/./.test(await hash()) && await page.evaluate(() => scrollY) > 0, vp.name + ": in one column the wheel scrolls the page (" + await hash() + ", " + await page.evaluate(() => scrollY) + ")"); await page.evaluate(() => scrollTo(0, 0)); await page.keyboard.down("Control"); }
+      const lv = []; for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 200); await page.waitForTimeout(900); lv.push(await hash()); }
+      ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");
+      await page.goto(base + "#star/work/Papers"); await page.waitForTimeout(900);
+      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await page.waitForTimeout(400); await page.keyboard.up("Control");
+      ok(await hash() === "#star/work", vp.name + ": one long trackpad swipe goes back one level only (" + await hash() + ")");
+      await page.goto(base + "#star/constructor/toString"); await page.waitForTimeout(500);
+      ok(!(await broken()), vp.name + ": an address that names nothing draws the star");
+      await page.goto(base + "#star/health"); await page.waitForTimeout(900);
+      await page.goto(base + "#star/health/Morning%20walk"); await page.waitForTimeout(500);
+      await page.click('#sPanel .btn[data-lifetick="walk"]'); await page.waitForTimeout(700);
+      ok(wrote("data/life.jsonl", /"op":"done","id":"walk","day":"\d{4}/) && /Done today/.test(await txt("#sPanel")), vp.name + ": marking a routine done writes to life.jsonl");
+      await page.click('#sPanel [data-lifeedit]'); await page.fill("#lfN", "Morning <b>walk"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
+      ok(wrote("data/life.jsonl", /Morning <b>walk/) && await page.locator("#sPanel h1 b, #sFront b").count() === 0, vp.name + ": a renamed routine is saved and shown as plain text");
+      await page.goto(base + "#star/own"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
+      await page.fill("#lfN", "Learn to sail"); await page.selectOption("#lfK", "aim"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
+      ok(wrote("data/life.jsonl", /"n":"Learn to sail","area":"own","kind":"aim"/) && /Learn to sail/.test(await txt("#sPanel")), vp.name + ": an aim added in an empty area is saved and shown");
+      const last = re => { const l = files["data/life.jsonl"].trim().split("\n").filter(s => re.test(s)); return l.length ? JSON.parse(l[l.length - 1]) : {}; };
+      await page.goto(base + "#star/know"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
+      await page.fill("#lfN", "Test day"); await page.selectOption("#lfK", "event"); await page.fill("#lfD", day(5)); await page.fill("#lfS", "10:00"); await page.check("#lfR"); await page.fill("#lfAl", "whenever");
+      await page.click("[data-lifesave]"); await page.waitForTimeout(200); ok(await page.locator("#lfAl").isVisible(), vp.name + ": a reminder time it cannot read is refused");
+      await page.fill("#lfAl", "start-45, eve 22:00"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
+      const ev = last(/Test day/); ok(ev.kind === "event" && ev.date === day(5) && ev.al === "start-45, eve 22:00" && ev.remind, vp.name + ": an event is saved with its date and reminders");
+      await page.goto(base + "#star"); await page.waitForTimeout(700); ok(/Coming up[^]*Test day/.test(await txt("#sPanel")), vp.name + ": the star shows the event under Coming up");
+      await page.goto(base + "#star/faith"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]"); await page.fill("#lfN", "Fast");
+      for (const c of await page.$$("#sheet .s-days label")) await c.click();
+      await page.click("#sheet summary"); await page.fill("#lfHd", "7, 22"); await page.click("#sheet .s-mon label:nth-child(2)"); await page.check("#lfF"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
+      const fs1 = last(/"n":"Fast"/); ok(fs1.days.length === 0 && fs1.hd.join() === "7,22" && fs1.hm.join() === "2" && fs1.fast, vp.name + ": Hijri days and months are saved");
+      await page.goto(base + "#star/work/Papers"); await page.waitForTimeout(700);
+      const go1 = await page.getAttribute("#sPanel a[href^='#star/work/Papers/']", "href"); await page.goto(base + go1); await page.waitForTimeout(700);
+      const hn = (await page.textContent("#sPanel h1")).trim(); await page.selectOption("[data-lifemap]", "hide"); await page.waitForTimeout(900);
+      const gone = !(await txt("#sPanel")).includes(hn); await page.goto(base + "#projects"); await page.waitForTimeout(700);
+      await page.click("[data-fold]:has([data-lifeshow]) > b"); const listed = (await txt("[data-fold]:has([data-lifeshow])")).includes(hn);
+      await page.click("[data-lifeshow]"); await page.waitForTimeout(700);
+      ok(gone && listed && await page.locator("[data-lifeshow]").count() === 0, vp.name + ": a hidden project leaves the star and can be shown again (" + [gone, listed] + ")");
+      await page.goto(base + "#star"); await page.waitForTimeout(500);
+      for (const t of ["light", "mid", "dark"]) { await page.selectOption("#theme", t); await page.waitForTimeout(200); ok(!(await broken()), vp.name + ": the star draws in the " + t + " look"); }
+      await page.selectOption("#theme", "auto");
+    }
     await page.click("#fresh"); await page.waitForTimeout(800);
     ok(wrote("data/refresh.jsonl", /"at":"\d{4}-/), vp.name + ": Refresh asks the PC through refresh.jsonl");
     ok(/Asking the PC/.test(await page.textContent("#fresh")), vp.name + ": Refresh shows that it waits for the PC");
     ok(errors.length === 0, vp.name + ": no script errors" + (errors.length ? " (" + errors.slice(0, 3).join("; ") + ")" : ""));
     await ctx.close();
+  }
+  // A notification subscription ended by the push service is replaced when the app opens.
+  {
+    reset();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await openWith(ctx);
+    await page.addInitScript(() => {
+      localStorage.setItem("planner.pushon", "true"); localStorage.setItem("planner.pushid", JSON.stringify("phone-x"));
+      Object.defineProperty(Notification, "permission", { get: () => "granted" });
+      const mk = e => ({ unsubscribe: async () => true, toJSON: () => ({ endpoint: e, keys: { p256dh: "a", auth: "b" } }) });
+      PushManager.prototype.getSubscription = async () => mk("https://push.example/dead"); PushManager.prototype.subscribe = async () => mk("https://push.example/new");
+    });
+    await page.goto(base); await page.waitForTimeout(2500);
+    const sent = () => puts.filter(x => x.path === "data/push.jsonl").length, n1 = sent();
+    ok(n1 === 1 && /push\.example\/new/.test(files["data/push.jsonl"]), "opening the app replaces an old notification subscription");
+    await page.reload(); await page.waitForTimeout(2000); ok(sent() === n1, "and not again on the next open");
+    await ctx.close();
+  }
+  // Lines nobody typed in the app: a job with write access could add them. Run without the page policy, so the code itself is tested.
+  {
+    reset();
+    const x = 'x"><img src=x onerror="window.HIT=1">', day0 = [0,1,2,3,4,5,6], L = o => JSON.stringify(Object.assign({ at: new Date().toISOString() }, o)) + "\n";
+    files["data/life.jsonl"] += L({ op: "set", id: "h1", n: "Area", area: x, kind: "routine", days: day0, start: "23:59", al: x, remind: true, hd: x, hm: [x], date: x }) + L({ op: "set", id: "h4", n: x, area: "own", kind: "event", date: day(2), start: x, al: x, remind: true }) + L({ op: "set", id: "h2", n: "Number", area: "own", group: "G", kind: "measure", target: x, unit: x }) +
+      L({ op: "log", id: "h2", day: day(0), v: x }) + L({ op: "done", id: "walk", day: { toString: 1, valueOf: 1 } }) + '{"op":"set","id":"__proto__","n":"P","onpointerover":"window.HIT=1"}\n{"op":"log","id":"__proto__","day":"2026-01-01","v":1}\n{"op":"set","id":"constructor","n":"C"}\n' +
+      L({ op: "set", id: x, n: x, area: "own", group: x, kind: "aim", st: [x, 5], stage: x, next: x }) + L({ op: "map", id: "p1", area: x }) + L({ op: "conf", v: { place: x, goal: x, lat: x } }) + L({ op: "set", id: "h3", n: "Days", area: "own", kind: "routine", days: x });
+    const b2 = JSON.parse(files["data/board.json"]); b2.threads.concat(b2.goals, b2.domains).forEach(t => { t.c = x; }); JSON.stringify(b2.week || {}, (k, v) => { if (Array.isArray(v) && typeof v[0] === "string" && v.length > 3) v[3] = x; return v; }); b2.goals.forEach(g => { g.target = x; }); files["data/board.json"] = JSON.stringify(b2);
+    const f2 = JSON.parse(files["desktop/portfolio.json"]); f2.projects.forEach(p => { const r = p.rec || {}; r.passed = r.total = r.risk_count = x; (r.phases || []).forEach(h => { h.done = h.total = x; }); (r.tasks || []).forEach(k => { k.blocks = x; }); }); files["desktop/portfolio.json"] = JSON.stringify(f2);
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, bypassCSP: true });
+    const page = await openWith(ctx), seen = [];
+    for (const r of ["#star", "#star/own", "#star/own/G/h2", "#star/own/" + encodeURIComponent(x), "#star/own/Days", "#star/work", "#today", "#week", "#you", "#more", "#projects", "#t/p1", "#p/aaaa1111"]) {
+      await page.goto(base + r); await page.waitForTimeout(700); await page.mouse.move(500, 400); await page.mouse.move(700, 450);
+      if (await page.evaluate(() => window.HIT || document.querySelector("img[src=x]") || ({}).onpointerover || document.querySelector("[onpointerover]") ? 1 : 0)) seen.push(r + " " + await page.evaluate(() => { const i = document.querySelector("img[src=x]"); return i ? i.parentElement.outerHTML.slice(0, 160) : ""; }));
+    }
+    ok(!seen.length, "hostile lines in the data never become markup or code" + (seen.length ? " (" + seen.join(", ") + ")" : ""));
+    await page.goto(base + "#star/own/G/h2"); await page.waitForTimeout(600);
+    ok(/Not set/.test(await page.textContent("#sPanel")), "a target that is not a number counts as not set");
+    await ctx.close();
+    const c2 = await browser.newContext(), p2 = await openWith(c2); await p2.goto(base + "#star"); await p2.waitForTimeout(600);
+    const blocked = await p2.evaluate(async () => { const d = document.createElement("div"); d.innerHTML = '<img src=x onerror="window.HIT=1">'; document.body.appendChild(d); await new Promise(r => setTimeout(r, 400)); let out = 0; try { await fetch("https://example.com/"); out = 1; } catch (e) {} return !window.HIT && !out; });
+    const html = fs.readFileSync(path.join(__dirname, "..", "planner.html"), "utf8"), inl = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+    ok(html.includes("'sha256-" + require("crypto").createHash("sha256").update(inl).digest("base64") + "'"), "the page policy names the theme script as it is now");
+    ok(blocked, "the page policy stops injected code and any call to another site");
+    await c2.close();
   }
   await browser.close(); server.close();
   console.log(fails ? fails + " FAILED" : "all passed");

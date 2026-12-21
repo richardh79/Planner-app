@@ -362,7 +362,7 @@ function pmBarSheet(key){
   function add(a, b){ if(b) kv.push("<dt>" + a + "</dt><dd>" + b + "</dd>"); }
   if(kind === "ph"){
     var p = m.ph[+id]; if(!p) return;
-    add("Steps", p.done + " of " + p.total + " done");
+    add("Steps", esc(p.done) + " of " + esc(p.total) + " done");
     add("State", {done:"Passed", active:"Now", planned:"Planned"}[p.state]);
     add("Drawn", esc(fmtS(p.from)) + " → " + esc(fmtS(p.to)) + (m.sp.est && p.state !== "done" ? " (estimated)" : ""));
     if(p.gate) add("Gate", p.gate_passed ? "Passed " + esc(fmtS(p.gate_passed)) : "Not passed yet");
@@ -402,7 +402,7 @@ function pmTasksTab(M, x){
     '<div class="count dec"><b>' + week.length + '</b><span>due this week</span></div>' +
     '<div class="count late"><b>' + late.length + '</b><span>late</span></div>' +
     '<div class="count"><b>' + blk.length + '</b><span>waiting on another</span></div></div>' +
-    (ptot ? '<div class="pbar"><i style="width:' + Math.round(100 * pdone / ptot) + '%"></i></div><div class="dsub">Plan: ' + pdone + ' of ' + ptot + ' steps done</div>' : "") + '</div>');
+    (ptot ? '<div class="pbar"><i style="width:' + Math.round(100 * pdone / ptot) + '%"></i></div><div class="dsub">Plan: ' + esc(pdone) + ' of ' + esc(ptot) + ' steps done</div>' : "") + '</div>');
   var by = {}; tds.forEach(function(t){ by[t.id] = t; });
   var shown = tds.filter(function(t){ return pmTF === "all" ? true : pmTF === "done" ? t.done : pmTF === "late" ? (!t.done && t.due && t.due < today) : !t.done; });
   out.push('<div class="box wide"><h3>Your to-dos · ' + open.length + '</h3><div class="chips">' +
@@ -497,13 +497,13 @@ function pmLinksTab(x){
     out.push('<div class="box"><h3>Plan phases, in order</h3><div class="chain">' + ph.map(function(p, i){
       var st = p.status === "passed" ? "done" : p.status === "active" ? "active" : "planned";
       return (i ? '<div class="arr">↓' + (ph[i - 1].gate ? ' <span class="dsub">gate ' + (ph[i - 1].gate_passed ? "passed" : "to pass") + '</span>' : "") + '</div>' : "") +
-        '<div class="ph ' + st + '"><b class="any">' + esc(p.title.replace(/\s*\(current phase\)/i, "")) + '</b><span class="dsub">' + (p.done || 0) + '/' + (p.total || 0) + '</span></div>'; }).join("") +
+        '<div class="ph ' + st + '"><b class="any">' + esc(p.title.replace(/\s*\(current phase\)/i, "")) + '</b><span class="dsub">' + esc(p.done || 0) + '/' + esc(p.total || 0) + '</span></div>'; }).join("") +
       '</div><p class="note">Each phase starts when the one before passes its gate.</p></div>');
   }
   var keys = (r.tasks || []).filter(function(k){ return k.blocks || k.critical; }).sort(function(a, b){ return (!!b.critical - !!a.critical) || ((b.blocks || 0) - (a.blocks || 0)); });
   if(keys.length) out.push('<div class="box"><h3>Plan steps that hold others</h3>' + keys.map(function(k){
     return '<div class="li"><span class="any">' + esc(k.title) + '</span><span style="margin-left:auto;display:flex;gap:6px">' + (k.critical ? '<span class="chip bad">critical</span>' : "") +
-      (k.blocks ? '<span class="chip warn">holds ' + k.blocks + '</span>' : "") + '</span></div>'; }).join("") + '</div>');
+      (k.blocks ? '<span class="chip warn">holds ' + esc(k.blocks) + '</span>' : "") + '</span></div>'; }).join("") + '</div>');
   return out.join("");
 }
 
