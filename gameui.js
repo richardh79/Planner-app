@@ -37,14 +37,15 @@ function gameReduce(list){
 /* Whether the projects have been read: "ok", "wait" (not yet this session) or "failed". That is a different thing from an item
    that has no record once they are read: that one is private. Nothing is accepted for a project item until they are "ok". */
 function gamePortState(){ return PORT && PORT.projects ? "ok" : GAME.portTried ? "failed" : "wait"; }
-var GAME_TYPES = /^(paper|research|study|review|grant|thesis|teaching|course|app|product|marketing|venture|admin)/;
+var GAME_TYPES = ["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"];      // an exact match, after trim and lower case: any other type is private
 function gamePrivateX(x){
   try{
     if(!x || gamePortState() !== "ok" || !Array.isArray(PORT.projects) || !PORT.projects.length) return true;
     var p = x.p; if(!p || typeof p !== "object" || !p.rec || typeof p.rec !== "object" || !p.health) return true;
     if("private" in p && p.private !== false) return true;
-    var ty = String(p.type == null ? "" : p.type).trim().toLowerCase(), dom = x.th ? String(x.th.dom == null ? "" : x.th.dom).trim().toLowerCase() : "";
-    if(!GAME_TYPES.test(ty) || /patent|private/.test(ty)) return true;
+    if(typeof p.type !== "string") return true;
+    var ty = p.type.trim().toLowerCase(), dom = x.th ? String(x.th.dom == null ? "" : x.th.dom).trim().toLowerCase() : "";
+    if(GAME_TYPES.indexOf(ty) < 0) return true;
     if(x.th && (!dom || !domOf(x.th.dom) || /patent|private/.test(dom))) return true;
     if(/patent/i.test(String(p.name || "") + " " + String(x.th && x.th.n || ""))) return true;
     var other = (PORT.projects || []).concat(PORT.dormant || []), id = x.th && x.th.id;

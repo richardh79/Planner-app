@@ -466,7 +466,7 @@ async function openWith(ctx, noHandler) {
       const hn = (await page.textContent("#sPanel h1")).trim(); await page.selectOption("[data-lifemap]", "hide"); await page.waitForTimeout(900);
       const gone = !(await txt("#sPanel")).includes(hn); await page.goto(base + "#projects"); await page.waitForTimeout(700);
       await page.click("[data-fold]:has([data-lifeshow]) > b"); const listed = (await txt("[data-fold]:has([data-lifeshow])")).includes(hn);
-      await page.click("[data-lifeshow]"); await page.waitForTimeout(700);
+      await page.evaluate(() => document.querySelector("[data-lifeshow]").click()); await page.waitForTimeout(700);      // the button itself: a toast may lie over it for a moment
       ok(gone && listed && await page.locator("[data-lifeshow]").count() === 0, vp.name + ": a hidden project leaves the star and can be shown again (" + [gone, listed] + ")");
       await page.goto(base + "#star"); await page.waitForTimeout(500);
       for (const t of ["light", "mid", "dark"]) { await page.goto(base + "#today"); await page.selectOption("#theme", t); await page.goto(base + "#star"); await page.waitForTimeout(400); ok(!(await broken()), vp.name + ": the star draws in the " + t + " look"); }
@@ -721,6 +721,9 @@ async function openWith(ctx, noHandler) {
       PORT = { projects: [row], dormant: [] }; const okRow = [oldRule({ p: row, th }), gamePrivateX({ p: row, th })]; PORT = keep;
       return { res, okRow };
     });
+    const tys = await page.evaluate(() => { const ok = ["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching", " Paper "], no = ["review", "peer-review", "papers", "patent", "", null, 5, ["paper"]], keep = PORT, th = { id: "t", n: "T", dom: "research" }; PORT = { projects: [{ id: "z", type: "paper", health: "g", rec: {} }], dormant: [] };
+      const f = ty => gamePrivateX({ p: { type: ty, health: "green", rec: {} }, th }); const r = [ok.map(f).join(), no.map(f).join()]; PORT = keep; return r; });
+    ok(tys[0] === "false,false,false,false,false,false,false,false,false,false" && tys[1] === "true,true,true,true,true,true,true,true", G("every allowed project type is public and review, peer-review, papers, patent, empty and non-string types are private (" + tys + ")"));
     j1.res.forEach(r => ok(r[1] === false && r[2] === true, G("J1: " + r[0] + ": the old rule said public, the new one says private")));
     ok(j1.okRow[1] === false, G("J1: a readable row with a record, health, known type and domain stays public"));
     const fxc = await page.evaluate(() => { const oldRule = x => { if (!x || !PORT || !PORT.projects) return true; if (starDom(x) === "patents") return true; if (!x.p && !x.th) return true; return isPrivate(x); }; const m = starModel(plModel()); let all = 0, ch = 0; LIFE_AREAS.forEach(d => m[d.k].items.forEach(n => { if (!n.x) return; all++; if (!oldRule(n.x) && gamePrivateX(n.x)) ch++; })); return [all, ch]; });

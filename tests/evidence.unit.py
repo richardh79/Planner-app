@@ -240,6 +240,10 @@ def mut(**k):
     p = json.loads(json.dumps(PJ["projects"][0])); p.update(k); return {"projects": [p], "dormant": []}
 th = BD["threads"][0]; dm = {"research", "patents"}; row = PJ["projects"][0]
 ok(ev.private_row(row, th, PJ["projects"], dm) is False, "a readable row with a record, a health, a known type and domain is public")
+for ty in ("admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching", " Paper ", "SR"):
+    ok(ev.private_row(dict(row, type=ty), th, PJ["projects"], dm) is False, "type allowed: %r" % ty)
+for ty in ("review", "peer-review", "papers", "patent", "", None, 5, ["paper"], {"a": 1}):
+    ok(ev.private_row(dict(row, type=ty), th, PJ["projects"], dm) is True, "type private: %r" % (ty,))
 for label, rw, t2 in [("no record", {k: v for k, v in row.items() if k != "rec"}, th), ("no health", {k: v for k, v in row.items() if k != "health"}, th),
                       ("type patent-filing", dict(row, type="patent-filing"), th), ("type missing", {k: v for k, v in row.items() if k != "type"}, th), ("type unknown", dict(row, type="zzz"), th),
                       ("type with spaces and capitals", dict(row, type=" Patent "), th), ("marked private", dict(row, private=True), th), ("private as a word", dict(row, private="yes"), th),

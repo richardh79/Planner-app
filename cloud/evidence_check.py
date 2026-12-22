@@ -258,7 +258,7 @@ def save_state(path, s):
 
 
 # ---------- what is private now: the same rule as gamePrivateX in gameui.js ----------
-TYPE_RE = re.compile(r"(paper|research|study|review|grant|thesis|teaching|course|app|product|marketing|venture|admin)")
+TYPES = frozenset(["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"])      # exact, after trim and lower case
 BAR_RE = re.compile(r"patent|private")
 
 
@@ -268,8 +268,9 @@ def private_row(p, th, rows, domains):
     try:
         if not isinstance(p, dict) or not isinstance(p.get("rec"), dict) or not p.get("health"): return True
         if "private" in p and p["private"] is not False: return True
-        ty = str(p.get("type") if p.get("type") is not None else "").strip().lower()
-        if not TYPE_RE.match(ty) or BAR_RE.search(ty): return True
+        if not isinstance(p.get("type"), str): return True
+        ty = p["type"].strip().lower()
+        if ty not in TYPES: return True
         if th is not None:
             raw = th.get("dom")
             dom = str(raw if raw is not None else "").strip().lower()
