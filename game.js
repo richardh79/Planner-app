@@ -75,7 +75,8 @@ function evClean(o){
   if(gBadKey(ref) || !gIsDay(o.day) || GAME_AREAS.indexOf(o.area) < 0 || GAME_KINDS.indexOf(o.kind) < 0) return null;
   var r = {op:"send", id:id, ref:ref, area:o.area, n:gStr(o.n, 120), day:o.day, kind:o.kind, at:gStr(o.at, 40), via:gStr(o.via, 20)};
   /* private work: a marker, no name, no words; the owner's word is enough and nothing is sent anywhere to be checked */
-  if(o.priv === true){
+  if("priv" in o && o.priv !== false){      // anything but an absent or plain false counts as private
+    r.priv = true;
     if(o.kind !== "note" || !/^x[0-9a-z]{8,24}$/.test(ref) || o.extra === true) return null;
     r.priv = true; r.n = "Private item"; r.text = "Kept private."; return r;
   }

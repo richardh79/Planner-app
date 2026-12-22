@@ -250,6 +250,10 @@ check("a private send is accepted at once", g.evStatus(g.evState([ps]), "a1") ==
 check("a private send with a name-like ref is refused", g.evClean(Object.assign({}, ps, {ref:"work/Some Name"})) === null, "");
 check("a private send of a link is refused", g.evClean(Object.assign({}, ps, {kind:"link", url:"https://example.org/x"})) === null, "");
 const ls = {op:"send", id:"b1", ref:"work/x", area:"work", n:"x", day:"2026-06-01", kind:"link", url:"https://example.org/x", at:"t", via:"p"};
+for (const v of [true, "true", 1, "yes", null, [], {}]) {
+  check("priv " + JSON.stringify(v) + " is private: a readable name is refused, a well-formed one is neutral", g.evClean(Object.assign({}, ps, { ref: "work/Some Name", priv: v })) === null && (g.evClean(Object.assign({}, ps, { priv: v })) || {}).n === "Private item", "");
+}
+check("priv false is an ordinary send", (g.evClean(Object.assign({}, ps, { priv: false, ref: "work/x", text: "Did the thing today, in full." })) || {}).priv !== true, "");
 check("a link without a note is refused", g.evClean(ls) === null, "");
 check("a link with a note is kept", (g.evClean(Object.assign({}, ls, {text:"the report page, section two"})) || {}).text === "the report page, section two", "");
 G = run([{ref:"ev/a", area:"work", name:"A", kind:"event", date:"2025-01-01", doneNow:true, done:{}, dueFn:()=>true}], [], {});

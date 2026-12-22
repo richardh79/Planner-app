@@ -117,12 +117,23 @@ try: ok(ev.run_cli("p", data, 1) is None, "a time limit gives no output")
 finally: subprocess.run = real
 
 # ---- writing the check, with a fake GitHub
+LIFE = json.dumps({"op": "set", "id": "r1", "n": "x", "area": "health", "kind": "routine"}) + "\n"
 class Hub:
-    def __init__(self, body="", clash=0, big=False):
+    """A fake repository: the evidence file (what the checker writes to) and a few other files it reads. By default the evidence file
+    holds what the test put in the local log, and one life item, r1, is there."""
+    def __init__(self, body=None, clash=0, big=False, files=None):
+        if body is None:
+            try: body = open(os.path.join(data, "data", "evidence.jsonl"), encoding="utf-8", errors="replace").read()
+            except OSError: body = ""
         self.body, self.sha, self.clash, self.puts, self.gets, self.big = body, "s1", clash, [], 0, big
+        self.files = {"data/life.jsonl": LIFE}; self.files.update(files or {})
     def api(self, args, body=None):
         if args[0] != "-X":
             self.gets += 1
+            pth = args[0].split("/contents/", 1)[-1]
+            if pth != "data/evidence.jsonl":
+                if pth not in self.files: return 1, "", "gh: Not Found (HTTP 404)"
+                return 0, json.dumps({"sha": "f1", "content": base64.b64encode(self.files[pth].encode()).decode()}), ""
             if self.big: return 0, json.dumps({"sha": self.sha, "size": 2000000, "content": ""}), ""
             return 0, json.dumps({"sha": self.sha, "content": base64.b64encode(self.body.encode()).decode()}), ""
         if self.clash > 0: self.clash -= 1; return 1, "", "gh: is at x but expected y (HTTP 409)"
@@ -187,6 +198,11 @@ ok(len(calls) == 1, "a private send is never given to the command line")
 sf = os.path.join(STD, "tries.json"); wlog([send(id="t1")]); calls.clear()
 for i in range(5): M(["--data", data, "--repo", "o/r"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf)
 ok(len(calls) == 3, "a send is set aside after 3 tries (%d)" % len(calls))
+hh = Hub(); M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append, state=sf)
+gl = [json.loads(l) for l in hh.body.splitlines() if '"check"' in l]
+ok(len(gl) == 1 and gl[0]["id"] == "t1" and gl[0]["ok"] is False and gl[0]["by"] == "pc" and gl[0]["why"].startswith("The check could not read this proof") and set(gl[0]) == {"op", "id", "ok", "why", "at", "by"}, "a send set aside gets a refusal line in the check format, never an acceptance")
+hh2 = Hub(hh.body); calls.clear(); M(["--data", data, "--repo", "o/r"], rr, hh2.api, logs.append, state=sf)
+ok(not calls and not hh2.puts, "and the refusal is written once")
 wlog([send(id="s%02d" % i) for i in range(5)] + [send(id="z1")]); calls.clear(); sf2 = os.path.join(STD, "tries2.json")
 for i in range(3): M(["--data", data, "--repo", "o/r", "--max", "1"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf2)
 calls.clear(); M(["--data", data, "--repo", "o/r", "--max", "10"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf2)
@@ -216,6 +232,55 @@ real = subprocess.run; subprocess.run = fake_run
 try: ev.run_cli("q", data, 5)
 finally: subprocess.run = real
 ok("SIGNIN_VAR" in seen and "PLANNER_TEST_SECRET" not in seen and "UNRELATED_VAR" not in seen, "only the variables named with --env are passed on"); ev.AUTH_ENV[:] = []
+# ---- round four: the rule turned round (twin of gamePrivateX), the checker's own reads and limits
+PJ = {"projects": [{"id": "p1", "name": "Paper", "thread": "t1", "type": "paper", "health": "green", "rec": {"total": 0}}], "dormant": []}
+BD = {"domains": [{"id": "research"}, {"id": "patents"}], "threads": [{"id": "t1", "n": "A thread", "dom": "research"}]}
+def fx(pj=None, bd=None): return {"desktop/portfolio.json": json.dumps(pj or PJ), "data/board.json": json.dumps(bd or BD)}
+def mut(**k):
+    p = json.loads(json.dumps(PJ["projects"][0])); p.update(k); return {"projects": [p], "dormant": []}
+th = BD["threads"][0]; dm = {"research", "patents"}; row = PJ["projects"][0]
+ok(ev.private_row(row, th, PJ["projects"], dm) is False, "a readable row with a record, a health, a known type and domain is public")
+for label, rw, t2 in [("no record", {k: v for k, v in row.items() if k != "rec"}, th), ("no health", {k: v for k, v in row.items() if k != "health"}, th),
+                      ("type patent-filing", dict(row, type="patent-filing"), th), ("type missing", {k: v for k, v in row.items() if k != "type"}, th), ("type unknown", dict(row, type="zzz"), th),
+                      ("type with spaces and capitals", dict(row, type=" Patent "), th), ("marked private", dict(row, private=True), th), ("private as a word", dict(row, private="yes"), th),
+                      ("domain patents", row, dict(th, dom="patents")), ("domain Patents", row, dict(th, dom="Patents")), ("domain missing", row, {"id": "t1", "n": "A thread"}),
+                      ("domain unknown", row, dict(th, dom="zzz")), ("no row", None, th)]:
+    ok(ev.private_row(rw, t2, PJ["projects"], dm) is True, "private: " + label)
+ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "type": "patent"}], dm) is True, "private: another row for the same thread is a patent")
+ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "private": True}], dm) is True, "private: another (dormant) row for the same thread is private")
+# n5
+for v in (True, "true", 1, "yes", [], {}, None):
+    ok(ev.clean_send(send(id="v1", ref="x0123456789abcdef", n="Private item", text="Kept private.", priv=v))["priv"] is True, "priv=%r counts as private" % (v,))
+ok(ev.clean_send(send(priv=False))["priv"] is False, "priv false is public")
+# n1: read again before the question
+def thr(ref, files, **k):
+    wlog([send(id="n1x", ref=ref, **k)]); calls.clear(); hh = Hub(files=files); logs.clear(); M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append); return hh
+hh = thr("thread:t1", fx()); ok(len(calls) == 1, "n1: a public thread is checked")
+hh = thr("thread:t1", fx(mut(type="patent"))); ck = [json.loads(l) for l in hh.body.splitlines() if '"check"' in l]
+ok(not calls and len(ck) == 1 and ck[0]["ok"] is False and ck[0]["why"].startswith("This item is private now"), "n1: an item that is private now is not put to the assistant; a refusal line is written")
+hh = thr("thread:t1", fx(PJ, {"domains": [{"id": "research"}], "threads": []})); ok(not calls, "n1: a thread the board no longer has is private")
+hh = thr("thread:t1", {"desktop/portfolio.json": json.dumps(PJ)}); ok(not calls, "n1: no board to read means private")
+hh = thr("thread:t1", fx({"projects": [], "dormant": []})); ok(not calls, "n1: an empty project list means private")
+hh = thr("p1", fx()); ok(len(calls) == 1, "n1: a project id is read the same way")
+hh = thr("r1", {}); ok(len(calls) == 1, "n1: the owner's own life item keeps its rule")
+hh = thr("nothing-like-it", fx()); ok(not calls, "n1: an unknown item is private")
+hh = thr("win", {}); ok(len(calls) == 1, "n1: an extra win has no item to be private")
+# n2: a nested line in the repository's file is skipped alone
+wlog([send(id="d1"), send(id="d2")]); calls.clear()
+hh = Hub("[" * 200000 + "\n" + json.dumps(send(id="d1")) + "\n" + json.dumps(send(id="d2")) + "\n"); logs.clear()
+M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append)
+ok(len(calls) == 2 and sum('"check"' in l for l in hh.body.splitlines()) == 2, "n2: a deeply nested line is skipped alone: both checks are written")
+# n3: the state file cannot be written
+wlog([send(id="s1x")]); calls.clear(); logs.clear()
+code = M(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append, state=os.path.join(STD, "no", "such", "dir", "s.json"))
+ok(code == 4 and not calls, "n3: an unwritable state file stops the run before any call")
+# n4: the latest file comes from the repository
+wlog([send(id="o1x")]); calls.clear(); logs.clear()
+hh = Hub(json.dumps(send(id="o1x")) + "\n" + json.dumps({"op": "check", "id": "o1x", "ok": True, "why": "Fine.", "at": "t", "by": "pc"}) + "\n")
+M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append)
+ok(not calls, "n4: a stale checkout is not trusted: a proof the repository says is answered is not paid for again")
+calls.clear(); code = M(["--data", data, "--repo", "o/r"], rr, Hub(big=True).api, logs.append)
+ok(code == 5 and not calls, "n4: when the latest file cannot be read nothing is checked")
 shutil.rmtree(data, ignore_errors=True)
 shutil.rmtree(STD, ignore_errors=True)
 print("\n%s" % ("%d FAILED" % fails if fails else "all passed"))

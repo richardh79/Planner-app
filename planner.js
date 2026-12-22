@@ -67,14 +67,16 @@ function deskFile(name){
   return gh("/contents/desktop/" + name, {soft404:true}).then(function(r){ return r && r.content ? JSON.parse(b64d(r.content)) : null; }).catch(function(){ return null; });
 }
 function plLoad(){
-  if(!token || !REPO()){ plDraw(); return; }
+  if(!token || !REPO()){ GAME.portTried = true; plDraw(); return; }
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
               deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
+    GAME.portTried = true;      // asked and answered, or failed: the game tells the two apart
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }
     plDraw(); flushQueue().then(plDraw); gameCheck();
+    if(document.getElementById("gpWait") && GP && GP.wait) gameProofSheet(GP.ref);      // a sheet that was waiting for the projects
   });
 }
 

@@ -3,7 +3,7 @@
    proof sheet. The rules are in game.js; this file only draws them and sends what is added.
    Nothing here is private: no routine, place or goal of anyone is written in this file. */
 
-var GAME = {log:getAs("planner.game", []), ok:getRaw("planner.gameok") === "1", big:false, bad:false, ev:getAs("planner.evidence", []), evBig:false, evBad:false, rev:0,
+var GAME = {log:getAs("planner.game", []), ok:getRaw("planner.gameok") === "1", big:false, bad:false, ev:getAs("planner.evidence", []), evBig:false, evBad:false, rev:0, portTried:false, fail:false, unk:Object.create(null), back:null,
   G:null, A:null, key:"", moments:[], busy:false, trySig:"", tryAt:0, mt:0, EVS:null, RK:null};
 var GAME_MAX = 3 * 1024 * 1024;
 var GAME_NOREAD = "This device cannot read that picture (a HEIC photo often fails). Take a screenshot of it, or choose another photo.";
@@ -16,6 +16,9 @@ var GAME_HOW = ["Each area of your life has a rank: Stone, Glass, Crystal, Gold 
   "A star is earned by each project step, each accepted proof and each day on which all your faith or family tasks are done.",
   "An extra win is something good you did that was not planned: name it, add proof, and it adds 2% to its area, up to 10%."];
 
+/* A send the checker gave up on after three tries comes back as a refusal that starts with this text; it is not an acceptance. */
+var GAME_ASIDE = "The check could not read this proof";
+function gameNoSay(why){ return why && why.indexOf(GAME_ASIDE) === 0 ? "Could not be read. Send it again." : "Not accepted" + (why ? ": " + why : ""); }
 function gameSync(){ GAME.EVS = evState(GAME.ev); GAME.RK = gameRanks(GAME.log); GAME.rev++; }
 gameSync();
 /* A queued write may hold several lines, one per line of the file. */
@@ -27,13 +30,30 @@ function gameReduce(list){
   Object.keys(best).forEach(function(k){ out.push(best[k]); });
   return out;
 }
-/* What is private for proof. One answer, and it fails closed: a patent thread, a tile with no portfolio record, a portfolio that
-   could not be read, and anything the board itself hides. Only an ordinary board thread without a pack is public. */
+/* What is private for proof: the rule turned round. A board thread or a project is public only when the portfolio has been read
+   and holds a row for it that is readable, carries a record and a health, and whose type and domain are both known and neither
+   is a patent nor private (trimmed, any case). Everything else is private: no row, a dormant row, a missing or unknown type or
+   domain, an empty list, a row marked private, an error. One function serves the sheet, Send and the tiles. */
+/* Whether the projects have been read: "ok", "wait" (not yet this session) or "failed". That is a different thing from an item
+   that has no record once they are read: that one is private. Nothing is accepted for a project item until they are "ok". */
+function gamePortState(){ return PORT && PORT.projects ? "ok" : GAME.portTried ? "failed" : "wait"; }
+var GAME_TYPES = /^(paper|research|study|review|grant|thesis|teaching|course|app|product|marketing|venture|admin)/;
 function gamePrivateX(x){
-  if(!x || !PORT || !PORT.projects) return true;
-  if(starDom(x) === "patents") return true;
-  if(!x.p && !x.th) return true;
-  return isPrivate(x);
+  try{
+    if(!x || gamePortState() !== "ok" || !Array.isArray(PORT.projects) || !PORT.projects.length) return true;
+    var p = x.p; if(!p || typeof p !== "object" || !p.rec || typeof p.rec !== "object" || !p.health) return true;
+    if("private" in p && p.private !== false) return true;
+    var ty = String(p.type == null ? "" : p.type).trim().toLowerCase(), dom = x.th ? String(x.th.dom == null ? "" : x.th.dom).trim().toLowerCase() : "";
+    if(!GAME_TYPES.test(ty) || /patent|private/.test(ty)) return true;
+    if(x.th && (!dom || !domOf(x.th.dom) || /patent|private/.test(dom))) return true;
+    if(/patent/i.test(String(p.name || "") + " " + String(x.th && x.th.n || ""))) return true;
+    var other = (PORT.projects || []).concat(PORT.dormant || []), id = x.th && x.th.id;
+    for(var i = 0; i < other.length; i++){      // any other row for the same thread that is private or a patent decides it
+      var o = other[i]; if(!o || typeof o !== "object" || !id || o.thread !== id) continue;
+      if(("private" in o && o.private !== false) || /patent|private/.test(String(o.type == null ? "" : o.type).trim().toLowerCase())) return true;
+    }
+    return isPrivate(x);
+  }catch(e){ return true; }
 }
 /* A line written here a moment ago may not be in what the repository returned yet. */
 function gameRecent(list, mine, key){
@@ -67,12 +87,14 @@ function pullEvidence(){
 /* ---------- what the star page holds, as the rules want it ---------- */
 function gameRefOf(n){ return n.x ? (n.x.p && n.x.p.rec && n.x.p.rec.total > 0 ? n.x.id : n.x.th ? "thread:" + n.x.th.id : n.x.id) : n.id; }
 function gameNodes(A){
-  var out = [];
+  var out = [], unk = Object.create(null), ps = gamePortState();
+  GAME.unk = unk;
   LIFE_AREAS.forEach(function(d){
     A[d.k].items.forEach(function(n){
       if(n.rest) return;                                                  // a parked one is out
       var nd = {ref:gameRefOf(n), area:d.k, name:n.n};
       if(n.x){
+        if(ps !== "ok") unk[nd.ref] = 1;
         var rec = n.x.p && n.x.p.rec, th = n.x.th;
         nd.priv = gamePrivateX(n.x);
         if(rec && rec.total > 0){ nd.kind = "pack"; nd.passed = rec.passed || 0; nd.total = rec.total; nd.next = n.next; }
@@ -172,7 +194,7 @@ function gameWaiting(G){
 function gameWaitCard(G){
   var rows = gameWaiting(G), more = Math.max(0, rows.length - 5);
   return '<div class="box s-gc g-wait"><h3>Waiting for proof</h3>' + (rows.length ? rows.slice(0, 5).map(function(r){
-    var say = r.st === "sent" ? "Waiting for the check" : r.st === "no" ? "Not accepted" + (r.why ? ": " + r.why : "") : "Counts half until proof";
+    var say = r.st === "sent" ? "Waiting for the check" : r.st === "no" ? gameNoSay(r.why) : "Counts half until proof";
     var act = r.ref === "win" && r.st !== "no" ? "" : '<button class="btn g-go" data-gproof="' + esc(r.ref) + '">' + (r.st === "no" ? "Send another" : r.st === "sent" ? "Add more" : "Add proof") + '</button>';
     return '<div class="g-st' + (r.st === "need" ? "" : " w") + '"><i aria-hidden="true">' + (r.st === "no" ? "!" : "") + '</i><div><span class="any" dir="auto">' + esc(r.name) + '</span><em>' + esc(say) + '</em></div>' + act + '</div>';
   }).join("") + (more ? '<p class="note">and ' + more + ' more</p>' : "") : '<p class="note">Nothing is waiting.</p>') + '</div>';
@@ -187,7 +209,7 @@ function gameItemHtml(n, a){
   var f = gameProofable(gameRefOf(n)) && gameFind(gameRefOf(n)); if(!f) return "";
   var b = f.it.proof, last = b.sent.length ? "sent" : b.ok.length ? "ok" : b.no.length ? "no" : "", why = "";
   if(last === "no") why = (GAME.EVS.checks[b.no[b.no.length - 1].id] || {}).why || "";
-  var say = last === "sent" ? "Waiting for the check." : last === "ok" ? "Proof accepted. It counts in full and earned a star." : last === "no" ? "Not accepted" + (why ? ": " + why : ".") : f.it.half ? "Counts half until you add proof." : "Proof makes it count in full and earns a star.";
+  var say = last === "sent" ? "Waiting for the check." : last === "ok" ? "Proof accepted. It counts in full and earned a star." : last === "no" ? (why ? gameNoSay(why) : "Not accepted.") : f.it.half ? "Counts half until you add proof." : "Proof makes it count in full and earns a star.";
   return '<div class="g-item"><p class="note" role="status">' + esc(say) + '</p><button class="btn" data-gproof="' + esc(f.it.ref) + '">' + (last === "no" ? "Send another" : last ? "Add more proof" : "Add proof") + '</button></div>';
 }
 
@@ -210,6 +232,7 @@ function gameMoment(){
     p = G.stars + (G.stars === 1 ? " star" : " stars") + " earned. " + (m.to >= 3 ? "New: a gold star on its crystal, kept for the year." : "Its crystal is brighter, and the rank is kept for the year.");
     for(i = 1; i < list.length; i++) extra += '<p class="g-also">' + esc((G.names[list[i].area] || list[i].area) + " is now " + gameName(list[i].to)) + '.</p>';
   }
+  if(!$("gov")) GAME.back = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   var d = document.createElement("div"); d.id = "gov"; d.className = "gov"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "govT");
   var lv = $("gLive"); if(!lv){ lv = document.createElement("div"); lv.id = "gLive"; lv.className = "sr"; lv.setAttribute("role", "status"); lv.setAttribute("aria-live", "polite"); document.body.appendChild(lv); }
   setTimeout(function(){ lv.textContent = h + ". " + p; }, 60);
@@ -218,7 +241,11 @@ function gameMoment(){
   var b = d.querySelector("button"); if(b) b.focus({preventScroll:true});
   if(!w && $("sStage")) list.forEach(function(m2){ skyCheer(sIx(m2.area)); });
 }
-function gameMomentClose(){ var d = $("gov"); if(d) d.remove(); gameMoment(); }
+function gameMomentClose(){
+  var d = $("gov"), b = GAME.back; if(d) d.remove();
+  if(b && document.contains(b) && b.focus) b.focus({preventScroll:true});      // back to where the person was
+  GAME.back = null; gameMoment();
+}
 
 /* Promotions and the first run of a year are written once: read the file again first, so that a second device that saw the
    same thing does not show it too. */
@@ -284,7 +311,15 @@ function gameProofSheet(ref){
   gameFresh();
   var f = ref === "win" ? null : gameFind(ref), win = ref === "win";
   if(!win && !f) return;
-  var priv = win ? false : !!f.it.priv, nm = win ? "" : f.it.name, past = win ? [] : gameSends(ref), kinds = GAME_KINDS;
+  if(!win && GAME.unk[ref]){      // the projects are not read: nothing is taken, and nothing is guessed
+    var st = gamePortState();
+    openSheet('<div class="sh-k">Proof</div><div class="sh-t any" dir="auto">' + esc(f.it.name) + '</div><div id="gpWait" class="note" role="status">' +
+      (st === "wait" ? "Waiting for your projects to load. Proof can be added as soon as they have." : "Your projects could not be loaded, so this item cannot take proof yet. Check the connection and press Refresh.") + '</div>' +
+      (st === "wait" ? "" : '<button class="gbt" data-gprefresh="1">Refresh</button>') + '<button class="btn" data-gdone="1">Close</button>');
+    GP = {ref:ref, wait:true};
+    return;
+  }
+  var priv = win ? false : !!f.it.priv || GAME.fail, nm = win ? "" : f.it.name, past = win ? [] : gameSends(ref), kinds = GAME_KINDS;
   GP = {ref:ref, win:win, kind:kinds[0], area:win ? "own" : f.k, name:nm, priv:priv, blob:null, busy:false, sid:""};
   if(priv){
     openSheet('<div class="sh-k">Proof</div><div class="sh-t">Private item</div>' +
@@ -302,7 +337,7 @@ function gameProofSheet(ref){
     '<div class="g-pane" data-gp="file"><label class="btn g-pick">Choose a PDF<input class="sr" type="file" id="gpFile" accept="application/pdf,.pdf"></label></div>' +
     '<div class="g-pane" data-gp="link"><div class="f"><label for="gpLink">Link (https only)</label><input id="gpLink" type="url" inputmode="url" placeholder="https://" autocapitalize="off" spellcheck="false"></div><div class="f"><label for="gpLinkNote">What the link shows (at least 8 characters)</label><textarea id="gpLinkNote" rows="2" dir="auto" maxlength="1000"></textarea></div><p class="note">The link is not opened. The assistant judges the words you give here.</p></div>' +
     '<div class="g-pane" data-gp="note"><div class="f"><label for="gpNote">Note</label><textarea id="gpNote" rows="3" dir="auto" maxlength="1000" placeholder="What was done, when, and what came of it"></textarea></div></div>' +
-    '<p class="note g-warn">Never send patient, student or patent files. Write a short note instead. A PDF keeps its own details (author, dates); a photo is made clean on this device.</p><div id="gpInfo" class="note" role="status"></div><div id="gpMsg" class="g-msg" role="status"></div>' +
+    '<p class="note g-warn">Never send patient, student or patent files, and write no names or details of patients, students or patents; for patent work say only that a step is done. A PDF keeps its own details (author, dates); a photo is made clean on this device.</p><div id="gpInfo" class="note" role="status"></div><div id="gpMsg" class="g-msg" role="status"></div>' +
     '<button class="gbt" id="gpSend" data-gsend="1">Send</button>');
   gameKind(kinds[0]);
 }
@@ -310,7 +345,7 @@ function gameSends(ref){
   var G = gameNow(); return G ? G.sends.filter(function(s){ return s.ref === ref; }).slice(-3) : [];
 }
 function gamePastRow(s){
-  var say = s.st === "ok" ? "Accepted: a star earned" : s.st === "no" ? "Not accepted" : "Waiting for the check";
+  var say = s.st === "ok" ? "Accepted: a star earned" : s.st === "no" ? (s.why && s.why.indexOf(GAME_ASIDE) === 0 ? "Could not be read" : "Not accepted") : "Waiting for the check";
   return '<div class="g-st' + (s.st === "ok" ? " ok" : " w") + '"><i aria-hidden="true">' + (s.st === "ok" ? "\u2713" : s.st === "no" ? "!" : "") + '</i><div><span>' + esc(say) + '</span><em>' + esc((s.st === "sent" ? "" : s.why) || ({photo:"A photo", file:"A file", link:"A link", note:"A note"}[s.kind] || "")) + '</em></div></div>';
 }
 function gamePicked(inp, kind){
@@ -343,13 +378,15 @@ function gameUpload(path, b64){
   });
 }
 /* The page as it is now, not as it was drawn: what is private is decided again at the moment it matters. */
-function gameFresh(){ try{ return gameOf(starModel(plModel())); }catch(e){ return GAME.G; } }
+function gameFresh(){ try{ GAME.fail = false; return gameOf(starModel(plModel())); }catch(e){ GAME.fail = true; return GAME.G; } }      // an error while deciding: private, nothing sent
 function gameSend(){
-  if(!GP || GP.busy) return;
+  if(!GP || GP.busy || GP.wait) return;
   gameFresh();
   var G = gameNow(), win = GP.win, f = win ? null : gameFind(GP.ref), area = win ? $("gpArea").value : GP.area, name = win ? $("gpName").value.trim() : GP.name, k = GP.kind, o;
   if(!G){ gameMsg("The game is not ready yet. Try again in a moment.", true); return; }
   if(!win && !f){ gameMsg("That item is no longer on the page.", true); return; }
+  if(GAME.fail){ gameMsg("It could not be worked out whether this is private, so nothing was sent.", true); return; }
+  if(!win && GAME.unk[GP.ref]){ gameMsg("Your projects are not loaded, so nothing was sent.", true); return; }
   if(!win && !!f.it.priv !== !!GP.priv){ gameMsg("What is private changed. Close this and open it again.", true); return; }
   if(GP.priv){ k = "note"; name = "Private item"; area = f.k; }
   if(GAME.evBig || GAME.evBad){ gameMsg(GAME.evBig ? "The proof list is over 1 MB and cannot be extended from here." : "The proof list could not be read, so nothing was sent.", true); return; }
@@ -401,6 +438,7 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-gk]"))){ gameKind(x.getAttribute("data-gk")); return; }
   if(t.closest("[data-gsend]")){ gameSend(); return; }
   if(t.closest("[data-gdone]")){ closeSheet(); return; }
+  if(t.closest("[data-gprefresh]")){ closeSheet(); plRefresh(); return; }
   if(t.closest("[data-gamehow]")){ gameHowSheet(); return; }
 });
 document.addEventListener("change", function(ev){
@@ -411,8 +449,10 @@ document.addEventListener("click", function(ev){
   var b = ev.target.closest && ev.target.closest("[data-gslim]"), y = b && document.querySelector(".g-year");
   if(y) y.scrollIntoView({block:"start", behavior:skyStill.matches ? "auto" : "smooth"});
 });
+/* Captured first: while the dialog is open no key reaches the star behind it (Escape and the arrows would move it). */
 document.addEventListener("keydown", function(ev){
   var g = $("gov"); if(!g) return;
+  ev.stopPropagation();
   if(ev.key === "Escape") gameMomentClose();
   else if(ev.key === "Tab"){ ev.preventDefault(); var b = g.querySelector("button"); if(b) b.focus({preventScroll:true}); }      // the one button is the only place to be
-});
+}, true);

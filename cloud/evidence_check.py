@@ -31,6 +31,8 @@ KEEP_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE",
             "USERNAME", "USER", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "HOMEDRIVE", "HOMEPATH")
 AUTH_ENV = []      # sign-in variables to pass on: none unless named with --env NAME; the command line's stored sign-in needs none
 TRIES, DAILY = 3, 20
+PRIVATE_NOW = "This item is private now, so the proof was not read. Send it again as private."
+ASIDE = "The check could not read this proof after %d tries. Send it again." % TRIES      # the app shows a line that starts "The check could not read this proof" as "Could not be read"
 CLI_MODEL = None      # set by --model; none by default, so the command line chooses
 AREAS = ("work", "know", "faith", "health", "family", "comm", "wealth", "own")
 KINDS = ("photo", "file", "link", "note")
@@ -52,7 +54,7 @@ def clean_send(o):
     if not isinstance(ref, str) or not ref or ref in BAD_REF: return None
     if not isinstance(day, str) or not DAY_RE.fullmatch(day): return None
     if o.get("area") not in AREAS or o.get("kind") not in KINDS: return None
-    r = {"id": i, "ref": ref[:120], "area": o["area"], "n": str(o.get("n") if isinstance(o.get("n"), str) else "")[:120], "day": day, "kind": o["kind"], "extra": o.get("extra") is True, "priv": o.get("priv") is True}
+    r = {"id": i, "ref": ref[:120], "area": o["area"], "n": str(o.get("n") if isinstance(o.get("n"), str) else "")[:120], "day": day, "kind": o["kind"], "extra": o.get("extra") is True, "priv": "priv" in o and o["priv"] is not False}      # anything but an absent or plain false is private
     if r["priv"]:
         if r["kind"] != "note" or r["extra"] or not PRIV_RE.fullmatch(ref): return None
         r["n"], r["text"] = "Private item", "Kept private."; return r
@@ -74,12 +76,15 @@ def clean_send(o):
 
 
 def read_log(path):
-    sends, checked, order = {}, set(), []
     try:
-        with open(path, encoding="utf-8", errors="replace") as f: lines = f.read().split("\n")      # the file's own line ends only
+        with open(path, encoding="utf-8", errors="replace") as f: return parse_log(f.read())
     except FileNotFoundError:
         return [], set()
-    for ln in lines:
+
+
+def parse_log(text):
+    sends, checked, order = {}, set(), []
+    for ln in text.split("\n"):      # the file's own line ends only
         try: o = json.loads(ln)
         except (ValueError, RecursionError): continue
         try:
@@ -128,7 +133,7 @@ def parse_answer(text):
     m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", t, re.S)
     if m: t = m.group(1)
     try: o = json.loads(t)
-    except ValueError: return None
+    except (ValueError, RecursionError): return None
     if not isinstance(o, dict) or set(o) != {"ok", "why"} or not isinstance(o["ok"], bool) or not isinstance(o["why"], str): return None
     why = one_line(o["why"], 300)
     return {"ok": o["ok"], "why": why} if why else None
@@ -137,7 +142,7 @@ def parse_answer(text):
 def answer_from_cli(stdout):
     """The command line's json envelope: a structured answer when it gives one, else its text."""
     try: env = json.loads(stdout)
-    except ValueError: return None
+    except (ValueError, RecursionError): return None
     if not isinstance(env, dict) or env.get("is_error") is True: return None
     so = env.get("structured_output")
     if isinstance(so, dict): return parse_answer(json.dumps(so))
@@ -193,12 +198,12 @@ def write_check(repo, line, api=gh_api, sleep=time.sleep, tries=5):
         code, out, err = api([path])
         if code != 0: return "failed"
         try: j = json.loads(out)
-        except ValueError: return "failed"
+        except (ValueError, RecursionError): return "failed"
         if not isinstance(j, dict) or not j.get("sha") or not isinstance(j.get("content"), str) or (j.get("size") and not j["content"]): return "failed"      # over 1 MB or not a file
         body = base64.b64decode(j["content"]).decode("utf-8", "replace")
         for ln in body.splitlines():
             try: o = json.loads(ln)
-            except ValueError: continue
+            except (ValueError, RecursionError): continue      # a bad line is skipped alone
             if isinstance(o, dict) and o.get("op") == "check" and o.get("id") == line["id"]: return "have"
         if body and not body.endswith("\n"): body += "\n"
         put = json.dumps({"message": "Proof checked on the PC", "content": base64.b64encode((body + json.dumps(line) + "\n").encode("utf-8", "replace")).decode("ascii"), "sha": j["sha"]})
@@ -243,11 +248,79 @@ def load_state(path):
 
 
 def save_state(path, s):
+    """True when the state is on disk. The limits live in it, so a run that cannot write it makes no paid call."""
     try:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f: json.dump(s, f)
         os.replace(tmp, path)
-    except OSError: pass
+        return True
+    except OSError: return False
+
+
+# ---------- what is private now: the same rule as gamePrivateX in gameui.js ----------
+TYPE_RE = re.compile(r"(paper|research|study|review|grant|thesis|teaching|course|app|product|marketing|venture|admin)")
+BAR_RE = re.compile(r"patent|private")
+
+
+def private_row(p, th, rows, domains):
+    """A project or thread is public only when its row is readable, has a record and a health, its type and domain are known and neither
+    is a patent nor private. Anything else, and any error, is private."""
+    try:
+        if not isinstance(p, dict) or not isinstance(p.get("rec"), dict) or not p.get("health"): return True
+        if "private" in p and p["private"] is not False: return True
+        ty = str(p.get("type") if p.get("type") is not None else "").strip().lower()
+        if not TYPE_RE.match(ty) or BAR_RE.search(ty): return True
+        if th is not None:
+            raw = th.get("dom")
+            dom = str(raw if raw is not None else "").strip().lower()
+            if not dom or raw not in domains or BAR_RE.search(dom): return True
+        if re.search("patent", str(p.get("name") or "") + " " + str(th.get("n") if th else ""), re.I): return True
+        tid = th.get("id") if th else None
+        for o in rows:
+            if isinstance(o, dict) and tid and o.get("thread") == tid:
+                if ("private" in o and o["private"] is not False) or BAR_RE.search(str(o.get("type") if o.get("type") is not None else "").strip().lower()): return True
+        return False
+    except Exception: return True
+
+
+def gh_read(repo, path, api=gh_api):
+    """A file's text read through gh, or None when it cannot be read whole."""
+    code, out, err = api(["repos/%s/contents/%s" % (repo, path)])
+    if code != 0: return None
+    try: j = json.loads(out)
+    except (ValueError, RecursionError): return None
+    if not isinstance(j, dict) or not isinstance(j.get("content"), str) or not j.get("sha") or (j.get("size") and not j["content"]): return None
+    try: return base64.b64decode(j["content"]).decode("utf-8", "replace")
+    except ValueError: return None
+
+
+def item_private(repo, ref, api=gh_api):
+    """Read now from the repository: is the item this proof names private? Unknown, unreadable or missing means private."""
+    try:
+        if ref == "win": return False
+        port = gh_read(repo, "desktop/portfolio.json", api); board = gh_read(repo, "data/board.json", api)
+        life = gh_read(repo, "data/life.jsonl", api)
+        if life is not None:
+            for ln in life.split("\n"):
+                try: o = json.loads(ln)
+                except (ValueError, RecursionError): continue
+                if isinstance(o, dict) and o.get("op") == "set" and o.get("id") == ref and ref[:7] != "thread:": return False
+        if port is None or board is None: return True
+        pj, bj = json.loads(port), json.loads(board)
+        rows = [p for p in (pj.get("projects") or []) if isinstance(p, dict)]
+        rows_all = rows + [d for d in (pj.get("dormant") or []) if isinstance(d, dict)]
+        if not rows: return True
+        threads = {t.get("id"): t for t in (bj.get("threads") or []) if isinstance(t, dict)}
+        domains = {d.get("id") for d in (bj.get("domains") or []) if isinstance(d, dict)}
+        live = [p for p in rows if p.get("health") or p.get("rec")]
+        if ref.startswith("thread:"):
+            tid = ref[7:]; row = next((p for p in live if p.get("thread") == tid), None)
+            if row is None or tid not in threads: return True
+            return private_row(row, threads[tid], rows_all, domains)
+        row = next((p for p in live if p.get("id") == ref), None)
+        if row is None: return True
+        return private_row(row, threads.get(row.get("thread")) if row.get("thread") else None, rows_all, domains)
+    except Exception: return True
 
 
 def repo_of(data):
@@ -269,28 +342,61 @@ def main(argv=None, runner=run_cli, api=gh_api, out=print):
     AUTH_ENV[:] = [n for n in a.env if re.fullmatch(r"[A-Z][A-Z0-9_]{1,60}", n)]
     CLI_MODEL = a.model if a.model and re.fullmatch(r"[A-Za-z0-9._\[\]-]{1,60}", a.model) else None
     data = os.path.abspath(a.data)
-    sends, checked = read_log(os.path.join(data, "data", "evidence.jsonl"))
-    state = load_state(a.state); today = datetime.date.today().isoformat()
-    if state["day"] != today: state["day"], state["calls"] = today, 0
-    # a private send is never put to the command line; one tried 3 times is set aside and holds no place
-    open_ = [s for s in sends if s["id"] not in checked and not s.get("priv") and state["tries"].get(s["id"], 0) < TRIES]
-    todo = open_[:max(0, min(a.max, MAX_RUN, DAILY - state["calls"]))]
-    out("%d send(s) without a check; looking at %d" % (len(open_), len(todo)))
-    if a.dry_run:
+    now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today = datetime.date.today().isoformat()
+
+    def plan(sends, checked, state):
+        if state["day"] != today: state["day"], state["calls"] = today, 0
+        # a private send is never put to the command line; one tried 3 times is set aside and holds no place
+        open_ = [s for s in sends if s["id"] not in checked and not s.get("priv") and state["tries"].get(s["id"], 0) < TRIES]
+        todo = open_[:max(0, min(a.max, MAX_RUN, DAILY - state["calls"]))]
+        aside = [s for s in sends if s["id"] not in checked and not s.get("priv") and state["tries"].get(s["id"], 0) >= TRIES]
+        return open_, todo, aside
+
+    if a.dry_run:      # a preview from the checkout: it writes nothing and calls nothing
+        sends, checked = read_log(os.path.join(data, "data", "evidence.jsonl"))
+        open_, todo, aside = plan(sends, checked, load_state(a.state))
+        out("%d send(s) without a check; looking at %d" % (len(open_), len(todo)))
         for s in todo: out("would check %s: %s, %s, %s" % (s["id"], s["kind"], s["area"], one_line(s["n"], 60)))
         return 0
-    if not todo: return 0
     repo = a.repo or repo_of(data)
     if not repo: out("No repository: give --repo OWNER/NAME"); return 2
     with Lock(data) as lk:
         if lk is None: out("Another run is going on."); return 3
+        state = load_state(a.state)      # read inside the lock
+        if not save_state(a.state, state): out("The state file %s cannot be written, so nothing was checked." % a.state); return 4
+        text = gh_read(repo, "data/evidence.jsonl", api)      # the latest file, from the repository, never an old checkout
+        if text is None: out("The latest evidence file could not be read from the repository, so nothing was checked."); return 5
+        sends, checked = parse_log(text)
+        open_, todo, aside = plan(sends, checked, state)
+        out("%d send(s) without a check; looking at %d" % (len(open_), len(todo)))
+        if not todo and not aside: return 0
         bad = 0
+
+        def refuse(s, why):
+            line = {"op": "check", "id": s["id"], "ok": False, "why": why, "at": now(), "by": "pc"}
+            try: res = write_check(repo, line, api)
+            except Exception: res = "failed"
+            out("%s: refused, not read (%s)" % (s["id"], res)); return res
+
+        def give_up(s):
+            """A send tried TRIES times without an answer gets a refusal the app can read, never an acceptance."""
+            line = {"op": "check", "id": s["id"], "ok": False, "why": ASIDE, "at": now(), "by": "pc"}
+            try: res = write_check(repo, line, api)
+            except Exception: res = "failed"
+            out("%s: set aside after %d tries (%s)" % (s["id"], TRIES, res))
+        for s in aside: give_up(s)
         for s in todo:
-            state["calls"] += 1; state["tries"][s["id"]] = state["tries"].get(s["id"], 0) + 1; save_state(a.state, state)
+            if item_private(repo, s["ref"], api): refuse(s, PRIVATE_NOW); continue      # read again just before the question is built
+            state["calls"] += 1; state["tries"][s["id"]] = state["tries"].get(s["id"], 0) + 1
+            if not save_state(a.state, state): out("The state file could not be written, so no further call was made."); return 4
             try: ans = check_one(s, data, lambda p, w, t: runner(p, w, t), a.timeout)
             except Exception as e: ans = None; out("%s: %s" % (s["id"], type(e).__name__))
-            if not ans: out("%s: no usable answer; it waits for the next run" % s["id"]); bad += 1; continue
-            line = {"op": "check", "id": s["id"], "ok": ans["ok"], "why": ans["why"], "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "by": "pc"}
+            if not ans:
+                out("%s: no usable answer; it waits for the next run" % s["id"]); bad += 1
+                if state["tries"][s["id"]] >= TRIES: give_up(s)
+                continue
+            line = {"op": "check", "id": s["id"], "ok": ans["ok"], "why": ans["why"], "at": now(), "by": "pc"}
             try: res = write_check(repo, line, api)
             except Exception: res = "failed"
             out("%s: %s (%s)" % (s["id"], "accepted" if ans["ok"] else "not accepted", res)); bad += res == "failed"
