@@ -36,7 +36,8 @@ year. The star fills the screen and is drawn in 3D by `sky.js` (WebGL, no librar
 it. On a phone the cards are a deck: swiping them turns the star, and turning the star moves them; inside an area a
 sideways swipe goes to the one beside it. Without WebGL a flat star takes its place. The scene draws
 at 30 pictures a second at rest, not at all while another page or a form is open or nobody has touched it for 45 seconds, and stands still when the device asks for less
-motion. An area opens as a kite whose columns fill as the work moves; a gold star marks a reward given by others. The
+motion. Marking something done makes the gem of its area flare. Today shows the prayers, routines, events and work blocks
+on one line of time, and Week shows the events and the routines that take time beside the blocks. An area opens as a kite whose columns fill as the work moves; a gold star marks a reward given by others. The
 address holds the place (`#star/work/Papers/<id>`), so Back, a pinch or a scroll outward goes up one level.
 
 Work, and any project that belongs to another area, is read from the same list as the Projects page. Everything else

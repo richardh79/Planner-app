@@ -206,6 +206,7 @@ function lifePct(it){
 function lifeToday(){
   var now = new Date(), pt = timesOn(now), iso = localDay();
   return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ return dueOn(it, now); }).map(function(it){
-    return {it:it, from:specMin(it.start, pt), to:specMin(it.end, pt), done:lifeDone(it, iso)};
+    var from = specMin(it.start, pt), end = specMin(it.end, pt);
+    return {it:it, from:from, to:from != null && end != null && end < from ? end + 1440 : end, end:end, done:lifeDone(it, iso)};      // one that runs past midnight ends tomorrow
   }).sort(function(a, b){ return (a.from == null ? 1e4 : a.from) - (b.from == null ? 1e4 : b.from); });
 }

@@ -8,7 +8,7 @@
 
 var SR = [1.45, 1.38, 1.33, 1.30, 1.27, 1.25, 1.23, 1.21, 1.2, 1.19];      // ring growth
 var sZoom = Math.max(1, Math.min(10, +getRaw("pl.syears") || 1)), sWas = null, sSig = "", sCool = 0;
-var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sEndAt = 0, sEndXY = null, sRose = 0, sSettle = 0;
+var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sEndAt = 0, sEndXY = null, sRose = 0, sSettle = 0, sTickAt = 0;
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -133,9 +133,10 @@ function vStar(M){
 function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 /* The free part of the screen: under the top bar, above the cards (phone) or beside them (wide screen). */
 function sMeasure(p, W, H){
-  var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, side = W >= 900 || W > H * 1.15, y = Math.round($("sTop").getBoundingClientRect().bottom) + 4, card = side ? 0 : p.a ? 168 : 186;
+  var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, side = W >= 900 || W > H * 1.15, P = $("sPage"), y, card = side ? 0 : p.a ? 168 : 186;
+  P.classList.toggle("side", side); P.classList.toggle("low", !side); y = Math.round($("sTop").getBoundingClientRect().bottom) + 4;
   sLay = {side:side, y:y, W:side ? W - Math.min(372, W * .42) : W, H:Math.max(180, H - y - low - card - (side ? 12 : 4)), full:W};
-  var P = $("sPage"); P.classList.toggle("side", side); P.classList.toggle("low", !side); P.classList.toggle("in", !!p.a); P.classList.toggle("gl", skyOk());
+  P.classList.toggle("in", !!p.a); P.classList.toggle("gl", skyOk());
   P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); P.style.setProperty("--s-card", card + "px");
 }
 function sCrumb(p){
@@ -144,7 +145,7 @@ function sCrumb(p){
   if(p.g && (p.g.items.length > 1)) c.push([sHash(p.a.k, p.g.n), p.g.n]);
   if(p.i) c.push([null, p.i.n]);
   $("sCrumb").innerHTML = (p.a ? '<a class="s-back" href="' + sUp() + '">‹ Back</a>' : "") + c.map(function(x, i){
-    return i < c.length - 1 ? '<a href="' + x[0] + '">' + esc(x[1]) + '</a>' : '<b class="any">' + esc(x[1]) + '</b>'; }).join('<i>›</i>');
+    return i < c.length - 1 ? '<a href="' + x[0] + '">' + esc(x[1]) + '</a>' : '<b class="any' + (p.i ? " it" : "") + '">' + esc(x[1]) + '</b>'; }).join('<i>›</i>');
   $("sZoom").style.display = p.a ? "none" : "";
   $("sYr").textContent = sZoom === 1 ? "Year 1" : sZoom + " years";
 }
@@ -158,12 +159,13 @@ function sSmall(side, W, H){
 
 function sDrawStar(A, p){
   var W = sLay.W, H = sLay.H, R = sRadii(), ix = p.a ? sIx(p.a.k) : -1, side = p.a ? sSide(ix, W) : null, small = p.a ? sSmall(side, W, H) : null;
-  var zoom = p.a ? 1 : sZoom, fit = small ? small.r : sLay.side ? Math.min(W * .33, H * .37) : Math.min(W * .37, H * .40), k = fit / R[zoom];
+  var zoom = p.a ? 1 : sZoom, fit = small ? small.r : sLay.side ? Math.min(W * .33, H * .37) : Math.min(W * .355, H * .40), k = fit / R[zoom];
   skySet({cx:small ? small.x : W / 2, cy:sLay.y + (small ? small.y : H * .5), s:k, zoom:zoom, open:p.a ? 1 : 0, tilt:p.a ? 10 : sLay.side ? 24 : 26, year:lifeYear(),
     st:LIFE_AREAS.map(function(d){ var a = A[d.k]; return !a.items.length ? 0 : a.pct == null ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ return A[d.k].items.some(function(n){ return n.gold; }) ? 1 : 0; })});
   if(p.a) skySet({spin:{up:0, right:90, down:180, left:-90}[side] - 45 * ix});
   var goal = String(LS.conf.goal || board.apex || "Tap to write your life goal").trim(), G = $("sGoal");
   G.firstChild.textContent = p.a ? "‹ Life" : goal; G.title = p.a ? "Back to the star" : goal; G.style.width = G.style.height = 132 * k + "px"; G.style.fontSize = p.a ? Math.max(13, 30 * k) + "px" : (goal.length > 60 ? 13.5 : 17) * k + "px";
+  if(!p.a) for(var fs = parseFloat(G.style.fontSize), sp = G.firstChild; fs > 10.5 && sp.scrollHeight > 98 * k; fs -= .5) G.style.fontSize = fs - .5 + "px";
   var L = $("sLabels"); L.classList.toggle("on", !p.a);
   L.innerHTML = p.a ? "" : LIFE_AREAS.map(function(d, i){
     var a = A[d.k], wide = sLay.side && sLay.H > 480, top = wide ? a.items.filter(function(n){ return n.pct !== 100; })[0] : null;
@@ -300,7 +302,7 @@ function sDrawKite(p, W, H, still, open){
   var kite = sv(B, "polygon", {"class":"s-kiteb", points:ptsOf([g.nl, g.L, g.T, g.R, g.nr])}); kite.style.setProperty("--a", p.a.c);
   sv(B, "polygon", {"class":"s-kitei", points:ptsOf(shrinkTo([g.nl, g.L, g.T, g.R, g.nr], [450, 450], .965))});
 
-  var fan = p.g && p.g.items.length > 1, list = fan ? p.g.items.slice(0, 14) : p.a.groups, n = list.length;
+  var fan = p.g && p.g.items.length > 1, list = fan ? p.g.items.slice(0, 16) : p.a.groups, n = list.length;
   if(!n){
     sv(F, "text", {"class":"s-txt", x:450, y:440, "text-anchor":"middle", "font-size":fz * 1.3}, "Nothing here yet");
     var ad = sv(F, "g", {"class":"s-col", "data-lifeadd":p.a.k, role:"button"});
@@ -312,22 +314,25 @@ function sDrawKite(p, W, H, still, open){
     var c = sv(F, "g", {"class":"s-col" + (fan && p.i && p.i !== q ? " dim" : "") + (q.rest ? " rest" : ""), role:"link", tabindex:0,
       "data-go":fan ? sHash(p.a.k, p.g.n, q.id) : sHash(p.a.k, q.n)});
     if(!fan && p.g && p.g !== q) c.classList.add("dim");
-    var r = rays[i], w = n > 9 ? 13 : n > 6 ? 19 : 30, o = sColumn(c, r[0], r[1], w * .36, w, q.c, pct, gold, still ? 0 : .3 + i * .05);
+    var r = rays[i], w = n > 14 ? 11 : n > 9 ? 13 : n > 6 ? 19 : n > 3 ? 32 : 46, o = sColumn(c, r[0], r[1], w * .36, w, q.c, pct, gold, still ? 0 : .3 + i * .05);
     o.gem.dim = /dim|rest/.test(c.getAttribute("class")); gems.push(o.gem);
     var name = fan ? q.n : q.n + (one ? "" : " · " + q.items.length), sub = pct == null ? "new" : pct + "%";
     var d = o.cap + (numbered && fan ? 20 : 26), lx = o.cc[0] + o.ux * d, ly = o.cc[1] + o.uy * d;
     if(fan && numbered) sv(c, "text", {"class":"s-txt", x:lx, y:ly + fz * .35, "text-anchor":"middle", "font-size":fz, "font-weight":700}, String(i + 1));
     else {
-      var anchor = Math.abs(o.ux) < .35 ? "middle" : o.ux > 0 ? "start" : "end", cut = plCut(name, ph ? (n < 4 ? 18 : 13) : 26);
-      /* near the edge of a phone the label turns inward so it is never cut */
-      if(ph && lx < 190){ anchor = "start"; lx = 40; } else if(ph && lx > 710){ anchor = "end"; lx = 860; }
-      else if(Math.abs(lx - 450) < 90 && Math.abs(lx - 450) > 8 && Math.abs(o.ux) < .35){ anchor = lx < 450 ? "end" : "start"; lx += lx < 450 ? 22 : -22; }
+      var cut = plCut(name, ph ? (n < 4 ? 20 : 14) : 26);
+      if(Math.abs(o.ux) > .35 && !ph) lx += (o.ux > 0 ? 1 : -1) * Math.min(60, cut.length * 3.2);
       var up = o.uy < -.35 ? -fz * .9 : o.uy > .35 ? fz * .9 : 0;
-      var t1 = sv(c, "text", {"class":"s-name", x:lx, y:ly + up, "text-anchor":anchor, "font-size":fz * 1.05}, cut); t1.style.setProperty("--a", q.c);
-      sv(c, "text", {"class":"s-sub", x:lx, y:ly + up + fz * 1.05, "text-anchor":anchor, "font-size":fz * .85}, sub);
+      var t1 = sv(c, "text", {"class":"s-name", x:lx, y:ly + up, "text-anchor":"middle", "font-size":fz * 1.05}, cut); t1.style.setProperty("--a", q.c);
+      var t2 = sv(c, "text", {"class":"s-sub", x:lx, y:ly + up + fz * 1.05, "text-anchor":"middle", "font-size":fz * .85}, sub);
     }
     var hw = Math.max(w + 8, 26), nx = -o.uy, ny = o.ux, e1 = [o.cc[0] + o.ux * (o.cap + 34), o.cc[1] + o.uy * (o.cap + 34)];
     sv(c, "polygon", {"class":"s-hit", points:ptsOf([[r[0][0] + nx * 12, r[0][1] + ny * 12], [e1[0] + nx * hw, e1[1] + ny * hw], [e1[0] - nx * hw, e1[1] - ny * hw], [r[0][0] - nx * 12, r[0][1] - ny * 12]])});
+    if(!(fan && numbered)){
+      var bb = [t1.getBBox(), t2.getBBox()], x0 = Math.min(bb[0].x, bb[1].x) - 12, x1 = Math.max(bb[0].x + bb[0].width, bb[1].x + bb[1].width) + 12, dx0 = ph ? Math.max(0, 14 - x0) - Math.max(0, x1 - 886) : 0;
+      if(dx0){ t1.setAttribute("x", +t1.getAttribute("x") + dx0); t2.setAttribute("x", +t2.getAttribute("x") + dx0); }
+      var tag = sv(c, "rect", {"class":"s-tagb", x:x0 + dx0, y:bb[0].y - 6, width:x1 - x0, height:bb[1].y + bb[1].height - bb[0].y + 12, rx:14}); tag.style.setProperty("--a", q.c); c.insertBefore(tag, t1);
+    }
     sv(c, "title", {}, name + ", " + sub); c.sAt = [lx, ly];
   });
   /* the hub: how far this part has come */
@@ -358,7 +363,7 @@ function sToday(){
   return (up.length ? "" : '<p class="note s-allok">Everything for today is behind you.</p>') + L.map(function(t){
     var live = t.from != null && t.from <= now && now < (t.to != null ? t.to : t.from + 20);
     return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
-      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a><span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.to) : "") : "today") + '</span></div>';
+      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a><span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
   }).join("") + ahead;
 }
 function sPanel(A, p){
@@ -479,7 +484,11 @@ document.addEventListener("click", function(ev){
   if(!t.closest) return;
   if(t.closest("[data-sgrip]")){ if(Date.now() - sDragged > 120){ sRose = Date.now(); sOpenSheet(!sSheet.open); } return; }
   if((x = t.closest("[data-sz]"))){ sSetZoom(sZoom + +x.getAttribute("data-sz")); return; }
-  if((x = t.closest("[data-lifetick]"))){ var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
+  if((x = t.closest("[data-lifetick]"))){
+    /* the list moves up after a tick: a second tap of the same double tap must not mark the one that took its place */
+    if(Date.now() - sTickAt < 700) return;
+    sTickAt = Date.now(); if(route() === "today") vToday.keep[x.getAttribute("data-lifetick")] = 1;
+    var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it && !lifeDone(it, localDay()) && $("sStage")){ sBuzz(); skyCheer(sIx(it.area)); } if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
   if((x = t.closest("[data-lifestage]"))){ var s = x.getAttribute("data-lifestage").split(":"); lifeWrite({op:"set", id:s[0], stage:+s[1]}, "Stage saved."); return; }
   if((x = t.closest("[data-lifelog]"))){ var v = parseFloat($("lfRead").value); if(isNaN(v)){ $("lfRead").focus(); return; } lifeWrite({op:"log", id:x.getAttribute("data-lifelog"), day:localDay(), v:v}, "Reading saved."); return; }
   if((x = t.closest("[data-lifeshow]"))){ lifeWrite({op:"map", id:x.getAttribute("data-lifeshow"), area:""}, "Shown again."); return; }
@@ -596,7 +605,8 @@ function sGestures(st){
   P.addEventListener("scroll", function(e){ if(!sLay.side && !sSheet.open && sWas && sWas.a && e.target.classList.contains("s-scroll") && e.target.scrollTop > 6) sOpenSheet(true); }, true);
 }
 /* The device can change from dark to bright by itself, and the scene can be lost or come back: draw the page again. */
-function sRedraw(){ if(/^star/.test(route()) && $("sStage")){ sSig = ""; plDraw(); } }
+function sRedraw(){ if(typeof route === "function" && /^star/.test(route()) && $("sStage")){ sSig = ""; plDraw(); } }
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(sRedraw);      // the name tags are cut to the letters
 new MutationObserver(sRedraw).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
 document.addEventListener("keydown", function(e){
   if(!/^star/.test(route()) || !$("sStage") || $("sheet").classList.contains("on") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
