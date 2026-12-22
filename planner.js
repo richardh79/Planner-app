@@ -420,13 +420,15 @@ function dayLine(cur, t){
       '<small class="any' + (b[6] && !th ? " empty" : "") + '">' + (b[5] > b[4] ? "until " + hm(b[5]) + " · " : "") + esc(th ? th.n : b[6] ? "tap to put a project on it" : b[2] || "") + '</small></button></div>'};
   }).concat(lifeToday().map(function(x){
     var live = !x.done && x.from != null && x.from <= t && t < (x.to != null ? x.to : x.from + 20), past = x.from != null && !live && (x.to != null ? x.to : x.from + 20) <= t;
-    return {at:x.from == null ? 1441 : x.from, past:(past || x.done) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>until ' + hm(x.to) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' +
+    return {at:x.from == null ? 1441 : x.from, past:(past || (x.done && !vToday.keep[x.it.id])) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>until ' + hm(x.end) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' +
       '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button></div>'};
   })).sort(function(p, q){ return p.at - q.at; });
   var old = rows.filter(function(r){ return r.past; }), ahead = rows.filter(function(r){ return !r.past; }), join = function(l){ return '<div class="day">' + l.map(function(r){ return r.h; }).join("") + '</div>'; };
   if(!rows.length) return '<p class="empty">Nothing on today.</p>';
   return (ahead.length ? join(ahead) : '<p class="empty">Everything for today is behind you.</p>') + (old.length ? '<details class="early"' + (vToday.early ? " open" : "") + '><summary>Earlier today · ' + old.length + '</summary>' + join(old) + '</details>' : "");
 }
+vToday.keep = {};                              // ticked on this visit: they stay in their place until he comes back
+document.addEventListener("toggle", function(e){ if(e.target.classList && e.target.classList.contains("early")) vToday.early = e.target.open; }, true);
 function vToday(M){
   var now = new Date(), cur = curBlock(), nx = nextBlock(), t = nowMin(), html = "";
   var dayName = now.toLocaleDateString("en-GB", {weekday:"long", day:"numeric", month:"long"});
@@ -696,7 +698,7 @@ function vPath(M, tid){
 /* ---------- Week ---------- */
 function weekLife(ds){
   var day = new Date(ds + "T12:00:00"), pt = timesOn(day);
-  return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ var f = specMin(it.start, pt), e = specMin(it.end, pt); return dueOn(it, day) && (it.kind === "event" || (f != null && e != null && e - f <= 300)); })
+  return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ var f = specMin(it.start, pt), e = specMin(it.end, pt); return dueOn(it, day) && (it.kind === "event" || (f != null && e != null && (e < f ? e + 1440 : e) - f <= 300)); })
     .map(function(it){
       var f = specMin(it.start, pt), e = specMin(it.end, pt);
       return {at:f || 0, h:'<a class="wb life' + (it.kind === "event" ? " event" : "") + '" style="--a:' + areaC(it.area) + '" href="' + sHash(it.area, it.group || it.n, it.id) + '"><div class="tm">' + (f != null ? hm(f) + (e != null ? "–" + hm(e) : "") : "All day") + '</div><div class="bn any" dir="auto">' + esc(it.n) + '</div></a>'}; });
@@ -1015,7 +1017,7 @@ document.addEventListener("click", function(ev){
 });
 document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSheet(); });
 var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^([pt]\/|star)/.test(route()) && !busyHands()) plDraw(); }, 200); });
-window.addEventListener("hashchange", function(){ $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", function(){ vToday.keep = {}; vToday.early = false; $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); pushRepair(); } });
 $("fresh").onclick = plRefresh;
 /* One choice, two places: the control in the top bar and the Look box in More stay in step. */

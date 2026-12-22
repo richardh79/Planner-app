@@ -211,6 +211,7 @@ function skyGem(i){ var R = sRadii(), k = Math.min(SKY.year, 10) - 1; return pol
 function skyCheer(i){
   if(i < 0 || skyStill.matches) return;
   skyRipple(i); var g = skyGem(i), c = skyAt(g[0], g[1], 20), col = skyRgb(LIFE_AREAS[i].c); SKY.flare = {i:i, t:SKY.t};
+  if(SKY.sparks.length > 120) SKY.sparks = [];
   for(var k = 0; k < 34; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 210; SKY.sparks.push({x:c[0], y:c[1], vx:Math.cos(a) * v, vy:Math.sin(a) * v - 60, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
 }
 function skyHalos(gain){

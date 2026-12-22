@@ -369,7 +369,18 @@ async function openWith(ctx) {
       const last = re => { const l = files["data/life.jsonl"].trim().split("\n").filter(s => re.test(s)); return l.length ? JSON.parse(l[l.length - 1]) : {}; };
       await page.goto(base + "#today"); await page.waitForTimeout(400);
       ok(/Your day/.test(await txt("#main")) && await page.locator('.day [data-lifetick="walk"], .early [data-lifetick="walk"]').count() === 1, vp.name + ": Today shows the routine on the line of the day");
-      { const n0 = files["data/life.jsonl"].length; await page.evaluate(() => document.querySelectorAll(".early").forEach(e => { e.open = true; })); await page.click('[data-lifetick="walk"]'); await page.waitForTimeout(700); ok(files["data/life.jsonl"].length > n0, vp.name + ": a routine is ticked from Today"); }
+      { const n0 = files["data/life.jsonl"].length; await page.evaluate(() => document.querySelectorAll(".early").forEach(e => { e.open = true; })); await page.dblclick('[data-lifetick="walk"]'); await page.waitForTimeout(700); const nw = files["data/life.jsonl"].slice(n0).trim().split("\n"); ok(nw.length === 1 && /"walk"/.test(nw[0]), vp.name + ": a double tap on Today marks one routine once (" + nw.length + ")"); }
+      {
+        const r = await page.evaluate(() => {
+          const keep = [LS, nowMin], at = new Date().toISOString(), all = [0, 1, 2, 3, 4, 5, 6], out = {};
+          LS = lifeState([{ op: "set", id: "night", n: "Night watch", area: "own", kind: "routine", days: all, start: "23:00", end: "01:00", at }, { op: "set", id: "exam", n: "Exam", area: "own", kind: "event", date: localDay(), start: "10:00", at }]);
+          nowMin = () => 600; let d = document.createElement("div"); d.innerHTML = dayLine(null, 600); out.day = !!d.querySelector('.day:not(.early .day) [data-lifetick="night"]') && /until 01:00/.test(d.textContent);
+          nowMin = () => 1390; vToday(plModel()); out.now = /now/.test(document.querySelector(".now .k").textContent) && /Night watch/.test(document.querySelector(".now .t").textContent);
+          const w = weekLife(localDay()); out.week = w.length === 2 && w.some(x => x.at === 600 && /event/.test(x.h));
+          LS = keep[0]; nowMin = keep[1]; plDraw(); return out;
+        });
+        ok(r.day && r.now && r.week, vp.name + ": a routine that runs past midnight shows on Today and Week, and an event in the Week (" + JSON.stringify(r) + ")");
+      }
       ok(await page.locator("#nav svg").count() === 6 && await page.locator('#nav [aria-current="page"]').count() === 1, vp.name + ": six places in the bar, each with its sign");
       await page.goto(base + "#star/know"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
       await page.fill("#lfN", "Test day"); await page.selectOption("#lfK", "event"); await page.fill("#lfD", day(5)); await page.fill("#lfS", "10:00"); await page.check("#lfR"); await page.fill("#lfAl", "whenever");
