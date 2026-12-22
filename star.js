@@ -8,7 +8,7 @@
 
 var SR = [1.45, 1.38, 1.33, 1.30, 1.27, 1.25, 1.23, 1.21, 1.2, 1.19];      // ring growth
 var sZoom = Math.max(1, Math.min(10, +getRaw("pl.syears") || 1)), sWas = null, sSig = "", sCool = 0;
-var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sEndAt = 0, sEndXY = null, sRose = 0, sSettle = 0, sTickAt = 0;
+var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sRose = 0, sSettle = 0, sTickAt = 0;
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -88,7 +88,7 @@ function shrinkTo(p, c, f){ return p.map(function(q){ return [c[0] + (q[0] - c[0
 function sRadii(){ var r = [100]; SR.forEach(function(g){ r.push(r[r.length - 1] * g); }); return r; }
 function sHash(a, g, i){ return "#star" + (a ? "/" + encodeURIComponent(a) : "") + (g != null ? "/" + encodeURIComponent(g) : "") + (i != null ? "/" + encodeURIComponent(i) : ""); }
 function sPlace(A){
-  var r = route().split("/"), o = {a:A[r[1]] || null, g:null, i:null}, dec = function(s){ try{ return decodeURIComponent(s); }catch(e){ return s; } };
+  var r = route().split("/"), o = {a:A[r[1]] || null, g:null, i:null, next:r[1] === "next"}, dec = function(s){ try{ return decodeURIComponent(s); }catch(e){ return s; } };
   if(o.a && r[2]) o.g = o.a.by[dec(r[2])] || null;
   if(o.g && r[3]) o.i = o.g.items.filter(function(n){ return n.id === dec(r[3]); })[0] || null;
   if(o.g && !o.i && o.g.items.length === 1) o.i = o.g.items[0];      // a group of one opens its only item
@@ -105,38 +105,41 @@ function lifeYear(){ var b = LS.conf.began ? new Date(LS.conf.began) : null; ret
 /* ---------- the page ---------- */
 function vStar(M){
   var main = $("main"), A = starModel(M), p = sPlace(A), fresh = !$("sStage");
+  p.day = flyToday(M); p.fly = p.next ? (p.day.length ? p.day : null) : p.i ? flySteps(p.i) : null;
   if(fresh){
-    main.innerHTML = '<div class="s-page" id="sPage"><div class="s-stage" id="sStage"><svg class="s-flat" id="sFlat" aria-hidden="true"></svg><svg class="s-thread" id="sThread" aria-hidden="true"><path/><path class="run"/><circle r="4"/></svg><div class="s-goalt" id="sGoal" data-goal="1" role="button" tabindex="0"><span dir="auto"></span></div><div class="s-labels" id="sLabels"></div><div class="s-kite" id="sKite"><div class="s-tilt" id="sTilt"><svg id="sBack" viewBox="0 0 900 900"></svg><svg id="sFront" viewBox="0 0 900 900"></svg></div></div></div>' +
+    FLY.at = "";
+    main.innerHTML = '<div class="s-page" id="sPage"><div class="s-stage" id="sStage"><svg class="s-flat" id="sFlat" aria-hidden="true"></svg><canvas class="s-road" id="sRoad" aria-hidden="true"></canvas><div class="s-goalt" id="sGoal" data-goal="1" role="button" tabindex="0"><span dir="auto"></span></div><div class="s-labels" id="sLabels"></div><div class="s-kite" id="sKite"><div class="s-tilt" id="sTilt"><svg id="sBack" viewBox="0 0 900 900"></svg><svg id="sFront" viewBox="0 0 900 900"></svg></div></div><div class="s-fly" id="sFly"></div></div>' +
       '<div class="s-top" id="sTop"><div class="s-crumb" id="sCrumb"></div><div class="s-zoom" id="sZoom"><button data-sz="-1" aria-label="Fewer years">−</button><span id="sYr"></span><button data-sz="1" aria-label="More years">+</button></div><button class="btn pri s-add" data-addtab="todo">Add</button></div><div class="s-panel" id="sPanel"></div></div>';
     sWas = null; sSig = ""; sFoc = {i:null, today:true}; sPanel.was = null;
     skyMount($("sStage")); SKY.each = sTick;
     sGestures($("sStage"));
   }
   var W = $("sStage").clientWidth, Hh = $("sStage").clientHeight, over = Math.round($("sTop").getBoundingClientRect().top);
-  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, localDay()), n.it] : 0]; }); })]);
+  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, localDay()), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length]);
   if(sig === sSig) return;
   /* a reading being typed is not wiped by a redraw of the same place */
-  var typing = document.activeElement; if(!fresh && typing && typing.id === "lfRead" && typing.value && sPanel.at === route()) return;
+  var typing = document.activeElement; if(!fresh && typing && /^(lfRead|flyTell)$/.test(typing.id) && typing.value && sPanel.at === route()) return;
   sPanel.at = route();
   sSig = sig;
   sCrumb(p);
   sMeasure(p, W, Hh);
-  var ak = p.a ? p.a.k : null, gk = p.g && p.g.items.length > 1 ? p.g.n : null, was = sWas || {}, still = !fresh && was.a === ak && was.g === gk && was.W === W && was.H === Hh;
-  if(sSheet.at !== route()) sSheet = {at:route(), open:!!p.i};
+  var ak = p.a ? p.a.k : p.next ? "next" : null, gk = p.g && p.g.items.length > 1 ? p.g.n : null, was = sWas || {}, still = !fresh && was.a === ak && was.g === gk && was.W === W && was.H === Hh;
+  if(sSheet.at !== route()) sSheet = {at:route(), open:!!p.i && !p.fly};
   sDrawStar(A, p);
-  if(p.a) sDrawKite(p, sLay.W, sLay.H, still, was.a === ak);
+  if(p.a && !p.fly) sDrawKite(p, sLay.W, sLay.H, still, was.a === ak);
   else { $("sKite").classList.remove("on"); skyKiteShow(null); }
-  sPanel(A, p);
+  flyShow(p);
+  sPanel(A, p, M);
   sWas = {a:ak, g:gk, W:W, H:Hh};
   sFocus(p.a ? sIx(ak) : sFoc.i, !p.a && sFoc.today);
 }
 function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 /* The free part of the screen: under the top bar, above the cards (phone) or beside them (wide screen). */
 function sMeasure(p, W, H){
-  var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, side = W >= 900 || W > H * 1.15, P = $("sPage"), y, card = side ? 0 : p.a ? 168 : 186;
+  var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, side = W >= 900 || W > H * 1.15, P = $("sPage"), y, card = side ? 0 : p.a || p.next ? 168 : 186;
   P.classList.toggle("side", side); P.classList.toggle("low", !side); y = Math.round($("sTop").getBoundingClientRect().bottom) + 4;
   sLay = {side:side, y:y, W:side ? W - Math.min(372, W * .42) : W, H:Math.max(180, H - y - low - card - (side ? 12 : 4)), full:W};
-  P.classList.toggle("in", !!p.a); P.classList.toggle("gl", skyOk());
+  P.classList.toggle("in", !!(p.a || p.next)); P.classList.toggle("gl", skyOk());
   P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); P.style.setProperty("--s-card", card + "px");
 }
 function sCrumb(p){
@@ -144,10 +147,12 @@ function sCrumb(p){
   if(p.a) c.push([sHash(p.a.k), p.a.s]);
   if(p.g && (p.g.items.length > 1)) c.push([sHash(p.a.k, p.g.n), p.g.n]);
   if(p.i) c.push([null, p.i.n]);
-  $("sCrumb").innerHTML = (p.a ? '<a class="s-back" href="' + sUp() + '">‹ Back</a>' : "") + c.map(function(x, i){
-    return i < c.length - 1 ? '<a href="' + x[0] + '">' + esc(x[1]) + '</a>' : '<b class="any' + (p.i ? " it" : "") + '">' + esc(x[1]) + '</b>'; }).join('<i>›</i>');
-  $("sZoom").style.display = p.a ? "none" : "";
+  if(p.next) c.push([null, "Your moves"]);
+  $("sZoom").style.display = c.length > 1 ? "none" : "";
   $("sYr").textContent = sZoom === 1 ? "Year 1" : sZoom + " years";
+  if(c.length === 1){ var f = flyStat(p.day); $("sCrumb").innerHTML = '<a class="s-moves" href="#star/next"><b>Your moves</b><small>' + f.done + ' done · ' + f.left + ' ahead</small></a>'; return; }
+  $("sCrumb").innerHTML = (p.a || p.next ? '<a class="s-back" href="' + sUp() + '">‹ Back</a>' : "") + c.map(function(x, i){
+    return i < c.length - 1 ? '<a href="' + x[0] + '">' + esc(x[1]) + '</a>' : '<b class="any' + (p.i ? " it" : "") + '">' + esc(x[1]) + '</b>'; }).join('<i>›</i>');
 }
 
 /* Which side the kite opens to, and where the small star sits. On a phone it always opens upward. */
@@ -158,16 +163,16 @@ function sSmall(side, W, H){
 }
 
 function sDrawStar(A, p){
-  var W = sLay.W, H = sLay.H, R = sRadii(), ix = p.a ? sIx(p.a.k) : -1, side = p.a ? sSide(ix, W) : null, small = p.a ? sSmall(side, W, H) : null;
-  var zoom = p.a ? 1 : sZoom, fit = small ? small.r : sLay.side ? Math.min(W * .33, H * .37) : Math.min(W * .355, H * .40), k = fit / R[zoom];
-  skySet({cx:small ? small.x : W / 2, cy:sLay.y + (small ? small.y : H * .5), s:k, zoom:zoom, open:p.a ? 1 : 0, tilt:p.a ? 10 : sLay.side ? 24 : 26, year:lifeYear(),
+  var inn = !!(p.a || p.next), fl = p.fly && flyStat(p.fly), far = fl ? fl.pct : 0, W = sLay.W, H = sLay.H, R = sRadii(), ix = p.a ? sIx(p.a.k) : -1, side = p.a ? sSide(ix, W) : null, small = inn && (fl || !p.a) ? {r:Math.min(W, H) * (.10 + .10 * far / 100), x:W / 2, y:H * (sLay.side ? .22 : .19)} : p.a ? sSmall(side, W, H) : null;      // on the road the star grows with what is done
+  var zoom = inn ? 1 : sZoom, fit = small ? small.r : sLay.side ? Math.min(W * .33, H * .37) : Math.min(W * .355, H * .40), k = fit / R[zoom];
+  skySet({cx:small ? small.x : W / 2, cy:sLay.y + (small ? small.y : H * .5), s:k, zoom:zoom, open:inn ? 1 : 0, tilt:inn ? 10 : sLay.side ? 24 : 26, year:lifeYear(),
     st:LIFE_AREAS.map(function(d){ var a = A[d.k]; return !a.items.length ? 0 : a.pct == null ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ return A[d.k].items.some(function(n){ return n.gold; }) ? 1 : 0; })});
-  if(p.a) skySet({spin:{up:0, right:90, down:180, left:-90}[side] - 45 * ix});
+  if(p.a && !fl) skySet({spin:{up:0, right:90, down:180, left:-90}[side] - 45 * ix});
   var goal = String(LS.conf.goal || board.apex || "Tap to write your life goal").trim(), G = $("sGoal");
-  G.firstChild.textContent = p.a ? "‹ Life" : goal; G.title = p.a ? "Back to the star" : goal; G.style.width = G.style.height = 132 * k + "px"; G.style.fontSize = p.a ? Math.max(13, 30 * k) + "px" : (goal.length > 60 ? 13.5 : 17) * k + "px";
-  if(!p.a) for(var fs = parseFloat(G.style.fontSize), sp = G.firstChild; fs > 10.5 && sp.scrollHeight > 98 * k; fs -= .5) G.style.fontSize = fs - .5 + "px";
-  var L = $("sLabels"); L.classList.toggle("on", !p.a);
-  L.innerHTML = p.a ? "" : LIFE_AREAS.map(function(d, i){
+  G.firstChild.textContent = fl ? far + "%" : inn ? "‹ Life" : goal; G.title = inn ? "Back to the star" : goal; G.style.width = G.style.height = 132 * k + "px"; G.style.fontSize = inn ? Math.max(13, 30 * k) + "px" : (goal.length > 60 ? 13.5 : 17) * k + "px";
+  if(!inn) for(var fs = parseFloat(G.style.fontSize), sp = G.firstChild; fs > 10.5 && sp.scrollHeight > 98 * k; fs -= .5) G.style.fontSize = fs - .5 + "px";
+  var L = $("sLabels"); L.classList.toggle("on", !inn);
+  L.innerHTML = inn ? "" : LIFE_AREAS.map(function(d, i){
     var a = A[d.k], wide = sLay.side && sLay.H > 480, top = wide ? a.items.filter(function(n){ return n.pct !== 100; })[0] : null;
     return '<a href="' + sHash(d.k) + '" class="s-lab" data-fa="' + i + '" style="--a:' + d.c + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + (a.pct != null ? a.pct + "%" : a.items.length ? a.items.length + (a.items.length === 1 ? " thing" : " things") : "empty") + '</small>' + (top ? '<span class="any">' + esc(top.n) + '</span>' : "") + '</a>'; }).join("");
   sTick.sz = null;
@@ -182,7 +187,7 @@ function sFlatDraw(F){
   for(var j = 0; j < 24; j++){ var c = pol(0, 0, (R[j >> 3] + R[(j >> 3) + 1]) / 2, -90 + 45 * (j % 8)); F.children[j].setAttribute("points", P(shrinkTo(skyKite(R, j >> 3, j % 8), c, .94), 0)); F.children[j].style.opacity = j < 8 ? 1 : SKY.to.open ? 0 : j < 16 ? .4 : .2; }
   F.children[24].setAttribute("points", P(ring(16, 95, 84), 14)); F.children[25].setAttribute("points", P(ring(24, 77, 77), 20));
 }
-/* Runs with every picture: names, goal and thread stay on the turning star. */
+/* Runs with every picture: names, goal and road stay with the star. */
 function sTick(){
   var L = $("sLabels"), n = SKY.now, r = sRadii()[SKY.to.zoom]; if(!L) return;
   var l = L.children, F = $("sFlat"); if(F.firstChild) sFlatDraw(F);
@@ -198,26 +203,13 @@ function sTick(){
   if(skyOk() && SKY.kt && SKY.foldTo) [].forEach.call($("sFront").children, function(e){
     var at = e.sAt; if(!at) return;
     var c = skyKiteAt(at[0], at[1], 20), k = SKY.kt; e.setAttribute("transform", "translate(" + ((c[0] - k.at[0]) / k.s + k.base[0] - at[0]).toFixed(1) + " " + ((c[1] - k.at[1]) / k.s + k.base[1] - at[1]).toFixed(1) + ")"); });
-  sThread();
-}
-/* The thread of light from the area in hand to its card. */
-function sThread(){
-  var S = $("sThread"), f = sFoc.i, on = f != null && SKY.to.open === 0 && !sSheet.open && SKY.intro > .8;
-  if(on && Date.now() - sEndAt > 200){
-    sEndAt = Date.now(); sEndXY = null;
-    var P = $("sPanel").getBoundingClientRect(), e = sLay.side ? document.querySelector(sFoc.today ? "#sPanel .s-up" : '#sPanel [data-fa="' + f + '"]') : null, b = e && e.getBoundingClientRect();
-    if(!sLay.side) sEndXY = [sLay.full / 2, P.top + 6]; else if(b) sEndXY = [b.left, Math.max(P.top + 10, Math.min(P.bottom - 10, b.top + b.height / 2))];
-  }
-  S.classList.toggle("on", !!(on && sEndXY)); if(!on || !sEndXY) return;
-  var R = sRadii(), k = Math.min(SKY.year, 10) - 1, q = pol(0, 0, (R[k] + R[k + 1]) / 2, -90 + 45 * f), a = skyAt(q[0], q[1], 34 - k * 13), o = skyAt(q[0] * 1.9, q[1] * 1.9, 0), z = sEndXY, c = S.children;
-  var d = "M" + a[0].toFixed(1) + " " + a[1].toFixed(1) + "C" + o[0].toFixed(1) + " " + o[1].toFixed(1) + " " + (sLay.side ? (z[0] - 90) + " " + z[1] : z[0] + " " + (z[1] - 60)) + " " + z[0].toFixed(1) + " " + z[1].toFixed(1);
-  c[0].setAttribute("d", d); c[1].setAttribute("d", d); c[2].setAttribute("cx", z[0]); c[2].setAttribute("cy", z[1]); S.style.setProperty("--a", LIFE_AREAS[f].c);
+  flyTick();
 }
 /* The area in hand: its tile rises, the page takes its colour and, on a phone, the star turns it towards the card. */
 function sNextArea(){ var now = nowMin(), t = lifeToday().filter(function(t){ return !t.done && (t.from == null || t.from > now || now < (t.to != null ? t.to : t.from + 20)); })[0]; return t ? sIx(t.it.area) : -1; }
 function sFocus(i, today){
   if(today){ i = sNextArea(); if(i < 0) i = null; }
-  sFoc = {i:i, today:!!today}; sEndAt = 0;
+  sFoc = {i:i, today:!!today};
   var o = {lift:LIFE_AREAS.map(function(d, j){ return j === i ? 1 : 0; }), tint:skyRgb(i == null ? "#1a4a5a" : LIFE_AREAS[i].c)};
   if(SKY.to.open !== 1 && !SKY.held && !sLay.side) o.spin = today || i == null ? 0 : 180 - 45 * i;
   skySet(o);
@@ -366,9 +358,10 @@ function sToday(){
       '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a><span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
   }).join("") + ahead;
 }
-function sPanel(A, p){
+function sPanel(A, p, M){
   var h = "", P = $("sPanel"), same = sPanel.was === route(), D = $("sDeck"), C = P.querySelector(".s-scroll"), left = same && D ? D.scrollLeft : 0, top = same && C ? C.scrollTop : 0;
-  if(!p.a){
+  if(p.next) h = p.fly ? flyPanel(p.fly, M) : '<div class="box"><h3>Your moves</h3><p class="note">Nothing is waiting for you.</p>' + flyTell(null) + '</div>';
+  else if(!p.a){
     var hj = hijri(new Date());
     h = '<div class="s-deck" id="sDeck"><div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
       (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' +
@@ -376,7 +369,7 @@ function sPanel(A, p){
         var a = A[d.k], o = a.items.filter(function(n){ return n.pct !== 100 && !n.rest; }).slice(0, 2);
         return '<a class="s-ac" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Open it to add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
   }
-  else if(p.i) h = sCard(p.i, p.a);
+  else if(p.i) h = sCard(p.i, p.a, p.fly);
   else {
     var src = p.g || p.a, open = src.items.filter(function(n){ return n.pct !== 100 && !n.rest; }), pr = open.filter(function(n){ return n.x; });
     var near = pr.filter(function(n){ return n.pct >= 60; }).slice(0, 3), start = pr.filter(function(n){ return n.pct != null && n.pct <= 10; }).slice(0, 2);
@@ -394,8 +387,8 @@ function sPanel(A, p){
   P.querySelector(".s-scroll").scrollTop = top; D = $("sDeck");
   if(D){ D.addEventListener("scroll", sDeckMoved, {passive:true}); if(!sLay.side){ sLock = Date.now() + 80; if(left) D.scrollLeft = left; else if(!sFoc.today && sFoc.i != null) sDeckTo(sFoc.i + 1, true); } }
 }
-function sCard(n, a){
-  var h = '<div class="box s-card" style="--a:' + n.c + '"><h3>' + esc(a.s) + (n.g !== n.n ? " · " + esc(n.g) : "") + '</h3><h1 class="any" dir="auto">' + esc(n.n) + '</h1>';
+function sCard(n, a, fly){
+  var h = '<div class="box s-card" style="--a:' + n.c + '"><h3>' + esc(a.s) + (n.g !== n.n ? " · " + esc(n.g) : "") + '</h3><h1 class="any" dir="auto">' + esc(n.n) + '</h1>' + (fly ? flyHead(fly, n.x, n.pct) : "");
   function track(st, ix, attr){
     return '<div class="s-track">' + st.map(function(s, i){ return '<button class="' + (i < ix ? "done" : i === ix ? "now" : "") + '" ' + attr(i) + '>' + esc(s) + '</button>'; }).join("") + '</div><p class="note">Tap a stage to update it.</p>';
   }
@@ -411,7 +404,7 @@ function sCard(n, a){
     if(t && doDate(t)) f.push(["Your day for it", fmtS(doDate(t))]);
     h += '<div class="s-facts">' + f.map(function(q){ return '<div><small>' + q[0] + '</small><b class="any">' + esc(q[1]) + '</b></div>'; }).join("") + '</div>' +
       '<div class="f"><label>Area</label><select data-lifemap="' + esc(x.id) + '">' + LIFE_AREAS.map(function(z){ return '<option value="' + z.k + '"' + (z.k === a.k ? " selected" : "") + '>' + esc(z.n) + '</option>'; }).join("") + '<option value="hide">Hide for now</option></select></div>' +
-      '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>';
+      '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>' + flyTell(x);
   } else {
     var it = n.it, iso = localDay();
     if(it.kind === "aim") h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
@@ -514,19 +507,21 @@ document.addEventListener("click", function(ev){
   if(t.closest("[data-lifegoalgo]")){ var gl = $("lgT").value.trim(); closeSheet(); if(gl) lifeWrite({op:"conf", v:{goal:gl}}); return; }
   if(!t.closest("#sStage")) return;
   if((x = t.closest("[data-go]"))){ location.hash = x.getAttribute("data-go"); return; }
+  if((x = t.closest("[data-fly]"))){ if(!t.closest("button")) flyTo(+x.getAttribute("data-fly")); return; }
   var hit = t.closest("[data-goal]") ? "goal" : t.closest(".s-lab") ? null : skyHit(ev.clientX, ev.clientY);
+  if(FLY.at && hit !== "goal") return;
   if(sWas && sWas.a){ if(hit != null) location.hash = "#star"; else if(!t.closest("#sFront .s-col")) location.hash = sUp() || "#star"; return; }
   if(hit === "goal"){ skyRipple(); openSheet('<div class="sh-k">Your life goal</div><div class="f"><textarea id="lgT" rows="4" dir="auto">' + esc(LS.conf.goal || board.apex || "") + '</textarea></div><button class="btn pri" data-lifegoalgo="1">Save</button>'); return; }
   if(hit != null) location.hash = sHash(LIFE_AREAS[hit].k);
 });
 
 /* ---------- zoom, pinch and tilt ---------- */
-function sSetZoom(z){ z = Math.max(1, Math.min(10, z)); if(z === sZoom) return; sZoom = z; skyRipple(); putRaw("pl.syears", String(z)); plDraw(); }
+function sSetZoom(z){ z = Math.max(1, Math.min(10, z)); if(z === sZoom) return; sZoom = z; putRaw("pl.syears", String(z)); plDraw(); }
 /* Out: one more year on the star, or one level back inside an area. In: fewer years. */
 function sStep(out){
   if(Date.now() - sCool < (sWas && sWas.a ? 700 : 160)) return;
   sCool = Date.now();
-  if(sWas && sWas.a){ if(out) location.hash = sUp() || "#star"; }
+  if(sWas && sWas.a){ if(flyMove(out ? -1 : 1)) return; if(out) location.hash = sUp() || "#star"; }
   else sSetZoom(sZoom + (out ? 1 : -1));
 }
 function sGestures(st){
@@ -586,7 +581,7 @@ function sGestures(st){
     if(gone() || !dr) return;
     var q = dr; dr = null; if(!q.on) return;
     sDragged = Date.now(); SKY.held = false;
-    if(sWas && sWas.a){ var dx = e.clientX - q.x, dy = e.clientY - q.y; if(e.type === "pointerup" && Date.now() - many > 500 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.8) sSib(dx < 0 ? 1 : -1); return; }
+    if(sWas && sWas.a){ var dx = e.clientX - q.x, dy = e.clientY - q.y; if(e.type === "pointerup" && Date.now() - many > 500 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.8) sSib(dx < 0 ? 1 : -1); else if(FLY.at && Math.abs(dy) > 40) flyTo(FLY.to + (dy > 0 ? 1 : -1) * Math.max(1, Math.round(Math.abs(dy) / 90))); return; }
     var end = SKY.now.spin + (Date.now() - q.t < 90 ? q.v * 220 : 0);
     if(sLay.side){ SKY.to.spin = Math.round(end / 45) * 45; skyWake(); return; }
     var i = ((Math.round((180 - end) / 45) % 8) + 8) % 8; sFocus(i, false); sDeckTo(i + 1); sBuzz();
@@ -612,6 +607,7 @@ document.addEventListener("keydown", function(e){
   if(!/^star/.test(route()) || !$("sStage") || $("sheet").classList.contains("on") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   var inside = sWas && sWas.a, d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
   if(e.key === "Escape" && inside) location.hash = sUp() || "#star";
+  else if(FLY.at && /^Arrow(Up|Down)$/.test(e.key)){ e.preventDefault(); flyTo(FLY.to + (e.key === "ArrowUp" ? 1 : -1)); }
   else if(d && inside) sSib(d);
   else if(d){ var i = ((sFoc.today || sFoc.i == null ? (d > 0 ? 0 : 7) : sFoc.i + d) + 8) % 8; sFocus(i, false); sDeckTo(i + 1); }
   else if(e.key === "Enter" && !inside && e.target === document.body && !sFoc.today && sFoc.i != null) location.hash = sHash(LIFE_AREAS[sFoc.i].k);

@@ -1,17 +1,18 @@
 /* Planner service worker.
    Shell is cached so the app opens instantly and works with no signal.
    Data is never cached here; it lives in localStorage, written by core.js. */
-var CACHE = "planner-v57";
+var CACHE = "planner-v58";
 var SHELL = [
   "./planner.html",
   "./planner.css?v=11",
-  "./star.css?v=3",
+  "./star.css?v=4",
   "./planner.js?v=21",
   "./life.js?v=2",
-  "./sky.js?v=2",
-  "./star.js?v=3",
+  "./sky.js?v=3",
+  "./flight.js?v=1",
+  "./star.js?v=4",
   "./pm.js?v=2",
-  "./core.js?v=29",
+  "./core.js?v=30",
   "./manifest.webmanifest",
   "./desktop.webmanifest",
   "./star-192.png",

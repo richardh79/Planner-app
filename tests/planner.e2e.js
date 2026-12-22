@@ -307,6 +307,43 @@ async function openWith(ctx) {
     await page.click(".sheet.on .sh-x");
     await page.click("#fab"); await page.fill("#aText", "Buy printer ink"); await page.click('[data-addgo="todo"]'); await page.waitForTimeout(800);
     ok(wrote("data/todos.jsonl", /Buy printer ink/), vp.name + ": a to-do goes to todos.jsonl");
+    // The flight: a project is a road of steps to the star, and today's own moves are one too.
+    {
+      const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s), fly = () => page.evaluate(() => [FLY.done, FLY.steps.length, FLY.to].join()), was = files["data/answers.jsonl"] || "";
+      await page.goto(base + "#star"); await page.waitForTimeout(900);
+      ok(await page.locator("#sThread, .s-thread").count() === 0, vp.name + ": no line runs from a crystal to the cards");
+      const sum = await txt(".s-moves"); ok(/\d+ done · \d+ ahead/.test(sum), vp.name + ": the star says how many moves are done and ahead (" + sum + ")");
+      await page.click(".s-moves"); await page.waitForTimeout(1200);
+      ok(await hash() === "#star/next" && !(await broken()) && (await wide()) <= 0 && await page.locator(".f-card.on .f-go").isVisible(), vp.name + ": Your moves opens the road with the next job and its button");
+      ok(await page.locator(".f-card.on").evaluate(e => { const b = e.getBoundingClientRect(), p = document.querySelector("#sPanel").getBoundingClientRect(); return b.left >= 0 && b.top > 90 && (b.bottom <= p.top + 1 || b.right <= p.left + 1); }), vp.name + ": the job in hand is clear of the cards and the bar");
+      await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = "## 0. Data (active)\n- [x] Get the approval (author)\n- [ ] Read ten cases <img src=x onerror=boom()> (author)\n- [~] Clean the tables (assistant)\n## 1. Write (planned)\n- [ ] Send it (external:lab)"; r.tasks = [{ id: "ten", title: "Read ten cases <img src=x onerror=boom()>", blocks: 2, status: "planned" }]; plDraw(); location.hash = "#star/work/Papers/cccc3333"; });
+      await page.waitForTimeout(1300);
+      ok(await fly() === "1,4,1" && await txt("#sGoal") === "25%" && await page.locator("#sFly img, #sPanel img").count() === 0, vp.name + ": a plan becomes four stops, one behind, and its text stays text (" + await fly() + ")");
+      const s0 = await page.evaluate(() => SKY.to.s);
+      await page.mouse.move(60, 200); await page.mouse.wheel(0, -200); await page.waitForTimeout(900);
+      ok(await fly() === "1,4,2" && /Ask for it now/.test(await txt(".f-card.on")), vp.name + ": zooming in moves one step up the road, to a step of the assistant (" + await fly() + ")");
+      await page.click(".f-card.on .f-go"); await page.waitForTimeout(700);
+      ok(posts.some(p => /^Richard: Paper B/.test(p.title) && /Clean the tables/.test(p.body)) && await page.locator(".f-card.on .f-go").isDisabled(), vp.name + ": asking for a step sends one note to Richard and says so");
+      await page.mouse.move(60, 200); await page.mouse.wheel(0, 200); await page.waitForTimeout(900); ok(await fly() === "1,4,1" && await hash() === "#star/work/Papers/cccc3333", vp.name + ": zooming out comes back down the road first");
+      await page.dblclick(".f-card.on .f-go"); await page.waitForTimeout(900);
+      const add = (files["data/answers.jsonl"] || "").slice(was.length).trim().split("\n").filter(l => /task-cccc3333/.test(l));
+      ok(add.length === 1 && /"q":"task-cccc3333-ten","a":"Done"/.test(add[0]) && /Sent, the PC records it/.test(await txt("#sFly")), vp.name + ": Done on the road writes one answer line, also on a double tap (" + add.length + ")");
+      await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = r.doc_plan.replace("[ ] Read", "[x] Read"); plDraw(); }); await page.waitForTimeout(900);
+      ok(await fly() === "2,4,2" && await page.evaluate(() => SKY.to.s) > s0, vp.name + ": when the step is recorded the road moves on and the star is nearer");
+      await shot("star-flight");
+      if (vp.width < 900) { await page.click(".s-grip"); await page.waitForTimeout(500); }
+      await page.fill("#flyTell", "send the tables to the lab"); await page.press("#flyTell", "Enter"); await page.waitForTimeout(600);
+      ok(posts.some(p => /^Richard: Paper B: send the tables to the lab/.test(p.title)), vp.name + ": a line typed beside a project reaches Richard with the project's name");
+      if (vp.width < 900 && !(await page.evaluate(() => sSheet.open))) { await page.click(".s-grip"); await page.waitForTimeout(500); }
+      await page.fill("#flyTell", "half a line"); await page.evaluate(() => { document.activeElement.blur(); sSig = ""; plDraw(); }); await page.waitForTimeout(300);
+      ok(await page.inputValue("#flyTell") === "half a line", vp.name + ": a half-written line survives a redraw"); await page.fill("#flyTell", "");
+      const un = await page.evaluate(() => {
+        const st = r => flyStat(flySteps({ c: "#888888", x: { id: "z", name: "Z", p: { rec: r } } })), l = flySteps({ c: "#888888", x: { id: "z", name: "Z", p: { rec: { doc_plan: "## A\n- [ ] Same (author)\n- [ ] Same (author)", tasks: [{ id: "a", title: "Same" }, { id: "b", title: "Same" }] } } } });
+        const aim = flySteps({ c: "#888888", it: { id: "q", kind: "aim", st: ["a", "b", "c", "d"], stage: 1 } });
+        return [st({ phases: [{ title: "Long", total: 100, done: 60 }] }).pct, st({ phases: [{ title: "Longer", total: 400, done: 399 }] }).left, l.map(s => s.act).join() !== l.map(() => l[0].act).join(), aim.filter(s => s.act && !s.done).length, flyDays(7)[6] === flyStat(flyToday(plModel())).done].join(); });
+      ok(un === "60,1,true,1,true", vp.name + ": long phases keep their share, twin steps stay two, one stage at a time, and the two counts of today agree (" + un + ")");
+      await page.evaluate(() => { localStorage.removeItem("pl.asked"); const r = PORT.projects.find(z => z.id === "cccc3333").rec; delete r.doc_plan; r.tasks = []; plDraw(); });
+    }
     // The star: every level opens, Back goes one level, and each life write lands in data/life.jsonl.
     {
       const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s);
