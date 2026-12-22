@@ -17,7 +17,13 @@ var GAME_KINDS = ["photo", "file", "link", "note"];
 
 function gO(){ return Object.create(null); }
 function gIsDay(v){ return typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v); }
-function gStr(v, n){ return typeof v === "string" ? v.slice(0, n || 300) : ""; }
+function gStr(v, n){ if(typeof v !== "string") return ""; var s = v.slice(0, n || 300), c = s.charCodeAt(s.length - 1); return c >= 0xD800 && c <= 0xDBFF ? s.slice(0, -1) : s; }      // never cuts a pair in half
+/* What a private item is called in the proof list: a reference that spells no name, made from its own. */
+function gPrivRef(ref){
+  var h1 = 0x811c9dc5, h2 = 0x1b873593, i, c, p = function(n){ return ("00000000" + n.toString(36)).slice(-8); };
+  for(i = 0; i < ref.length; i++){ c = ref.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 + c, 2246822519) >>> 0; h2 = (h2 ^ (h2 >>> 13)) >>> 0; }
+  return "x" + p(h1) + p(h2);
+}
 function gBadKey(s){ return !s || s === "__proto__" || s === "constructor" || s === "prototype"; }
 /* A day as text, moved by whole days, with no time zone in the way. */
 function gAdd(iso, n){ var p = iso.split("-"), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2); }
@@ -68,9 +74,14 @@ function evClean(o){
   var ref = gStr(o.ref, 120);
   if(gBadKey(ref) || !gIsDay(o.day) || GAME_AREAS.indexOf(o.area) < 0 || GAME_KINDS.indexOf(o.kind) < 0) return null;
   var r = {op:"send", id:id, ref:ref, area:o.area, n:gStr(o.n, 120), day:o.day, kind:o.kind, at:gStr(o.at, 40), via:gStr(o.via, 20)};
+  /* private work: a marker, no name, no words; the owner's word is enough and nothing is sent anywhere to be checked */
+  if(o.priv === true){
+    if(o.kind !== "note" || !/^x[0-9a-z]{8,24}$/.test(ref) || o.extra === true) return null;
+    r.priv = true; r.n = "Private item"; r.text = "Kept private."; return r;
+  }
   if(o.extra === true) r.extra = true;
   if(o.kind === "photo" || o.kind === "file"){ if(!evPathOk(o.path) || o.path.indexOf("/" + id + ".") < 0) return null; r.path = o.path; }
-  else if(o.kind === "link"){ if(!evUrlOk(o.url)) return null; r.url = o.url; }
+  else if(o.kind === "link"){ r.text = gStr(o.text, 1000).trim(); if(!evUrlOk(o.url) || r.text.length < 8) return null; r.url = o.url; }      // a link comes with a note: the link itself is never opened
   else { r.text = gStr(o.text, 1000); if(!r.text.trim()) return null; }
   return r;
 }
@@ -105,7 +116,7 @@ function evState(lines){
   });
   return S;
 }
-function evStatus(S, id){ var c = S.checks[id]; return c ? (c.ok ? "ok" : "no") : "sent"; }
+function evStatus(S, id){ if(S.sends[id] && S.sends[id].priv) return "ok"; var c = S.checks[id]; return c ? (c.ok ? "ok" : "no") : "sent"; }
 /* Everything sent for each ref: {ok:[send], sent:[send], no:[send]}, in the order sent. */
 function evByRef(S){
   var m = gO();
@@ -192,13 +203,17 @@ function gameCompute(inp){
   var inRing = function(s){ return s.day >= ring.start && s.day < ring.end; };
   (inp.ev ? inp.ev.order : []).forEach(function(id){ var s = inp.ev.sends[id]; if(s.extra && evStatus(inp.ev, id) === "ok" && inRing(s)) wins[s.area] = (wins[s.area] || 0) + 1; });
   GAME_AREAS.forEach(function(k){ A[k] = {k:k, nodes:[], items:[], n:0, share:0, base:0, wins:0, rank:null, stored:null, stars:0, acts:[]}; });
-  (inp.nodes || []).forEach(function(nd){ if(A[nd.area] && nd.ref) A[nd.area].nodes.push(nd); });
+  (inp.nodes || []).forEach(function(nd){
+    if(!A[nd.area] || !nd.ref) return;
+    if(nd.kind === "event" && !(nd.date >= ring.start && nd.date < ring.end)) return;      // an event counts in the year its date lies in
+    A[nd.area].nodes.push(nd);
+  });
   GAME_AREAS.forEach(function(k){
     var a = A[k], full = !!GAME_FULL[k], sum = 0, cnt = 0;
     a.n = a.nodes.length;
     a.nodes.forEach(function(nd){
-      var b = byRef[nd.ref] || {ok:[], sent:[], no:[]}, r = gNodeShare(nd, ring, today, full, b);
-      a.items.push({ref:nd.ref, name:nd.name, kind:nd.kind, share:r.share, half:r.half, note:!!nd.note, proof:b, acts:r.acts});
+      var b = byRef[nd.priv ? gPrivRef(nd.ref) : nd.ref] || {ok:[], sent:[], no:[]}, r = gNodeShare(nd, ring, today, full, b);
+      a.items.push({ref:nd.ref, name:nd.name, kind:nd.kind, share:r.share, half:r.half, priv:!!nd.priv, proof:b, acts:r.acts});
       if(r.tick) a.tick = (a.tick || 0) + r.tick;
       /* a thing with no share yet (not started, or nothing to count) is in the mean at half weight and share 0; the rest weigh 1 */
       if(r.share != null){ sum += r.share; cnt += 1; } else cnt += .5;
@@ -226,11 +241,14 @@ function gameCompute(inp){
     low = held.filter(function(k){ return A[k].rank === star; }).sort(function(x, y){ return A[y].share - A[x].share; });
   }
   /* the promotions not yet written, and the welcome of a year's first run */
-  var first = !gameYearSeen(inp.ranks || gO(), ring.n), claims = [], promos = [];
+  /* only a rank above Stone is written, all of them in one write; a year that has earned nothing yet writes nothing */
+  var seen = gameYearSeen(inp.ranks || gO(), ring.n), claims = [], promos = [];
   held.forEach(function(k){
     var a = A[k], st = a.stored;
-    if(st == null || a.computed > st){ claims.push({area:k, r:a.rank}); if(!first && a.computed >= 1 && a.computed > (st == null ? 0 : st)) promos.push({area:k, from:st == null ? 0 : st, to:a.computed}); }
+    if(a.computed >= 1 && (st == null || a.computed > st)) claims.push({area:k, r:a.rank, from:st == null ? 0 : st});
   });
+  var first = !seen && claims.length > 1;      // the first run of a year is one welcome; a single rank is a promotion
+  if(!first) claims.forEach(function(c){ promos.push({area:c.area, from:c.from, to:c.r}); });
   /* the closest rank still to win: the smallest gap in share, and the biggest single step towards it */
   var near = null;
   held.forEach(function(k){

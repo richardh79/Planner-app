@@ -4,6 +4,11 @@ import base64, importlib.util, json, os, shutil, subprocess, sys, tempfile
 spec = importlib.util.spec_from_file_location("ev", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cloud", "evidence_check.py"))
 ev = importlib.util.module_from_spec(spec); spec.loader.exec_module(ev)
 fails = 0
+STD = tempfile.mkdtemp(prefix="evstate-"); SN = [0]
+def M(args, *r, state=None):
+    """ev.main with a state file of its own in a temporary folder: the real one is never touched."""
+    SN[0] += 1
+    return ev.main(args + ["--state", state or os.path.join(STD, "s%d.json" % SN[0])], *r)
 def ok(c, m):
     global fails
     print(("PASS " if c else "FAIL ") + m); fails += (not c)
@@ -144,29 +149,74 @@ calls = []
 def rr(p, w, t): calls.append(w); return json.dumps({"result": json.dumps({"ok": True, "why": "Specific."})})
 h = Hub("".join(json.dumps(l) + "\n" for l in many(14)))
 logs = []
-code = ev.main(["--data", data, "--repo", "o/r"], rr, h.api, logs.append)
+code = M(["--data", data, "--repo", "o/r"], rr, h.api, logs.append)
 ok(code == 0 and len(calls) == 10 and len(h.puts) == 10, "at most 10 sends are checked in one run (%d, %d)" % (len(calls), len(h.puts)))
 ok(all(json.loads(l)["by"] == "pc" for l in h.body.splitlines() if "\"check\"" in l), "every check is signed by the PC")
 calls.clear(); h2 = Hub(); logs = []
-code = ev.main(["--data", data, "--dry-run"], rr, h2.api, logs.append)
+code = M(["--data", data, "--dry-run"], rr, h2.api, logs.append)
 ok(code == 0 and not calls and h2.gets == 0 and not h2.puts and sum("would check" in l for l in logs) == 10, "a dry run prints and does nothing else")
-code = ev.main(["--data", data, "--repo", "o/r", "--max", "3"], rr, Hub().api, logs.append)
+code = M(["--data", data, "--repo", "o/r", "--max", "3"], rr, Hub().api, logs.append)
 ok(len(calls) == 3, "--max lowers the number")
-calls.clear(); code = ev.main(["--data", data, "--repo", "o/r", "--max", "99"], rr, Hub().api, logs.append)
+calls.clear(); code = M(["--data", data, "--repo", "o/r", "--max", "99"], rr, Hub().api, logs.append)
 ok(len(calls) == 10, "--max never goes over 10")
 calls.clear(); h3 = Hub()
-code = ev.main(["--data", data, "--repo", "o/r", "--max", "2"], lambda p, w, t: None, h3.api, logs.append)
+code = M(["--data", data, "--repo", "o/r", "--max", "2"], lambda p, w, t: None, h3.api, logs.append)
 ok(code == 1 and not h3.puts, "a send that could not be judged writes nothing and the run says so")
 with ev.Lock(data) as held:
-    calls.clear(); code = ev.main(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append)
+    calls.clear(); code = M(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append)
     ok(held is not None and code == 3 and not calls, "a second run waits outside while one is going")
 with ev.Lock(data) as again: ok(again is not None, "the lock is freed afterwards")
 p = ev.Lock(data).path; open(p, "w").write("1"); os.utime(p, (1, 1))
 with ev.Lock(data) as old: ok(old is not None, "a lock left by a run that died long ago is taken over")
 wlog([])
-calls.clear(); ev.main(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append)
+calls.clear(); M(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append)
 ok(not calls, "nothing to check, nothing run")
 
+# ---- round three: private, link notes, tries, daily limit, robustness
+pv = send(id="p1", ref="x0123456789abcdef", n="Private item", text="Kept private.", priv=True)
+ok(ev.clean_send(pv) is not None and ev.clean_send(pv)["priv"], "a private send is a send")
+ok(ev.clean_send(send(id="p2", ref="Some Name", priv=True)) is None, "a private send whose ref spells a name is refused")
+ok(ev.clean_send(send(kind="link", url="https://example.org/a", text="short")) is None, "a link without a real note is refused")
+ok(ev.clean_send(send(kind="link", url="https://example.org/a", text="the page lists the result")) ["text"].startswith("the page"), "a link with a note keeps the note")
+ok(ev.clean_send(send(id="e1\n")) is None and ev.clean_send(send(day="2026-03-03\n")) is None, "an id or a day with a trailing newline is refused (fullmatch)")
+ok(ev.clean_send(send(kind="photo", path="evidence/2026/e1.jpg\n")) is None, "a path with a trailing newline is refused")
+wlog([pv, send(id="n1")])
+calls.clear(); h = Hub(); logs = []
+M(["--data", data, "--repo", "o/r"], rr, h.api, logs.append)
+ok(len(calls) == 1, "a private send is never given to the command line")
+sf = os.path.join(STD, "tries.json"); wlog([send(id="t1")]); calls.clear()
+for i in range(5): M(["--data", data, "--repo", "o/r"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf)
+ok(len(calls) == 3, "a send is set aside after 3 tries (%d)" % len(calls))
+wlog([send(id="s%02d" % i) for i in range(5)] + [send(id="z1")]); calls.clear(); sf2 = os.path.join(STD, "tries2.json")
+for i in range(3): M(["--data", data, "--repo", "o/r", "--max", "1"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf2)
+calls.clear(); M(["--data", data, "--repo", "o/r", "--max", "10"], lambda p, w, t: (calls.append(w), None)[1], Hub().api, logs.append, state=sf2)
+ok(len(calls) == 5, "a set-aside send holds no place (%d)" % len(calls))
+wlog(many(30)); sf3 = os.path.join(STD, "day.json"); calls.clear()
+for i in range(4): M(["--data", data, "--repo", "o/r"], rr, Hub().api, logs.append, state=sf3)
+ok(len(calls) == 20, "at most 20 calls in a day (%d)" % len(calls))
+wlog([send(id="b1"), send(id="b2")]); calls.clear()
+def boom(p, w, t):
+    calls.append(w)
+    if len(calls) == 1: raise RuntimeError("x")
+    return json.dumps({"result": json.dumps({"ok": True, "why": "Specific."})})
+h = Hub(); M(["--data", data, "--repo", "o/r"], boom, h.api, logs.append)
+ok(len(calls) == 2 and len(h.puts) == 1, "one send that fails does not stop the next")
+ok("\ud800" not in ev.one_line("a\ud800b", 10) and ev.one_line("a\ud800b", 10).encode("utf-8"), "a lone surrogate is made safe")
+with open(os.path.join(data, "data", "evidence.jsonl"), "w", encoding="utf-8") as f: f.write("[" * 200000 + "\n" + json.dumps(send(id="ok1")) + "\n" + json.dumps(send(id="sur1", text="a\ud800 specific words here")) + "\n")
+sd, ck = ev.read_log(os.path.join(data, "data", "evidence.jsonl"))
+ok([s["id"] for s in sd] == ["ok1", "sur1"], "a deeply nested line is skipped, the others are read")
+calls.clear(); h = Hub(); M(["--data", data, "--repo", "o/r"], rr, h.api, logs.append)
+ok(len(h.puts) == 2, "a text with a lone surrogate is checked and written")
+ev.CLI_MODEL = None; ok("--model" not in ev.cli_args("claude", "q"), "no model is pinned by default")
+ev.CLI_MODEL = "some-model"; a = ev.cli_args("claude", "q"); ok(a[a.index("--model") + 1] == "some-model", "--model is passed when given"); ev.CLI_MODEL = None
+os.environ["PLANNER_TEST_SECRET"] = "x"; os.environ["UNRELATED_VAR"] = "x"; os.environ["SIGNIN_VAR"] = "k"; ev.AUTH_ENV[:] = ["SIGNIN_VAR"]
+seen = {}
+def fake_run(args, **kw): seen.update(kw["env"]); return subprocess.CompletedProcess(args, 0, "{}", "")
+real = subprocess.run; subprocess.run = fake_run
+try: ev.run_cli("q", data, 5)
+finally: subprocess.run = real
+ok("SIGNIN_VAR" in seen and "PLANNER_TEST_SECRET" not in seen and "UNRELATED_VAR" not in seen, "only the variables named with --env are passed on"); ev.AUTH_ENV[:] = []
 shutil.rmtree(data, ignore_errors=True)
+shutil.rmtree(STD, ignore_errors=True)
 print("\n%s" % ("%d FAILED" % fails if fails else "all passed"))
 sys.exit(1 if fails else 0)

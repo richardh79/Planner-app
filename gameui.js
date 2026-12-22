@@ -18,7 +18,23 @@ var GAME_HOW = ["Each area of your life has a rank: Stone, Glass, Crystal, Gold 
 
 function gameSync(){ GAME.EVS = evState(GAME.ev); GAME.RK = gameRanks(GAME.log); GAME.rev++; }
 gameSync();
-function gameQueued(kind, clean){ var out = []; queue.forEach(function(q){ if(q.kind === kind){ try{ var o = clean(JSON.parse(q.line)); if(o) out.push(o); }catch(e){} } }); return out; }
+/* A queued write may hold several lines, one per line of the file. */
+function gameQueued(kind, clean){ var out = []; queue.forEach(function(q){ if(q.kind === kind) String(q.line).split("\n").forEach(function(l){ try{ var o = clean(JSON.parse(l)); if(o) out.push(o); }catch(e){} }); }); return out; }
+/* Ranks only grow: the highest line for each year and area, whoever wrote it and wherever it was kept. */
+function gameReduce(list){
+  var best = Object.create(null), out = [];
+  list.forEach(function(o){ var k = o.year + "/" + o.area; if(!best[k] || o.r > best[k].r) best[k] = o; });
+  Object.keys(best).forEach(function(k){ out.push(best[k]); });
+  return out;
+}
+/* What is private for proof. One answer, and it fails closed: a patent thread, a tile with no portfolio record, a portfolio that
+   could not be read, and anything the board itself hides. Only an ordinary board thread without a pack is public. */
+function gamePrivateX(x){
+  if(!x || !PORT || !PORT.projects) return true;
+  if(starDom(x) === "patents") return true;
+  if(!x.p && !x.th) return true;
+  return isPrivate(x);
+}
 /* A line written here a moment ago may not be in what the repository returned yet. */
 function gameRecent(list, mine, key){
   var have = Object.create(null); list.forEach(function(o){ have[key(o)] = 1; });
@@ -32,6 +48,7 @@ function pullGame(){
     var P = gameParse(r && r.content ? b64d(r.content) : "", gameClean);
     if(P.broken){ GAME.ok = false; GAME.bad = true; putRaw("planner.gameok", ""); gameSync(); return; }
     var list = gameRecent(P.lines.concat(gameQueued("game", gameClean)), GAME.log, function(o){ return o.year + o.area + o.r + o.at; });
+    list = gameReduce(list.concat(GAME.log));      // a damaged copy of the file never takes a rank away
     GAME.log = list; GAME.ok = true; GAME.bad = false; putRaw("planner.gameok", "1"); put("planner.game", list.slice(-400)); gameSync();
   });
 }
@@ -57,7 +74,7 @@ function gameNodes(A){
       var nd = {ref:gameRefOf(n), area:d.k, name:n.n};
       if(n.x){
         var rec = n.x.p && n.x.p.rec, th = n.x.th;
-        nd.note = isPrivate(n.x);
+        nd.priv = gamePrivateX(n.x);
         if(rec && rec.total > 0){ nd.kind = "pack"; nd.passed = rec.passed || 0; nd.total = rec.total; nd.next = n.next; }
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = th && (th.st || []).length > 1 ? 1 / (th.st.length - 1) : 0; }
       } else {
@@ -75,7 +92,7 @@ function gameNodes(A){
 /* Worked out once for each change in the data: the key is what the rules read. */
 function gameOf(A){
   var nodes = gameNodes(A), today = localDay(), last = lifeLog.length ? lifeLog[lifeLog.length - 1].at : "";
-  var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.note, n.made]; })]);
+  var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.priv, n.made]; })]);
   if(GAME.key === key && GAME.G) return GAME.G;
   var names = {}; LIFE_AREAS.forEach(function(d){ names[d.k] = d.s; });
   GAME.G = gameCompute({ok:GAME.ok, ring:gameRing(gameBegan(LS.conf.began, lifeLog, today), today), today:today, nodes:nodes, ev:GAME.EVS, ranks:GAME.RK, names:names});
@@ -193,8 +210,10 @@ function gameMoment(){
     p = G.stars + (G.stars === 1 ? " star" : " stars") + " earned. " + (m.to >= 3 ? "New: a gold star on its crystal, kept for the year." : "Its crystal is brighter, and the rank is kept for the year.");
     for(i = 1; i < list.length; i++) extra += '<p class="g-also">' + esc((G.names[list[i].area] || list[i].area) + " is now " + gameName(list[i].to)) + '.</p>';
   }
-  var d = document.createElement("div"); d.id = "gov"; d.className = "gov"; d.setAttribute("role", "status"); d.setAttribute("aria-live", "polite");
-  d.innerHTML = '<div class="k">' + esc(k) + '</div><h2>' + esc(h) + '</h2><p>' + esc(p) + '</p>' + extra + '<button class="gbt" data-govx="1">Continue</button>';
+  var d = document.createElement("div"); d.id = "gov"; d.className = "gov"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "govT");
+  var lv = $("gLive"); if(!lv){ lv = document.createElement("div"); lv.id = "gLive"; lv.className = "sr"; lv.setAttribute("role", "status"); lv.setAttribute("aria-live", "polite"); document.body.appendChild(lv); }
+  setTimeout(function(){ lv.textContent = h + ". " + p; }, 60);
+  d.innerHTML = '<div class="k">' + esc(k) + '</div><h2 id="govT">' + esc(h) + '</h2><p>' + esc(p) + '</p>' + extra + '<button class="gbt" data-govx="1">Continue</button>';
   document.body.appendChild(d);
   var b = d.querySelector("button"); if(b) b.focus({preventScroll:true});
   if(!w && $("sStage")) list.forEach(function(m2){ skyCheer(sIx(m2.area)); });
@@ -213,7 +232,8 @@ function gameCheck(){
     if(GAME.big || !GAME.ok) return;
     var G2 = gameOf(starModel(plModel())); if(G2.off || !G2.claims.length) return;
     var at = new Date().toISOString();
-    G2.claims.forEach(function(c){ var o = {op:"rank", year:G2.ring.n, area:c.area, r:c.r, at:at, via:WHERE}; GAME.log.push(o); enqueue({kind:"game", line:JSON.stringify(o)}); });
+    var ls = G2.claims.map(function(c){ var o = {op:"rank", year:G2.ring.n, area:c.area, r:c.r, at:at, via:WHERE}; GAME.log.push(o); return JSON.stringify(o); });
+    enqueue({kind:"game", line:ls.join("\n")});      // one write, one commit, for every rank earned
     put("planner.game", GAME.log.slice(-400)); gameSync();
     if(G2.first) GAME.moments.push({t:"welcome"}); else G2.promos.forEach(function(p){ GAME.moments.push({t:"promo", area:p.area, to:p.to}); });
     flushQueue().then(function(){ plDraw(); });
@@ -261,22 +281,28 @@ function gameKind(k){
 }
 /* The sheet. ref "win" is an extra win: it asks for a name and an area as well. */
 function gameProofSheet(ref){
+  gameFresh();
   var f = ref === "win" ? null : gameFind(ref), win = ref === "win";
   if(!win && !f) return;
-  var note = win ? false : !!(f.it.note), nm = win ? "" : f.it.name, past = win ? [] : gameSends(ref), kinds = note ? ["note"] : GAME_KINDS;
-  GP = {ref:ref, win:win, kind:kinds[0], area:win ? "own" : f.k, name:nm, note:note, blob:null, busy:false};
+  var priv = win ? false : !!f.it.priv, nm = win ? "" : f.it.name, past = win ? [] : gameSends(ref), kinds = GAME_KINDS;
+  GP = {ref:ref, win:win, kind:kinds[0], area:win ? "own" : f.k, name:nm, priv:priv, blob:null, busy:false, sid:""};
+  if(priv){
+    openSheet('<div class="sh-k">Proof</div><div class="sh-t">Private item</div>' +
+      '<p class="note" id="gpWhy">This work is private. Write no names or details: nothing is sent to be checked. Tick it as done here and it counts in full.</p>' +
+      '<div id="gpMsg" class="g-msg" role="status"></div><button class="gbt" id="gpSend" data-gsend="1">Count it in full</button>');
+    return;
+  }
   var lab = {photo:"Photo", file:"File", link:"Link", note:"Note"};
   openSheet('<div class="sh-k">' + (win ? "Extra win" : "Proof") + '</div><div class="sh-t any" dir="auto">' + esc(win ? "Something you did that was not planned" : nm) + '</div>' +
     '<p class="note" id="gpWhy">' + esc(win ? "Name it, choose its area and add proof. When it is accepted it adds 2% to its area and earns a star." : f.it.half ? "Your tick is already counted, at half. Proof that the assistant accepts makes it count in full and earns a star." : "Proof that the assistant accepts earns a star.") + '</p>' +
     (win ? '<div class="f"><label for="gpName">What you did</label><input id="gpName" dir="auto" maxlength="120"></div><div class="f"><label for="gpArea">Area</label><select id="gpArea">' + LIFE_AREAS.map(function(a){ return '<option value="' + a.k + '">' + esc(a.n) + '</option>'; }).join("") + '</select></div>' : "") +
     (past.length ? '<div class="g-past">' + past.map(gamePastRow).join("") + '</div>' : "") +
     '<div class="g4" role="group" aria-label="Kind of proof">' + kinds.map(function(k){ return '<button class="btn" data-gk="' + k + '" aria-pressed="false">' + lab[k] + '</button>'; }).join("") + '</div>' +
-    (note ? '<p class="note">Private work: write a short note instead of sending a file.</p>' : "") +
     '<div class="g-pane" data-gp="photo"><label class="btn g-pick">Choose a photo<input class="sr" type="file" id="gpPhoto" accept="image/*"></label></div>' +
     '<div class="g-pane" data-gp="file"><label class="btn g-pick">Choose a PDF<input class="sr" type="file" id="gpFile" accept="application/pdf,.pdf"></label></div>' +
-    '<div class="g-pane" data-gp="link"><div class="f"><label for="gpLink">Link (https only)</label><input id="gpLink" type="url" inputmode="url" placeholder="https://" autocapitalize="off" spellcheck="false"></div><p class="note">The link is not opened. The assistant judges the words you give here, so add a note too if the link says little.</p></div>' +
+    '<div class="g-pane" data-gp="link"><div class="f"><label for="gpLink">Link (https only)</label><input id="gpLink" type="url" inputmode="url" placeholder="https://" autocapitalize="off" spellcheck="false"></div><div class="f"><label for="gpLinkNote">What the link shows (at least 8 characters)</label><textarea id="gpLinkNote" rows="2" dir="auto" maxlength="1000"></textarea></div><p class="note">The link is not opened. The assistant judges the words you give here.</p></div>' +
     '<div class="g-pane" data-gp="note"><div class="f"><label for="gpNote">Note</label><textarea id="gpNote" rows="3" dir="auto" maxlength="1000" placeholder="What was done, when, and what came of it"></textarea></div></div>' +
-    '<p class="note g-warn">Never send patient, student or patent files. Write a short note instead.</p><div id="gpInfo" class="note" role="status"></div><div id="gpMsg" class="g-msg" role="status"></div>' +
+    '<p class="note g-warn">Never send patient, student or patent files. Write a short note instead. A PDF keeps its own details (author, dates); a photo is made clean on this device.</p><div id="gpInfo" class="note" role="status"></div><div id="gpMsg" class="g-msg" role="status"></div>' +
     '<button class="gbt" id="gpSend" data-gsend="1">Send</button>');
   gameKind(kinds[0]);
 }
@@ -289,7 +315,7 @@ function gamePastRow(s){
 }
 function gamePicked(inp, kind){
   var file = inp.files && inp.files[0]; if(!file || !GP) return;
-  GP.blob = null; gameMsg("");
+  GP.blob = null; GP.sid = ""; gameMsg("");
   var shown = function(name, size){ if($("gpInfo")) $("gpInfo").textContent = name + " (" + Math.max(1, Math.round(size / 1024)) + " KB), ready to send."; };
   if(kind === "photo"){
     if(!/^image\//.test(file.type) && !/\.(heic|heif)$/i.test(file.name)){ gameMsg("That is not a picture.", true); return; }
@@ -305,23 +331,50 @@ function gamePicked(inp, kind){
     head.readAsText(file.slice(0, 5));
   }
 }
+/* The upload may have arrived while its reply was lost: the same path with the same content is done, not an error. */
+function gameUpload(path, b64){
+  return gh("/contents/" + path, {method:"PUT", body:{message:"Proof sent from the " + WHERE, content:b64}}).catch(function(e){
+    if(!e || (e.status !== 422 && e.status !== 409)) throw e;
+    return gh("/contents/" + path, {soft404:true}).then(function(r){
+      var pad = (b64.match(/=*$/) || [""])[0].length, n = Math.floor(b64.length * 3 / 4) - pad;
+      var same = r && r.sha && ((r.content && r.content.replace(/\s/g, "") === b64) || (!r.content && r.size === n));
+      if(!same) throw e;
+    });
+  });
+}
+/* The page as it is now, not as it was drawn: what is private is decided again at the moment it matters. */
+function gameFresh(){ try{ return gameOf(starModel(plModel())); }catch(e){ return GAME.G; } }
 function gameSend(){
   if(!GP || GP.busy) return;
-  var G = gameNow(), win = GP.win, area = win ? $("gpArea").value : GP.area, name = win ? $("gpName").value.trim() : GP.name, k = GP.kind, o;
+  gameFresh();
+  var G = gameNow(), win = GP.win, f = win ? null : gameFind(GP.ref), area = win ? $("gpArea").value : GP.area, name = win ? $("gpName").value.trim() : GP.name, k = GP.kind, o;
   if(!G){ gameMsg("The game is not ready yet. Try again in a moment.", true); return; }
+  if(!win && !f){ gameMsg("That item is no longer on the page.", true); return; }
+  if(!win && !!f.it.priv !== !!GP.priv){ gameMsg("What is private changed. Close this and open it again.", true); return; }
+  if(GP.priv){ k = "note"; name = "Private item"; area = f.k; }
   if(GAME.evBig || GAME.evBad){ gameMsg(GAME.evBig ? "The proof list is over 1 MB and cannot be extended from here." : "The proof list could not be read, so nothing was sent.", true); return; }
   if(win && name.length < 3){ gameMsg("Say in a few words what you did.", true); $("gpName").focus(); return; }
-  var line = {op:"send", id:gameId(), ref:GP.ref, area:area, n:name.slice(0, 120), day:localDay(), kind:k, at:new Date().toISOString(), via:WHERE};
+  if(!GP.sid) GP.sid = gameId();      // kept across tries, so a send that was half done is finished and not made twice
+  var line = {op:"send", id:GP.sid, ref:GP.priv ? gPrivRef(GP.ref) : GP.ref, area:area, n:name.slice(0, 120), day:GP.day || (GP.day = localDay()), kind:k, at:new Date().toISOString(), via:WHERE};
   if(win) line.extra = true;
-  if(k === "photo" || k === "file"){
+  if(GP.priv){ line.priv = true; line.text = "Kept private."; }
+  else if(k === "photo" || k === "file"){
     if(!GP.blob){ gameMsg(k === "photo" ? "Choose a photo first." : "Choose a PDF first.", true); return; }
     if(navigator.onLine === false){ gameMsg("There is no connection. Keep this open and send it again when it is back.", true); return; }
     line.path = "evidence/" + line.day.slice(0, 4) + "/" + line.id + "." + GP.blob.ext;
-  } else if(k === "link"){ line.url = $("gpLink").value.trim(); if(!evUrlOk(line.url)){ gameMsg("A link must start with https://", true); $("gpLink").focus(); return; } }
-  else { line.text = $("gpNote").value.trim(); if(line.text.length < 8){ gameMsg("Write a short note: what was done, and what came of it.", true); $("gpNote").focus(); return; } }
+  } else if(k === "link"){
+    line.url = $("gpLink").value.trim(); line.text = $("gpLinkNote").value.trim();
+    if(!evUrlOk(line.url)){ gameMsg("A link must start with https://", true); $("gpLink").focus(); return; }
+    if(line.text.length < 8){ gameMsg("Say in a few words what the link shows.", true); $("gpLinkNote").focus(); return; }
+  }
+  else if(!GP.priv){ line.text = $("gpNote").value.trim(); if(line.text.length < 8){ gameMsg("Write a short note: what was done, and what came of it.", true); $("gpNote").focus(); return; } }
   if(!(o = evClean(line))){ gameMsg("That could not be saved. Check what you wrote.", true); return; }
+  if(!GP.priv && area === "health" && !getRaw("planner.healthok")){      // said once: a proof here may hold health data
+    putRaw("planner.healthok", "1");
+    gameMsg("A proof in Health may hold health data, and the assistant reads it. Send a short note instead if in doubt, or press Send again to go on.", false); return;
+  }
   GP.busy = true; $("gpSend").disabled = true; gameMsg("Sending…");
-  var up = k === "photo" || k === "file" ? gh("/contents/" + o.path, {method:"PUT", body:{message:"Proof sent from the " + WHERE, content:GP.blob.b64}}) : Promise.resolve();
+  var up = k === "photo" || k === "file" ? gameUpload(o.path, GP.blob.b64) : Promise.resolve();
   up.then(function(){
     GAME.ev.push(o); put("planner.evidence", GAME.ev.slice(-400)); gameSync();
     enqueue({kind:"evidence", line:JSON.stringify(o)});
@@ -358,4 +411,8 @@ document.addEventListener("click", function(ev){
   var b = ev.target.closest && ev.target.closest("[data-gslim]"), y = b && document.querySelector(".g-year");
   if(y) y.scrollIntoView({block:"start", behavior:skyStill.matches ? "auto" : "smooth"});
 });
-document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && $("gov")) gameMomentClose(); });
+document.addEventListener("keydown", function(ev){
+  var g = $("gov"); if(!g) return;
+  if(ev.key === "Escape") gameMomentClose();
+  else if(ev.key === "Tab"){ ev.preventDefault(); var b = g.querySelector("button"); if(b) b.focus({preventScroll:true}); }      // the one button is the only place to be
+});

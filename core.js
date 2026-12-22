@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-22.6";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-22.7";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -253,7 +253,8 @@ function flushOnce(){
     return queue.length ? flushOnce() : null;
   }).catch(function(e){
     /* Another writer (the PC runner, a scheduled job) saved in the same second: read again and retry, up to five times. */
-    if(e && e.status===409 && clashes < 5){
+    /* A first write to a new file that another device created a moment earlier answers 422 "sha wasn't supplied": the same thing. */
+    if(e && (e.status===409 || (e.status===422 && w && /sha/i.test(String(e.message)))) && clashes < 5){
       clashes++;
       return new Promise(function(ok){ setTimeout(ok, 400 * clashes + Math.random() * 400); }).then(flushOnce);
     }

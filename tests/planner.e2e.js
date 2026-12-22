@@ -331,7 +331,7 @@ async function openWith(ctx, noHandler) {
       await page.click(".f-card.on .f-go"); await page.waitForTimeout(700);
       ok(posts.some(p => /^Richard: Paper B/.test(p.title) && /Clean the tables/.test(p.body)) && await page.locator(".f-card.on .f-go").isDisabled(), vp.name + ": asking for a step sends one note to Richard and says so");
       await page.mouse.move(60, 200); await page.mouse.wheel(0, 200); await page.waitForTimeout(900); ok(await fly() === "1,4,1" && await hash() === "#star/work/Papers/cccc3333", vp.name + ": zooming out comes back down the road first");
-      await page.dblclick(".f-card.on .f-go"); await page.waitForTimeout(900);
+      await page.dblclick(".f-card.on .f-go"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
       const add = (files["data/answers.jsonl"] || "").slice(was.length).trim().split("\n").filter(l => /task-cccc3333/.test(l));
       ok(add.length === 1 && /"q":"task-cccc3333-ten","a":"Done"/.test(add[0]) && /Sent, the PC records it/.test(await txt("#sFly")), vp.name + ": Done on the road writes one answer line, also on a double tap (" + add.length + ")");
       await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = r.doc_plan.replace("[ ] Read", "[x] Read"); plDraw(); }); await page.waitForTimeout(900);
@@ -353,6 +353,9 @@ async function openWith(ctx, noHandler) {
     // The star: every level opens, Back goes one level, and each life write lands in data/life.jsonl.
     {
       const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s);
+      /* wait for the address to reach a state (or leave one), not for a fixed time: a slow machine takes longer, never differently */
+      const until = async (want, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms && (await hash()) !== want) await page.waitForTimeout(40); await page.waitForTimeout(250); };
+      const leave = async (was, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms && (await hash()) === was) await page.waitForTimeout(40); await page.waitForTimeout(250); };
       await page.goto(base + "#today"); await page.goto(base); await page.evaluate(() => { location.hash = ""; }); await page.waitForSelector("#sStage"); await page.waitForTimeout(1100);
       ok(!(await broken()) && (await wide()) <= 0, vp.name + ": the app opens on the star, no sideways scroll");
       ok(await page.locator(".s-lab").count() === 8, vp.name + ": eight areas are named around the star");
@@ -390,14 +393,14 @@ async function openWith(ctx, noHandler) {
       ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
       ok(await page.evaluate(() => typeof cFilter === "undefined" || !cFilter), vp.name + ": using the star leaves the Projects filter alone");
       await page.mouse.move(12, 180);
-      const lv = []; for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 200); await page.waitForTimeout(900); lv.push(await hash()); }
+      const lv = []; for (let i = 0; i < 3; i++) { const was = await hash(); await page.mouse.wheel(0, 200); await leave(was); await page.waitForTimeout(600); lv.push(await hash()); }
       ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");
-      await page.goto(base + "#star/work/Papers"); await page.waitForTimeout(900);
-      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await page.waitForTimeout(400);
+      await page.goto(base + "#star/work/Papers"); await page.waitForSelector("#sFront .s-col", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700);
+      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await until("#star/work"); await page.waitForTimeout(600);
       ok(await hash() === "#star/work", vp.name + ": one long trackpad swipe goes back one level only (" + await hash() + ")");
-      await page.keyboard.press("ArrowRight"); await page.waitForTimeout(700); ok(await hash() === "#star/know", vp.name + ": the right arrow goes to the area beside it (" + await hash() + ")");
-      await page.mouse.move(60, 250); await page.mouse.down(); await page.mouse.move(120, 252); await page.mouse.move(190, 254); await page.mouse.up(); await page.waitForTimeout(700); ok(await hash() === "#star/work", vp.name + ": a sideways swipe goes back to the one before (" + await hash() + ")");
-      await page.keyboard.press("Escape"); await page.waitForTimeout(700); ok(await hash() === "#star", vp.name + ": Escape goes up");
+      await page.keyboard.press("ArrowRight"); await until("#star/know"); ok(await hash() === "#star/know", vp.name + ": the right arrow goes to the area beside it (" + await hash() + ")");
+      await page.mouse.move(60, 250); await page.mouse.down(); await page.mouse.move(120, 252); await page.mouse.move(190, 254); await page.mouse.up(); await until("#star/work"); ok(await hash() === "#star/work", vp.name + ": a sideways swipe goes back to the one before (" + await hash() + ")");
+      await page.keyboard.press("Escape"); await until("#star"); ok(await hash() === "#star", vp.name + ": Escape goes up");
       await page.goto(base + "#star/constructor/toString"); await page.waitForTimeout(500);
       ok(!(await broken()), vp.name + ": an address that names nothing draws the star");
       await page.goto(base + "#star/health"); await page.waitForTimeout(900);
@@ -538,10 +541,15 @@ async function openWith(ctx, noHandler) {
     page.on("pageerror", e => errs.push(String(e)));
     await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
     ok(await page.locator("#gov").count() === 1 && /Your year has begun/.test(await page.textContent("#gov")), G("the first run of a year shows one welcome, not a promotion"));
-    ok(await page.locator("#gov").getAttribute("aria-live") === "polite" && await page.locator("#gov").getAttribute("role") === "status", G("the moment is announced politely"));
+    ok(await page.locator("#gov").getAttribute("role") === "dialog" && await page.locator("#gov").getAttribute("aria-modal") === "true" && await page.locator("#gov").getAttribute("aria-labelledby") === "govT" && await page.locator("#govT").count() === 1, G("the moment is a modal dialog with a title"));
+    ok(await page.evaluate(() => document.activeElement && document.activeElement.closest("#gov") !== null) && await page.locator("#gLive").getAttribute("aria-live") === "polite" && /Your year has begun/.test(await page.textContent("#gLive")), G("focus is on its button and a polite live region says it"));
+    await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+    ok(await page.evaluate(() => document.activeElement && document.activeElement.closest("#gov") !== null), G("Tab does not leave the dialog"));
+    await page.evaluate(() => putRaw("planner.healthok", "1"));
     await page.mouse.click(40, 300); await page.waitForTimeout(300);
     ok(await page.locator("#gov").count() === 0, G("one tap closes it"));
-    ok(rankLines().length >= 3 && rankLines().every(r => r.year === 1 && r.r >= 0 && r.r <= 4), G("every rank already earned is written in one go (" + rankLines().length + " lines)"));
+    ok(rankLines().length >= 2 && rankLines().every(r => r.year === 1 && r.r >= 1 && r.r <= 4), G("every rank earned above Stone is written, and no Stone (" + rankLines().length + " lines)"));
+    ok(reportsOf().length === 1 && puts.filter(x => x.path === "data/game.jsonl").length === 1, G("all of them in one write, one commit"));
     ok(new Set(rankLines().map(r => r.area)).size === rankLines().length, G("one line for each area"));
     const star = await page.evaluate(() => [GAME.G.star, LIFE_AREAS.map(a => GAME.G.areas[a.k].rank)].join("|"));
     ok(await page.locator(".s-lab").count() === 8 && (await page.locator(".s-lab").first().textContent()).match(/Stone|Glass|Crystal|Gold|Crown|empty/), G("the names carry their rank (" + star + ")"));
@@ -561,6 +569,7 @@ async function openWith(ctx, noHandler) {
     const ctxB = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); const pageB = await openWith(ctxB, true);
     await pageB.goto(base + "#star"); await pageB.waitForSelector("#sStage"); await pageB.waitForTimeout(2500);
     ok(await pageB.locator("#gov").count() === 0, G("a second device does not show the welcome again"));
+    ok(reportsOf().length === 1, G("opening the app with nothing new writes nothing"));
     await ctxB.close();
     /* How the game works: at most eight plain sentences */
     await page.evaluate(() => gameHowSheet());
@@ -585,7 +594,7 @@ async function openWith(ctx, noHandler) {
     const promoted = await page.evaluate(() => GAME.G.areas.health.rank);
     ok(promoted === 1 && rankLines().some(r => r.area === "health" && r.r === 1), G("the tick lifts Health to Glass and the rank is written (" + promoted + ")"));
     await page.waitForTimeout(1500);
-    ok(await page.locator("#gov").count() === 1 && /Health is now Glass/.test(await page.textContent("#gov")) && rankLines().filter(r => r.area === "health").length === 2, G("one moment for one promotion, written once"));
+    ok(await page.locator("#gov").count() === 1 && /Health is now Glass/.test(await page.textContent("#gov")) && rankLines().filter(r => r.area === "health").length === 1, G("one moment for one promotion, written once"));
     if (await page.locator("#gov").count()) await page.click("#gov");
     await page.waitForTimeout(300);
     const reload = await page.evaluate(() => { const o = GAME.moments.length; return o; });
@@ -604,10 +613,13 @@ async function openWith(ctx, noHandler) {
     const tt = await page.evaluate(() => [].map.call(document.querySelectorAll("#sheet .g4 .btn, #sheet #gpSend"), b => Math.round(b.getBoundingClientRect().height)));
     ok(tt.every(h => h >= 44), G("touch targets are 44 px or more (" + tt + ")"));
     await page.fill("#gpName", "Helped a neighbour move a cupboard"); await page.selectOption("#gpArea", "comm");
-    await page.click('[data-gk="link"]'); await page.fill("#gpLink", "http://example.org/x"); await page.click("#gpSend"); await page.waitForTimeout(300);
+    await page.click('[data-gk="link"]'); await page.fill("#gpLink", "http://example.org/x"); await page.fill("#gpLinkNote", "The page lists the finished move"); await page.click("#gpSend"); await page.waitForTimeout(300);
     ok(/https/.test(await page.textContent("#gpMsg")) && !evLines().length, G("a link that is not https is refused and nothing is sent"));
-    await page.fill("#gpLink", "https://example.org/x"); await page.click("#gpSend"); await page.waitForTimeout(900);
-    ok(evLines().length === 1 && evLines()[0].kind === "link" && evLines()[0].extra === true && evLines()[0].area === "comm" && evLines()[0].ref === "win", G("an extra win is one line in data/evidence.jsonl"));
+    await page.fill("#gpLink", "https://example.org/x"); await page.fill("#gpLinkNote", "short"); await page.click("#gpSend"); await page.waitForTimeout(300);
+    ok(/what the link shows/i.test(await page.textContent("#gpMsg")) && !evLines().length, G("a link without a note is refused and nothing is sent"));
+    ok(/PDF keeps its own details/.test(await page.textContent("#sheet")), G("the sheet says a PDF keeps its own details"));
+    await page.fill("#gpLinkNote", "The page lists the finished move"); await page.click("#gpSend"); await page.waitForTimeout(900);
+    ok(evLines().length === 1 && evLines()[0].kind === "link" && evLines()[0].extra === true && evLines()[0].area === "comm" && evLines()[0].ref === "win" && evLines()[0].text === "The page lists the finished move", G("an extra win is one line in data/evidence.jsonl, with its note"));
     ok(/The assistant checks it next/.test(await page.textContent("#sheet")), G("the sheet says what happens next"));
     await page.click("[data-gdone]"); await page.waitForTimeout(300);
     ok(await page.evaluate(() => GAME.G.sends.length === 1 && GAME.G.sends[0].st === "sent"), G("it waits for its check"));
@@ -675,7 +687,94 @@ async function openWith(ctx, noHandler) {
     const pj = JSON.parse(files["desktop/portfolio.json"]); pj.projects.push({ id: "priv1111", name: "Private matter", type: "patent", private: true, health: "green", why: [], phase: "1", progress: 40, next: "Wait", p85: null, thread: null, window: { state: "idle", name: "x", last_seen: null } }); files["desktop/portfolio.json"] = JSON.stringify(pj);
     ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx); await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2200);
     await page.evaluate(() => gameProofSheet("priv1111")); await page.waitForTimeout(300);
-    ok(await page.locator(".g4 button").count() === 1 && /Note/.test(await page.textContent(".g4")) && /Private work/.test(await page.textContent("#sheet")), G("a private project offers the note only"));
+    ok(await page.locator(".g4").count() === 0 && await page.locator("#gpNote").count() === 0 && /Private item/.test(await page.textContent("#sheet")) && !/Private matter/.test(await page.textContent("#sheet")) && /Write no names or details/.test(await page.textContent("#sheet")), G("a private project asks for no words and shows no name"));
+    await page.click("#gpSend"); await page.waitForTimeout(900);
+    const pl = evLines()[0] || {};
+    ok(evLines().length === 1 && pl.priv === true && pl.n === "Private item" && pl.kind === "note" && pl.text === "Kept private." && /^x[0-9a-z]{16}$/.test(pl.ref) && !/Private matter|priv1111/.test(files["data/evidence.jsonl"]), G("a private send carries a marker, a neutral name, fixed words and a ref that spells no name"));
+    await page.click("[data-gdone]"); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => GAME.G.sends.length === 1 && GAME.G.sends[0].st === "ok") && !/Waiting for the check/.test(await page.textContent(".g-wait")), G("a private send counts as accepted at once and waits for no check"));
+    /* what is private fails closed */
+    const pv = await page.evaluate(() => { var s = PORT; var r = [gamePrivateX({th:{dom:"patents", id:"a"}}), gamePrivateX({}), gamePrivateX({th:{dom:"research", id:"t"}}), gamePrivateX({p:{}, th:null}), gamePrivateX(null)]; PORT = null; r.push(gamePrivateX({th:{dom:"research", id:"t"}})); PORT = {}; r.push(gamePrivateX({th:{dom:"research", id:"t"}})); PORT = s; return r.join(); });
+    ok(pv === "true,true,false,true,true,true,true", G("a patent thread, a tile with no record, a failed portfolio read and the board's own privacy are all private; an ordinary thread is not (" + pv + ")"));
+    const tref = await page.evaluate(() => { for (const k of GAME_AREAS) for (const it of GAME.G.areas[k].items) if (/^thread:/.test(it.ref) && it.kind !== "pack" && !GAME_FULL[k]) return it.ref; return ""; });
+    ok(tref && await page.evaluate(r => !gameFind(r).it.priv, tref), G("an ordinary board thread without a pack is public (" + tref + ")"));
+    await page.evaluate(r => { window.__port = PORT; PORT = null; gameProofSheet(r); }, tref); await page.waitForTimeout(300);
+    ok(await page.locator(".g4").count() === 0 && /Private item/.test(await page.textContent("#sheet")), G("with the portfolio unread a board thread's sheet is private"));
+    await page.evaluate(() => closeSheet());
+    /* the sheet was opened as public, and what is private changes before Send: nothing is sent */
+    await page.evaluate(r => { PORT = window.__port; gameProofSheet(r); }, tref); await page.waitForTimeout(300);
+    ok(await page.locator(".g4 button").count() === 4, G("with the portfolio read again the same thread offers the four kinds"));
+    await page.click('[data-gk="note"]'); await page.fill("#gpNote", "Wrote the first section and sent it round."); const evBefore = evLines().length;
+    await page.evaluate(() => { PORT = null; }); await page.click("#gpSend"); await page.waitForTimeout(400);
+    ok(/private changed/i.test(await page.textContent("#gpMsg")) && evLines().length === evBefore, G("a send opened as public is refused at Send when it has become private"));
+    await page.evaluate(() => { PORT = window.__port; closeSheet(); });
+    await ctx.close();
+
+    /* round three: Health said once, a first-write race, a lost upload reply, a photo's own details, a damaged file never lowers a rank */
+    seed();
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx); errs = [];
+    page.on("pageerror", e => errs.push(String(e)));
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300);
+    await page.click('[data-gk="note"]'); await page.fill("#gpNote", "Walked the long loop and the reading fell."); await page.click("#gpSend"); await page.waitForTimeout(400);
+    ok(/may hold health data/.test(await page.textContent("#gpMsg")) && evLines().length === 0, G("the first proof in Health says once that it may hold health data, and sends nothing yet"));
+    await page.click("#gpSend"); await page.waitForTimeout(900);
+    ok(evLines().length === 1, G("pressing Send again goes on"));
+    await page.click("[data-gdone]"); await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300);
+    await page.click('[data-gk="note"]'); await page.fill("#gpNote", "Walked again the next day, the same loop."); await page.click("#gpSend"); await page.waitForTimeout(900);
+    ok(evLines().length === 2, G("the notice is not shown a second time"));
+    await page.click("[data-gdone]");
+    /* a lost reply: the first upload never answers, the second finds the same file already there */
+    let tries = [], got = null;
+    await page.route("**/contents/evidence/**", r => {
+      const req = r.request(), pth = decodeURIComponent(new URL(req.url()).pathname.replace(/^\/repos\/[^/]+\/[^/]+\/contents\//, ""));
+      if (req.method() === "PUT") {
+        tries.push(pth);
+        if (tries.length === 1) return r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ message: "Bad gateway" }) });
+        got = JSON.parse(req.postData()).content;
+        return r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ message: "Invalid request.\n\n\"sha\" wasn't supplied." }) });
+      }
+      return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sha: "s9", size: 99, content: (got || "").replace(/(.{60})/g, "$1\n"), encoding: "base64" }) });
+    });
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300); await page.click('[data-gk="file"]');
+    await page.setInputFiles("#gpFile", { name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 a small invented page") }); await page.waitForTimeout(500);
+    await page.click("#gpSend"); await page.waitForTimeout(600);
+    ok(/Not sent/.test(await page.textContent("#gpMsg")) && evLines().length === 2, G("a lost reply: the first try says not sent and keeps the sheet"));
+    await page.click("#gpSend"); await page.waitForTimeout(1200);
+    ok(tries.length === 2 && tries[0] === tries[1] && evLines().length === 3 && evLines()[2].path === tries[0], G("the retry keeps the same id and path, and a file that is already there with the same content counts as done"));
+    await page.click("[data-gdone]"); await page.unroute("**/contents/evidence/**");
+    /* a photo's own details: a JPEG with Exif and a comment goes up without either */
+    const jpg = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 300; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#38c"; x.fillRect(0, 0, 300, 200); return c.toDataURL("image/jpeg", .9).split(",")[1]; }), "base64");
+    const seg = (m, body) => Buffer.concat([Buffer.from([0xFF, m, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+    const dirty = Buffer.concat([jpg.slice(0, 2), seg(0xE1, Buffer.concat([Buffer.from("Exif\0\0MM\0*\0\0\0\b\0\0", "latin1"), Buffer.from("GPSLATITUDE-SECRET", "latin1")])), seg(0xFE, Buffer.from("COMMENT-SECRET-TEXT", "latin1")), jpg.slice(2)]);
+    ok(dirty.includes("GPSLATITUDE-SECRET") && dirty.includes("COMMENT-SECRET-TEXT"), G("the test photo does carry Exif and a comment"));
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300); await page.click('[data-gk="photo"]');
+    await page.setInputFiles("#gpPhoto", { name: "dirty.jpg", mimeType: "image/jpeg", buffer: dirty }); await page.waitForTimeout(1200);
+    const pb = puts.length; await page.click("#gpSend"); await page.waitForTimeout(1500);
+    const dj = puts.slice(pb).filter(x => /^evidence\/\d{4}\/e[a-z0-9]+\.jpg$/.test(x.path))[0], dbuf = dj && Buffer.from(dj.b64, "base64");
+    ok(dbuf && dbuf[0] === 0xFF && dbuf[1] === 0xD8 && !dbuf.includes("Exif") && !dbuf.includes("SECRET") && !dbuf.includes("GPS") && !dbuf.includes("COMMENT"), G("the upload carries neither the Exif block nor the comment"));
+    await page.click("[data-gdone]");
+    ok(errs.length === 0, G("no script error in the proof flows (" + errs.slice(0, 2) + ")"));
+    await ctx.close();
+
+    /* a first write that races another device: the file did not exist, and then it did */
+    seed();
+    let raced = 0;
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx);
+    await page.route("**/contents/data/game.jsonl", r => { if (r.request().method() === "PUT" && !raced++) return r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ message: "Invalid request.\n\n\"sha\" wasn't supplied." }) }); return r.fallback(); });
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(4500);
+    ok(raced >= 2 && rankLines().length >= 2 && await page.evaluate(() => (get("planner.dead", []) || []).length === 0 && queue.length === 0), G("a 422 about the missing sha is read again and tried again, not set aside (" + raced + " tries)"));
+    await ctx.close();
+
+    /* a damaged copy of the file never takes a rank away */
+    seed();
+    files["data/game.jsonl"] = L({ op: "rank", year: 1, area: "health", r: 1, at: lifeAt, via: "phone" }) + L({ op: "rank", year: 1, area: "know", r: 1, at: lifeAt, via: "phone" });
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx);
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2200);
+    await page.evaluate(() => { var l = GAME.log.filter(o => o.area !== "health"); l.push({ op: "rank", year: 1, area: "health", r: 4, at: new Date().toISOString(), via: "phone" }); put("planner.game", l); });
+    files["data/game.jsonl"] = "{damaged\n" + L({ op: "rank", year: 1, area: "know", r: 1, at: lifeAt, via: "phone" });
+    const w0 = reportsOf().length; await page.reload(); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+    ok(await page.evaluate(() => GAME.G.areas.health.rank) === 4 && reportsOf().length === w0, G("a rank held on this device stays when the file comes back damaged, and nothing is written"));
     await ctx.close();
 
     /* a file that is broken, over 1 MB or missing: the star looks as it does today and nothing is written */
