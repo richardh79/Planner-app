@@ -122,6 +122,7 @@ function gNodeShare(nd, ring, today, full, proof){
   }
   if(nd.kind === "stage" || nd.kind === "measure"){
     if(nd.frac == null) return o;
+    if(nd.kind === "stage" && nd.frac === 0) return o;      // not started: left out of the mean, so an untouched far aim cannot hold an area back
     o.share = nd.frac * w; o.half = !full && !has && nd.frac > 0;
     if(nd.frac < 1) o.acts.push({g:(nd.kind === "stage" && nd.step ? nd.step : .05) * w, t:nd.kind === "measure" ? "Log a new reading of " + nd.name : "Move " + nd.name + " to its next stage"});
     if(o.half) o.acts.push({g:nd.frac * .5, t:"Add proof for " + nd.name, proof:true});
@@ -133,37 +134,45 @@ function gNodeShare(nd, ring, today, full, proof){
     return o;
   }
   if(nd.kind !== "routine") return o;
-  /* the ticked due days of this ring, from the day it was added; today counts only once it is ticked */
+  /* Colour is earned over the whole year: the ticked due days of the ring, over every due day from the day it was added
+     to the ring's end. A tick on a day that is not due counts nothing. */
   var weeks = gO();
   (proof ? proof.ok : []).forEach(function(s){ weeks[gWeek(s.day)] = 1; });
-  var made = nd.made || "", done = nd.done || {}, first = ring.start, last = today < ring.end ? today : gAdd(ring.end, -1), due = 0, sum = 0, half = gO(), ticksToday = false;
-  if(made && made > first){ var early = Object.keys(done).filter(function(d){ return d < made && d >= first; }).sort()[0]; first = early && early < made ? early : made; }
-  for(var iso = first; iso <= last; iso = gAdd(iso, 1)){
-    var tk = !!done[iso];
-    if(!nd.dueFn(iso) || (iso === today && !tk) || (made && iso < made && !tk)) continue;
-    due++;
-    if(tk){ var wk = gWeek(iso), wt = full || weeks[wk] ? 1 : .5; sum += wt; if(wt < 1) half[wk] = (half[wk] || 0) + 1; if(iso === today) ticksToday = true; }
-  }
-  o.due = due;
-  if(!due) return o;
-  o.share = sum / due; o.half = Object.keys(half).length > 0;
-  if(o.half){ var wk2 = Object.keys(half).sort().pop(); o.acts.push({g:half[wk2] * .5 / due, t:"Add proof for " + nd.name, proof:true}); }
-  if(!ticksToday && nd.dueFn(today)) o.acts.push({g:w / (due + 1), t:"Tick " + nd.name + " today"});
+  var D = gDueDays(nd, ring), done = nd.done || {}, sum = 0, half = gO(), total = D.list.length;
+  Object.keys(done).forEach(function(iso){
+    if(!done[iso] || !D.set[iso] || iso > today) return;
+    var wk = gWeek(iso), wt = full || weeks[wk] ? 1 : .5; sum += wt; if(wt < 1) half[wk] = (half[wk] || 0) + 1;
+  });
+  o.due = total;
+  if(!total) return o;
+  o.share = Math.min(1, sum / total); o.half = Object.keys(half).length > 0; o.tick = w / total;
+  if(o.half){ var wk2 = Object.keys(half).sort().pop(); o.acts.push({g:half[wk2] * .5 / total, t:"Add proof for " + nd.name, proof:true}); }
+  if(D.set[today] && !done[today]) o.acts.push({g:w / total, t:"Tick " + nd.name + " today"});
   return o;
+}
+/* The due days of a routine or event in this ring, from the day it was added (or its earliest tick) to the ring's end.
+   Worked out once for each item and ring and kept: the Hijri lookups are slow, and the days do not change while the
+   item's schedule (nd.sched) does not. Without a sched nothing is kept. */
+var G_DUE = gO();
+function gDueDays(nd, ring){
+  var made = nd.made || "", first = made && made > ring.start ? made : ring.start;
+  if(first > ring.start){ var early = Object.keys(nd.done || {}).filter(function(d){ return d >= ring.start && d < first; }).sort()[0]; if(early) first = early; }
+  var key = nd.sched ? nd.ref + "|" + nd.sched + "|" + first + "|" + ring.end : "", hit = key && G_DUE[key];
+  if(hit) return hit;
+  var list = [], set = gO();
+  for(var iso = first; iso < ring.end; iso = gAdd(iso, 1)) if(nd.dueFn(iso)){ list.push(iso); set[iso] = 1; }
+  hit = {list:list, set:set};
+  if(key){ if(Object.keys(G_DUE).length > 400) G_DUE = gO(); G_DUE[key] = hit; }
+  return hit;
 }
 /* One day on which every due thing of an area was ticked: a star for faith and family. */
 function gFullDays(nodes, ring, today){
-  var due = nodes.filter(function(n){ return n.kind === "routine" || n.kind === "event"; }), last = today < ring.end ? today : gAdd(ring.end, -1), c = 0;
-  if(!due.length) return 0;
-  for(var iso = ring.start; iso <= last; iso = gAdd(iso, 1)){
-    var any = 0, all = true;
-    due.forEach(function(n){
-      var tk = !!(n.done || {})[iso];
-      if(!n.dueFn(iso) || (n.made && iso < n.made && !tk)) return;
-      any++; if(!tk) all = false;
-    });
-    if(any && all) c++;
-  }
+  var due = nodes.filter(function(n){ return n.kind === "routine" || n.kind === "event"; }), want = gO(), got = gO(), c = 0;
+  due.forEach(function(n){
+    var D = gDueDays(n, ring), done = n.done || {};
+    D.list.forEach(function(iso){ if(iso > today) return; want[iso] = (want[iso] || 0) + 1; if(done[iso]) got[iso] = (got[iso] || 0) + 1; });
+  });
+  Object.keys(want).forEach(function(iso){ if(want[iso] === got[iso]) c++; });
   return c;
 }
 
@@ -182,10 +191,12 @@ function gameCompute(inp){
     a.nodes.forEach(function(nd){
       var b = byRef[nd.ref] || {ok:[], sent:[], no:[]}, r = gNodeShare(nd, ring, today, full, b);
       a.items.push({ref:nd.ref, name:nd.name, kind:nd.kind, share:r.share, half:r.half, note:!!nd.note, proof:b, acts:r.acts});
+      if(r.tick) a.tick = (a.tick || 0) + r.tick;
       if(r.share != null){ sum += r.share; cnt++; }
-      r.acts.forEach(function(x){ a.acts.push({g:x.g / a.n, t:x.t, proof:!!x.proof, ref:nd.ref}); });
+      r.acts.forEach(function(x){ a.acts.push({g:x.g, t:x.t, proof:!!x.proof, ref:nd.ref}); });
       if(nd.kind === "pack") a.stars += Math.max(0, nd.passed || 0);
     });
+    a.cnt = cnt; a.acts.forEach(function(x){ x.g /= (cnt || 1); });
     a.base = cnt ? sum / cnt : 0;
     a.wins = Math.min(GAME_WINMAX, GAME_WIN * (wins[k] || 0));
     a.share = Math.min(1, a.base + a.wins);
@@ -223,6 +234,11 @@ function gameCompute(inp){
     near.pct = Math.max(1, Math.ceil(near.gap * 100 - 1e-9));
     near.act = act ? act.t : "Add an extra win in " + ((inp.names || {})[near.area] || near.area) + ": it adds 2%";
     near.proof = !!(act && act.proof);
+    /* where routines are the way up, say it in days of ticks: all of them ticked every day, at today's weight */
+    var left = Math.max(0, Math.round((Date.parse(ring.end) - Date.parse(today)) / 864e5));
+    near.days = ar.tick ? Math.ceil((near.gap - 1e-9) / (ar.tick / (ar.cnt || 1))) : null;
+    if(near.days != null && (near.days < 1 || near.days > left)) near.days = null;
+    if(near.days != null){ near.act = "Tick what is due in " + ((inp.names || {})[near.area] || near.area) + " each day"; near.proof = false; }
   }
   var sends = (inp.ev ? inp.ev.order : []).map(function(id){ var s = inp.ev.sends[id], c = inp.ev.checks[id]; return {id:id, ref:s.ref, area:s.area, name:s.n, kind:s.kind, extra:!!s.extra, day:s.day, st:evStatus(inp.ev, id), why:c ? c.why : ""}; });
   return {off:false, areas:A, held:held, star:star, low:low, stars:stars, first:first, claims:claims, promos:promos, near:near, ring:ring, sends:sends, names:inp.names || {}};

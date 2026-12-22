@@ -174,7 +174,7 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 .g-past{margin-bottom:6px}
 .gbt{display:block;width:100%;min-height:48px;padding:13px;border-radius:14px;background:linear-gradient(180deg,#f9d778,#e3a92c);color:#2a1c06;font-weight:700;font-size:17px;border:0;text-align:center;margin-top:10px}.gbt:disabled{opacity:.6}
 .g-how{padding-left:22px;margin:12px 0 6px}.g-how li{margin:0 0 10px;line-height:1.45}
-.gov{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 22px max(34px,env(safe-area-inset-bottom));text-align:center;color:#fff;background:linear-gradient(180deg,transparent 38%,rgba(4,13,22,.96) 64%);animation:g-in .45s both}
+.gov{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 22px max(34px,env(safe-area-inset-bottom));text-align:center;color:#fff;background:linear-gradient(180deg,transparent 14%,#040d16 46%);animation:g-in .45s both}
 @keyframes g-in{from{opacity:0}}
 .gov .k{font-size:14px;color:#f7d273;letter-spacing:.08em;text-transform:uppercase}
 .gov h2{margin:4px 0 6px;font-size:34px;line-height:1.1;font-weight:750;letter-spacing:-.01em;text-transform:none;color:#fff}
@@ -182,6 +182,8 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 @media(min-width:900px){.gov{justify-content:center;background:rgba(4,13,22,.94)}.gov .gbt{max-width:340px}}
 @media(prefers-reduced-motion:reduce){.gov{animation:none}}
 .side .s-deck.gon .s-areas{display:none}
+.g-slim{display:none;width:100%;min-height:44px;align-items:center;gap:8px;margin:0 0 8px;padding:0 14px;border:1px solid color-mix(in srgb,var(--g-on) 55%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--ink);font-size:14px;font-weight:600;text-align:left;box-shadow:0 14px 40px var(--shadow)}.g-slim span{color:var(--g-on)}
+.side .g-slim{display:flex}
 .low .s-panel:not(.open) .s-gc{flex:0 0 100%;scroll-snap-align:center;height:100%;overflow:hidden;box-sizing:border-box;padding:8px 14px;position:relative}
 .low .s-panel:not(.open) .s-gc .gx,.low .s-panel:not(.open) .g-wait .note{display:none}
 .low .s-panel:not(.open) .g-areas{display:grid;grid-template-columns:repeat(4,1fr);column-gap:10px;align-content:start}.low .s-panel:not(.open) .g-areas h3{grid-column:1/-1;margin-bottom:0}

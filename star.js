@@ -369,7 +369,7 @@ function sPanel(A, p, M){
   if(p.next) h = p.fly ? flyPanel(p.fly, M) : '<div class="box"><h3>Your moves</h3><p class="note">Nothing is waiting for you.</p>' + flyTell(null) + '</div>';
   else if(!p.a){
     var hj = hijri(new Date());
-    h = '<div class="s-deck' + (gOn ? " gon" : "") + '" id="sDeck"><div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
+    h = '<div class="s-deck' + (gOn ? " gon" : "") + '" id="sDeck">' + (gOn ? gameSlim(Gm) : "") + '<div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
       (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' + (gOn ? gameCards(Gm) : "") +
       '<div class="s-areas">' + LIFE_AREAS.map(function(d, i){
         var a = A[d.k], o = a.items.filter(function(n){ return n.pct !== 100 && !n.rest; }).slice(0, 2);

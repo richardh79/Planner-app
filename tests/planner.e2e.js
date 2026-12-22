@@ -514,10 +514,14 @@ async function openWith(ctx, noHandler) {
     const phone = vp.width < 900, G = (s) => vp.name + " game: " + s;
     const lifeAt = new Date().toISOString();
     const L = o => JSON.stringify(o) + "\n";
+    /* ticks that leave Health just under Glass, so that one more tick today lifts it */
+    const gctx = {}; require("vm").createContext(gctx); require("vm").runInContext(fs.readFileSync(path.join(__dirname, "..", "game.js"), "utf8"), gctx);
+    const dueAll = gctx.gDueDays({ made: day(-40), done: {}, dueFn: () => true }, gctx.gameRing(day(-30), day(0))).list.length, pre = Math.ceil(.06 * dueAll) - 1;
     const seed = () => {
       reset();
       files["data/life.jsonl"] = L({ op: "conf", v: { began: day(-30), place: "Test", lat: 21.4, lng: 39.8 }, at: lifeAt }) +
-        L({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "07:00", end: "07:30", at: day(-3) + "T08:00:00.000Z" }) +
+        L({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "07:00", end: "07:30", at: day(-40) + "T08:00:00.000Z" }) +
+        Array.from({ length: pre }, (_, i) => L({ op: "done", id: "walk", day: day(-pre + i), at: lifeAt })).join("") +
         L({ op: "set", id: "fajr", n: "Dawn prayer", area: "faith", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "05:00", at: day(-3) + "T08:00:00.000Z" }) +
         L({ op: "set", id: "course", n: "Short course", area: "know", kind: "aim", st: ["Start", "Half", "Done"], stage: 1, at: lifeAt });
       delete files["data/game.jsonl"];
@@ -544,7 +548,8 @@ async function openWith(ctx, noHandler) {
     ok(await page.locator(".s-lab .gp i").count() === 4 * (await page.evaluate(() => GAME.G.held.length)), G("four pips for each area that holds something"));
     ok(await page.locator(".s-lab.g-lab").first().getAttribute("aria-label") !== null, G("a label is read with its rank"));
     ok(await page.evaluate(() => SKY.lvl === GAME.G.star || SKY.lvl === 2) && await page.evaluate(() => LIFE_AREAS[0].c === "#7384ea" && SKY_LOOK.dark.b0 === "#1a4a5a"), G("the space follows the star rank and LIFE_AREAS and SKY_LOOK are left as they were"));
-    ok(await page.locator(".s-gc").count() === 3 && await page.evaluate(() => document.querySelector("#sDeck").firstElementChild.classList.contains("s-tod")), G("Today stays first, then three cards"));
+    ok(await page.locator(".s-gc").count() === 3 && await page.evaluate(() => document.querySelector("#sDeck .box").classList.contains("s-tod")), G("Today stays first, then three cards"));
+    ok(phone ? await page.locator(".g-slim").isHidden() : (await page.textContent(".g-slim")).match(/^\S+ ?\d+ stars? earned . Your star: \w+$/) && await page.evaluate(() => document.querySelector("#sDeck").firstElementChild.classList.contains("g-slim")), G(phone ? "the slim line is for the wide screen only" : "one slim line with the stars and the rank sits above Today"));
     const heads = await page.evaluate(() => [].map.call(document.querySelectorAll(".s-gc h3"), h => h.firstChild.textContent.trim()));
     ok(heads.join() === "Your year,Your areas,Waiting for proof", G("Your year, Your areas, Waiting for proof (" + heads + ")"));
     ok(/Your star: \w+\./.test(await page.textContent(".g-line")) && (await page.textContent(".g-line")).split(/ and | do/).length < 5, G("the star line names its rank"));
@@ -690,6 +695,24 @@ async function openWith(ctx, noHandler) {
     await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
     ok(await page.locator("#gov").count() === 1 && await page.evaluate(() => getComputedStyle(document.getElementById("gov")).animationName === "none"), G("with reduced motion the moment does not animate"));
     await ctx.close();
+  }
+  /* without WebGL the star is drawn flat and keeps its ranks and colours */
+  {
+    reset();
+    const b2 = await chromium.launch(Object.assign(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}, { args: ["--disable-gpu", "--disable-webgl", "--disable-3d-apis"] }));
+    const c3 = await b2.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" }), p3 = await openWith(c3, true), e3 = [];
+    p3.on("pageerror", e => e3.push(String(e)));
+    await p3.goto(base + "#star"); await p3.waitForSelector("#sStage"); await p3.waitForTimeout(2500);
+    if (await p3.locator("#gov").count()) await p3.click("#gov");
+    await p3.waitForTimeout(500);
+    const fl = await p3.evaluate(() => ({ gl: skyOk(), tiles: document.querySelectorAll("#sFlat .s-tile").length, on: document.querySelectorAll("#sFlat .s-tile.on").length, gold: document.getElementById("sStage").style.getPropertyValue("--s-gold"), bg: document.getElementById("sStage").style.getPropertyValue("--s-bg"),
+      col: [].slice.call(document.querySelectorAll("#sFlat .s-tile")).slice(0, 8).map(t => t.style.getPropertyValue("--a")), pips: document.querySelectorAll(".s-lab .gp i").length, held: GAME.G.held.length, ranks: LIFE_AREAS.map(a => GAME.G.areas[a.k].rank) }));
+    ok(!fl.gl && fl.tiles === 24, "flat fallback: the star is drawn without WebGL (" + fl.tiles + " tiles)");
+    ok(fl.pips === 4 * fl.held && fl.held > 0, "flat fallback: labels carry rank and four pips");
+    ok(fl.gold !== "" && /radial-gradient/.test(fl.bg), "flat fallback: the space colours come from the star rank");
+    ok(fl.col.some(c => /^#/.test(c) && c !== "#7384ea") && fl.col[0] !== "", "flat fallback: crystals follow their area's rank (" + fl.ranks + ")");
+    ok(e3.length === 0 && !(await wideOf(p3)), "flat fallback: no script error, no sideways scroll");
+    await c3.close(); await b2.close();
   }
   await browser.close(); server.close();
   console.log(fails ? fails + " FAILED" : "all passed");

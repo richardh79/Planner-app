@@ -6,8 +6,9 @@
 var GAME = {log:getAs("planner.game", []), ok:getRaw("planner.gameok") === "1", big:false, bad:false, ev:getAs("planner.evidence", []), evBig:false, evBad:false, rev:0,
   G:null, A:null, key:"", moments:[], busy:false, trySig:"", tryAt:0, mt:0, EVS:null, RK:null};
 var GAME_MAX = 3 * 1024 * 1024;
+var GAME_NOREAD = "This device cannot read that picture (a HEIC photo often fails). Take a screenshot of it, or choose another photo.";
 var GAME_HOW = ["Each area of your life has a rank: Stone, Glass, Crystal, Gold and Crown.",
-  "An area's rank follows how much of its work is done this year: project steps, stages, readings, events and routine days.",
+  "An area's rank follows how much of its work is done over the year: project steps, stages, readings, events, and routine days counted against every due day of the year.",
   "Your own tick counts half until you send proof that the assistant accepts, and then it counts in full.",
   "Faith and family count in full from your own tick, and no proof is asked.",
   "Your star takes the rank of the area with the lowest rank, so a balanced life lifts it.",
@@ -61,8 +62,8 @@ function gameNodes(A){
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = th && (th.st || []).length > 1 ? 1 / (th.st.length - 1) : 0; }
       } else {
         var it = n.it;
-        if(it.kind === "routine"){ nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
-        else if(it.kind === "event"){ nd.kind = "event"; nd.date = it.date || ""; nd.doneNow = lifePct(it) === 100; nd.done = LS.done[it.id] || {}; nd.dueFn = function(iso){ return iso === it.date; }; }
+        if(it.kind === "routine"){ nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.sched = JSON.stringify([it.days, it.hd, it.hm, it.fast]); nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
+        else if(it.kind === "event"){ nd.kind = "event"; nd.date = it.date || ""; nd.doneNow = lifePct(it) === 100; nd.done = LS.done[it.id] || {}; nd.sched = "event " + (it.date || ""); nd.dueFn = function(iso){ return iso === it.date; }; }
         else if(it.kind === "measure"){ nd.kind = "measure"; nd.frac = n.pct == null ? null : n.pct / 100; }
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = (it.st || []).length > 1 ? 1 / (it.st.length - 1) : 0; }
       }
@@ -122,9 +123,9 @@ function gameLab(G, d, i, wide){
 
 /* ---------- the cards ---------- */
 function gameYearCard(G){
-  var n = G.near, h = '<div class="box s-gc g-year"><h3>Your year <small class="s-hj">Year ' + G.ring.n + '</small><span class="g-n"><b>' + G.stars + '</b> ' + (G.stars === 1 ? "star" : "stars") + '</span></h3><div class="g-big"><b>' + G.stars + '</b><span>' + (G.stars === 1 ? "star" : "stars") + ' this year</span></div>' +
+  var n = G.near, h = '<div class="box s-gc g-year"><h3>Your year <small class="s-hj">Year ' + G.ring.n + '</small><span class="g-n"><b>' + G.stars + '</b> ' + (G.stars === 1 ? "star" : "stars") + '</span></h3><div class="g-big"><b>' + G.stars + '</b><span>' + (G.stars === 1 ? "star" : "stars") + ' earned</span></div>' +
     '<p class="g-line">' + esc(gameStarLine(G)) + '</p>';
-  if(n) h += '<div class="g-next"><small>Closest promotion</small><b>' + esc(G.names[n.area] || n.area) + ' to ' + gameName(n.to) + ': ' + n.pct + '% to go</b><span class="any" dir="auto">' + esc(n.act) + '</span></div>';
+  if(n) h += '<div class="g-next"><small>Closest promotion</small><b>' + esc(G.names[n.area] || n.area) + ' to ' + gameName(n.to) + ': ' + (n.days ? 'about ' + n.days + (n.days === 1 ? ' more day' : ' more days') + ' of ticks' : n.pct + '% to go') + '</b><span class="any" dir="auto">' + esc(n.act) + '</span></div>';
   return h + '<button class="btn gx" data-gamehow="1">How the game works</button></div>';
 }
 function gameAreasCard(G){
@@ -159,6 +160,10 @@ function gameWaitCard(G){
     return '<div class="g-st' + (r.st === "need" ? "" : " w") + '"><i aria-hidden="true">' + (r.st === "no" ? "!" : "") + '</i><div><span class="any" dir="auto">' + esc(r.name) + '</span><em>' + esc(say) + '</em></div>' + act + '</div>';
   }).join("") + (more ? '<p class="note">and ' + more + ' more</p>' : "") : '<p class="note">Nothing is waiting.</p>') + '</div>';
 }
+/* One slim line above Today on a wide screen: the stars and the star's rank. It scrolls to Your year. */
+function gameSlim(G){
+  return '<button class="g-slim" data-gslim="1"><span aria-hidden="true">\u2605</span> ' + G.stars + (G.stars === 1 ? " star" : " stars") + ' earned \u00b7 ' + esc(G.star == null ? "Your star begins with the first thing you add" : "Your star: " + gameName(G.star)) + '</button>';
+}
 function gameCards(G){ return gameYearCard(G) + gameAreasCard(G) + gameWaitCard(G); }
 /* On an item's page: where its proof stands and the button. */
 function gameItemHtml(n, a){
@@ -185,7 +190,7 @@ function gameMoment(){
   if(w){ k = "Welcome"; h = "Your year has begun"; p = gameStarLine(G) + " Each area keeps the highest rank it reaches this year."; }
   else {
     var m = list[0], nm = G.names[m.area] || m.area; k = "Promotion"; h = nm + " is now " + gameName(m.to);
-    p = G.stars + (G.stars === 1 ? " star" : " stars") + " this year. " + (m.to >= 3 ? "New: a gold star on its crystal, kept for the year." : "Its crystal is brighter, and the rank is kept for the year.");
+    p = G.stars + (G.stars === 1 ? " star" : " stars") + " earned. " + (m.to >= 3 ? "New: a gold star on its crystal, kept for the year." : "Its crystal is brighter, and the rank is kept for the year.");
     for(i = 1; i < list.length; i++) extra += '<p class="g-also">' + esc((G.names[list[i].area] || list[i].area) + " is now " + gameName(list[i].to)) + '.</p>';
   }
   var d = document.createElement("div"); d.id = "gov"; d.className = "gov"; d.setAttribute("role", "status"); d.setAttribute("aria-live", "polite");
@@ -231,7 +236,7 @@ function gameShrink(file){
       var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bm, 0, 0, c.width, c.height); if(bm.close) bm.close();
       (function next(i){
         c.toBlob(function(b){
-          if(!b) return no(new Error("This picture could not be read."));
+          if(!b) return no(new Error(GAME_NOREAD));
           if(b.size <= GAME_MAX) return ok(b);
           if(i >= q.length - 1) return no(new Error("This picture is over 3 MB even when made smaller. Choose another."));
           next(i + 1);
@@ -240,8 +245,8 @@ function gameShrink(file){
     }
     function viaImage(){
       var r = new FileReader();
-      r.onload = function(){ var im = new Image(); im.onload = function(){ go(im); }; im.onerror = function(){ no(new Error("This picture could not be read. Try a JPEG or PNG.")); }; im.src = String(r.result); };
-      r.onerror = function(){ no(new Error("This picture could not be read.")); }; r.readAsDataURL(file);
+      r.onload = function(){ var im = new Image(); im.onload = function(){ go(im); }; im.onerror = function(){ no(new Error(GAME_NOREAD)); }; im.src = String(r.result); };
+      r.onerror = function(){ no(new Error(GAME_NOREAD)); }; r.readAsDataURL(file);
     }
     if(window.createImageBitmap) createImageBitmap(file).then(go, viaImage); else viaImage();
   });
@@ -287,7 +292,7 @@ function gamePicked(inp, kind){
   GP.blob = null; gameMsg("");
   var shown = function(name, size){ if($("gpInfo")) $("gpInfo").textContent = name + " (" + Math.max(1, Math.round(size / 1024)) + " KB), ready to send."; };
   if(kind === "photo"){
-    if(!/^image\//.test(file.type)){ gameMsg("That is not a picture.", true); return; }
+    if(!/^image\//.test(file.type) && !/\.(heic|heif)$/i.test(file.name)){ gameMsg("That is not a picture.", true); return; }
     $("gpInfo").textContent = "Making it smaller…";
     gameShrink(file).then(function(b){ return gameB64(b).then(function(s){ GP.blob = {b64:s, ext:"jpg"}; shown(file.name.replace(/[<>]/g, ""), b.size); }); }).catch(function(e){ $("gpInfo").textContent = ""; gameMsg(e.message, true); });
   } else {
@@ -348,5 +353,9 @@ document.addEventListener("click", function(ev){
 document.addEventListener("change", function(ev){
   if(ev.target.id === "gpPhoto") gamePicked(ev.target, "photo");
   else if(ev.target.id === "gpFile") gamePicked(ev.target, "file");
+});
+document.addEventListener("click", function(ev){
+  var b = ev.target.closest && ev.target.closest("[data-gslim]"), y = b && document.querySelector(".g-year");
+  if(y) y.scrollIntoView({block:"start", behavior:skyStill.matches ? "auto" : "smooth"});
 });
 document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && $("gov")) gameMomentClose(); });
