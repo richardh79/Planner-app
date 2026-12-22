@@ -427,7 +427,16 @@ async function openWith(ctx) {
       const ev = last(/Test day/); ok(ev.kind === "event" && ev.date === day(5) && ev.al === "start-45, eve 22:00" && ev.remind, vp.name + ": an event is saved with its date and reminders");
       await page.goto(base + "#star/health"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]"); await page.fill("#lfN", "Night rest"); await page.fill("#lfS", "late"); await page.click("[data-lifesave]"); await page.waitForTimeout(3200);
       ok(await page.locator("#sheet .f-bad").isVisible() && await page.inputValue("#lfN") === "Night rest" && !last(/Night rest/).id, vp.name + ": a time it cannot read says so beside the field, stays there, and keeps what was typed");
-      await page.fill("#lfS", "11 p.m."); await page.fill("#lfE", "7:30 a.m."); clash = 2; await page.click("[data-lifesave]"); await page.waitForTimeout(4000);
+      for (const c of await page.$$("#sheet .s-days label")) await c.click();
+      await page.fill("#lfS", "11 p.m."); await page.click("[data-lifesave]"); await page.waitForTimeout(200);
+      ok(await page.locator("#sheet .f-bad").isVisible() && /Pick at least one day/.test(await txt("#sheet .f-bad")), vp.name + ": a routine with no day says so where it can be seen");
+      for (const c of await page.$$("#sheet .s-days label")) await c.click();
+      await page.evaluate(() => { document.getElementById("lfHd").value = "40"; document.querySelector("#sheet details").open = false; });
+      await page.click("[data-lifesave]"); await page.waitForTimeout(200);
+      ok(await page.locator("#sheet .f-bad").isVisible() && await page.locator("#lfHd").isVisible(), vp.name + ": a wrong Hijri day opens its folded part and says so");
+      await page.fill("#lfHd", ""); await page.check("#lfR"); await page.fill("#lfAl", "eve"); await page.click("[data-lifesave]"); await page.waitForTimeout(200);
+      ok(/A reminder is like/.test(await txt("#sheet .f-bad")), vp.name + ": a reminder of only eve is refused"); await page.fill("#lfAl", "");
+      await page.fill("#lfE", "7:30 a.m."); clash = 2; await page.click("[data-lifesave]"); await page.waitForTimeout(4000);
       const nr = last(/Night rest/); ok(nr.start === "23:00" && nr.end === "07:30" && clash === 0 && files["data/life.jsonl"].split("Night rest").length === 2, vp.name + ": 11 p.m. to 7:30 a.m. is saved once, although another writer got in twice");
       await page.goto(base + "#star"); await page.waitForTimeout(700); ok(/Coming up[^]*Test day/.test(await txt("#sPanel")), vp.name + ": the star shows the event under Coming up");
       await page.goto(base + "#star/faith"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]"); await page.fill("#lfN", "Fast");

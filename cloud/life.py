@@ -97,7 +97,7 @@ def prayer_times(d, lat, lng, tz=3, ramadan=None):
 def spec_min(spec, pt):
     s = str(spec or "").strip().lower()
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
-    if m: return int(m[1]) * 60 + int(m[2])
+    if m: return int(m[1]) * 60 + int(m[2]) if int(m[1]) < 24 and int(m[2]) < 60 else None
     m = re.fullmatch(r"([a-z]+)\s*([+-]\s*\d+)?", s)
     if m and pt and m[1] in pt: return pt[m[1]] + int((m[2] or "0").replace(" ", ""))
     return None

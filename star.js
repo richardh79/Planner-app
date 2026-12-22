@@ -449,7 +449,9 @@ function lifeKind(){ var k = $("lfK").value; [].forEach.call(document.querySelec
 /* What is wrong stays written beside the field until it is put right: a passing message hides behind the phone keyboard. */
 function lfBad(id, msg){
   [].forEach.call(document.querySelectorAll("#sheet .f-bad"), function(e){ e.remove(); });
-  var i = $(id), p = document.createElement("p"); p.className = "f-bad"; p.setAttribute("role", "alert"); p.textContent = "Not saved yet. " + msg;
+  var i = id === "lfDays" ? document.querySelector("#sheet .s-days") : $(id), p = document.createElement("p"), shut = i.closest("details");
+  if(shut) shut.open = true;
+  p.className = "f-bad"; p.setAttribute("role", "alert"); p.textContent = "Not saved yet. " + msg;
   (i.closest(".s-two") || i.closest(".f") || i).insertAdjacentElement("afterend", p);
   if(i.focus) i.focus(); p.scrollIntoView({block:"center"});
 }
@@ -463,11 +465,11 @@ function lifeSave(id){
       o.hd = $("lfHd").value.split(/[^0-9]+/).filter(Boolean).map(Number);
       if(o.hd.some(function(d){ return d < 1 || d > 30; })){ lfBad("lfHd", "Hijri days are 1 to 30."); return; }
     } else { o.date = $("lfD").value; if(!o.date){ lfBad("lfD", "Pick the date."); return; } }
-    o.al = $("lfAl").value.toLowerCase().split(/[,\u060c]/).map(function(s){ var m = /^\s*(eve\s+)?(.*)$/.exec(s); return m[2].trim() ? (m[1] ? "eve " : "") + timeIn(m[2]) : ""; }).filter(Boolean).join(", ");
+    o.al = $("lfAl").value.toLowerCase().split(/[,\u060c]/).map(function(s){ var m = /^\s*(eve\s+(?=\S))?(.*)$/.exec(s); return m[2].trim() ? (m[1] ? "eve " : "") + timeIn(m[2]) : ""; }).filter(Boolean).join(", ");
     if(!alarmOf(o.al)){ lfBad("lfAl", "A reminder is like start-45, 10 pm or eve 22:00."); return; }
     o.start = timeIn($("lfS").value); o.end = timeIn($("lfE").value); o.remind = $("lfR").checked;
     var ref = {fajr:1, sunrise:1, dhuhr:1, asr:1, maghrib:1, isha:1};
-    if(k === "routine" && !o.days.length && !o.hd.length && !o.hm.length){ lfBad("lfHd", "Pick at least one day."); return; }
+    if(k === "routine" && !o.days.length && !o.hd.length && !o.hm.length){ lfBad("lfDays", "Pick at least one day."); return; }
     var odd = o.start && specMin(o.start, ref) == null ? "lfS" : o.end && specMin(o.end, ref) == null ? "lfE" : "";
     if(odd){ lfBad(odd, "Write a time like 11 pm, 23:00, asr or asr+20."); return; }
   }
