@@ -20,6 +20,8 @@ var LIGHT = {working:"Working", waiting:"Waiting for you", idle:"Idle", silent:"
 var KIND = {go:"Go decisions", question:"Questions", task:"Your tasks", todo:"Your to-dos", date:"Past dates to clean up", reminder:"Reminders"};
 var STOP = {the:1,a:1,an:1,to:1,for:1,of:1,and:1,with:1,on:1,in:1,at:1,by:1,from:1,as:1,via:1,into:1,your:1,his:1,both:1,all:1,is:1,be:1,author:1};
 
+/* A colour in the data is the name of a style variable and nothing else. */
+function cssVar(v, d){ return typeof v === "string" && /^--[a-z0-9-]+$/i.test(v) ? v : d; }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 function plDay(d){ if(!d) return null; var x = new Date(String(d).slice(0,10) + "T12:00:00"); return isNaN(x) ? null : x; }
 function fmtS(d){ var x = plDay(d); return x ? x.toLocaleDateString("en-GB", {day:"numeric", month:"short"}) : ""; }
@@ -61,7 +63,7 @@ function deskFile(name){
 function plLoad(){
   if(!token || !REPO()){ plDraw(); return; }
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
-              deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
+              deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
@@ -180,7 +182,11 @@ function plModel(){
   var decOfP = {};
   D.forEach(function(d){ if(d.pid && d.kind !== "date") (decOfP[d.pid] = decOfP[d.pid] || []).push(d); });
   projects.forEach(function(x){ x.dec = decOfP[x.id] || []; x.light = lightOf(x); x.late = lateOf(x); });
-  return {projects:projects, D:D, byThread:byThread};
+  /* Hidden projects leave every list; a Go call or a question of theirs still reaches him. */
+  var hid = projects.filter(function(x){ return LS.map[x.id] === "hide"; }), isHid = {};
+  hid.forEach(function(x){ isHid[x.id] = 1; });
+  return {projects:projects.filter(function(x){ return !isHid[x.id]; }), hidden:hid, byThread:byThread,
+          D:D.filter(function(d){ return !d.pid || !isHid[d.pid] || d.kind === "go" || d.kind === "question"; })};
 }
 function decOf(q){ return plModel().D.filter(function(z){ return z.q === q; })[0] || (SENT[q] && SENT[q].d); }
 function countFor(D){ return D.filter(function(d){ return !d.later; }).length; }
@@ -266,11 +272,11 @@ function activePath(t){
 }
 
 /* ---------- frame ---------- */
-function route(){ var h = location.hash.replace(/^#/, ""); return h || "today"; }
+function route(){ var h = location.hash.replace(/^#/, ""); return h || "star"; }
 function plNav(M){
   var r = route().split("/")[0], n = countFor(M.D);
-  var tab = {today:"today", projects:"projects", p:"projects", t:"projects", week:"week", you:"you", decisions:"you", more:"more"}[r] || "today";
-  $("nav").innerHTML = [["today","Today"],["projects","Projects"],["week","Week"],["you","For you"],["more","More"]].map(function(x){
+  var tab = {star:"star", today:"today", projects:"projects", p:"projects", t:"projects", week:"week", you:"you", decisions:"you", more:"more"}[r] || "today";
+  $("nav").innerHTML = [["star","Star"],["today","Today"],["projects","Projects"],["week","Week"],["you","For you"],["more","More"]].map(function(x){
     return '<a href="#' + x[0] + '" class="' + (tab === x[0] ? "on" : "") + '">' + x[1] + (x[0] === "you" && n ? '<span class="n">' + n + '</span>' : "") + '</a>';
   }).join("");
   /* The Brief carries a heartbeat ("beat") that moves at least every 30 minutes while the PC is on,
@@ -287,14 +293,15 @@ function plDraw(){
   var M = plModel(), r = route(), main = $("main");
   plNav(M);
   try{
-    if(r.indexOf("p/") === 0 || r.indexOf("t/") === 0){ var rp = r.slice(2).split("/"); pmPage(M, r.charAt(0), rp[0], rp[1] || "o"); }
+    if(r === "star" || r.indexOf("star/") === 0) vStar(M);
+    else if(r.indexOf("p/") === 0 || r.indexOf("t/") === 0){ var rp = r.slice(2).split("/"); pmPage(M, r.charAt(0), rp[0], rp[1] || "o"); }
     else if(r === "projects") vProjects(M);
     else if(r === "week") vWeek(M);
     else if(r === "you" || r === "decisions") vYou(M);
     else if(r === "more") vMore();
     else vToday(M);
   }catch(e){ main.innerHTML = '<p class="empty">This view could not be drawn (' + esc(e.message) + ').</p>'; }
-  $("fab").style.display = (r === "more") ? "none" : "grid";
+  $("fab").style.display = (r === "more" || /^star/.test(r)) ? "none" : "grid";
 }
 
 /* ---------- shared pieces ---------- */
@@ -341,7 +348,7 @@ function pathCard(x){
   else if(b === "today") chips.push('<span class="chip good">today</span>');
   else if(b === "week") chips.push('<span class="chip">' + esc(fmtS(doDate(t))) + '</span>');
   if(isPinned(t)) chips.push('<span class="chip">pinned</span>');
-  return '<a class="card path" href="#t/' + esc(t.id) + '" style="--h:var(' + (t.c || "--neutral") + ')">' +
+  return '<a class="card path" href="#t/' + esc(t.id) + '" style="--h:var(' + cssVar(t.c, "--neutral") + ')">' +
     '<div class="row"><span class="name any">' + esc(t.n) + '</span><span class="hw">' + esc(domName(t.dom)) + '</span></div>' +
     '<div class="stage any">' + esc(isUnset(t) ? "Stage not set" : stageName(t)) + ' → ' + esc(finalOf(t)) + '</div>' +
     (v != null ? '<div class="bar"><i style="width:' + v + '%"></i></div>' : "") +
@@ -395,7 +402,7 @@ function waitingOthers(M){
     w.forEach(function(k){ if(k.kind !== "author" && !(k.kind === "journal" && (inJ || !x.p || x.p.type !== "paper"))) others.push({x:x, k:k, d:k.since ? dd(td, k.since) : -1}); });
   });
   others.sort(function(a, b){ return b.d - a.d; });
-  var th = board.threads.filter(needsChase).sort(function(a, b){ return clockDays(b) - clockDays(a); });
+  var th = board.threads.filter(function(t){ return needsChase(t) && LS.map["t-" + t.id] !== "hide"; }).sort(function(a, b){ return clockDays(b) - clockDays(a); });
   return {jw:jw, others:others, th:th, n:jw.length + others.length + th.length};
 }
 
@@ -405,7 +412,7 @@ function vToday(M){
   var dayName = now.toLocaleDateString("en-GB", {weekday:"long", day:"numeric", month:"long"});
   if(cur){
     var on = planned(localDay(), cur.i), th = on ? T(on) : null;
-    html += '<div class="now" style="--a:var(' + (cur.b[3] || "--accent") + ')"><div class="k">' + esc(dayName) + ' · now</div><div class="t any">' + esc(cur.b[1]) + '</div>' +
+    html += '<div class="now" style="--a:var(' + cssVar(cur.b[3], "--accent") + ')"><div class="k">' + esc(dayName) + ' · now</div><div class="t any">' + esc(cur.b[1]) + '</div>' +
       '<div class="s">' + dur(cur.b[5] - t) + ' left' + (th ? ' · on it: ' + esc(th.n) : cur.b[6] ? ' · no project on this block' : (cur.b[2] ? " · " + esc(cur.b[2]) : "")) +
       (nx ? ' · then ' + hm(nx[4]) + ' ' + esc(nx[1]) : "") + '</div></div>';
   } else {
@@ -441,7 +448,7 @@ function vToday(M){
   left += '<div class="box" style="margin-top:10px"><h3>Today\'s blocks<a href="#week">week ›</a></h3>' + (day.length ? day.map(function(b, i){
     var who = planned(localDay(), i), th2 = who ? T(who) : null, past = b[5] <= t && b[5] > b[4], isCur = cur && cur.i === i;
     return '<button class="blk' + (past ? " past" : "") + (isCur ? " cur" : "") + '" data-blk="' + now.getDay() + ':' + i + '"><span class="tm">' + esc(b[0]) + '</span>' +
-      '<span class="bd" style="--a:var(' + (b[3] || "--neutral") + ')"><span class="bn any">' + esc(b[1]) + '</span><br>' +
+      '<span class="bd" style="--a:var(' + cssVar(b[3], "--neutral") + ')"><span class="bn any">' + esc(b[1]) + '</span><br>' +
       '<span class="bp any' + (b[6] && !th2 ? " empty" : "") + '">' + esc(th2 ? th2.n : b[6] ? "Empty: tap to put a project on it" : (b[2] || "")) + '</span></span></button>';
   }).join("") : '<p class="empty">No blocks today.</p>') + '</div>';
   var right = "";
@@ -488,7 +495,7 @@ function vProjects(M){
   });
   var goals = (board.goals || []).map(function(g){
     var s = goalSlots(g);
-    return '<div class="goal" style="border-left:3px solid var(' + (g.c || "--accent") + ')"><b class="any">' + esc(g.n) + '</b><span class="gn">' + s.filled + ' <small>of ' + s.target + '</small></span>' +
+    return '<div class="goal" style="border-left:3px solid var(' + cssVar(g.c, "--accent") + ')"><b class="any">' + esc(g.n) + '</b><span class="gn">' + esc(s.filled) + ' <small>of ' + esc(s.target) + '</small></span>' +
       (s.pace ? '<div class="dsub any">' + esc(s.pace) + '</div>' : "") + '</div>';
   }).join("");
   var dormAll = (PORT && PORT.dormant) || [];
@@ -512,7 +519,9 @@ function vProjects(M){
     (!shown.length ? '<p class="empty">Nothing in this view.</p>' : pView === "tl" ? pmTimeline(shown) : '<div class="grid">' + shown.map(plCard).join("") + '</div>') +
     (done.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Closed (' + done.length + ')</b><div class="fold-body"><div class="grid">' + done.map(plCard).join("") + '</div></div></div>' : "") +
     (dorm.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Dormant (' + dorm.length + ')</b> · no project plan yet<div class="fold-body">' +
-      dorm.map(function(d){ return '<div class="mini any"><span>' + esc(d.name) + '</span><em>' + esc(dormStage(d) || d.status) + '</em></div>'; }).join("") + '</div></div>' : "");
+      dorm.map(function(d){ return '<div class="mini any"><span>' + esc(d.name) + '</span><em>' + esc(dormStage(d) || d.status) + '</em></div>'; }).join("") + '</div></div>' : "") +
+    (M.hidden.length ? '<div class="fold" data-fold role="button" tabindex="0"><b>Hidden (' + M.hidden.length + ')</b><div class="fold-body">' + M.hidden.map(function(x){
+      return '<div class="mini any"><span>' + esc(x.name) + '</span><button class="btn" data-lifeshow="' + esc(x.id) + '">Show again</button></div>'; }).join("") + '</div></div>' : "");
 }
 
 function schedule(x){
@@ -539,7 +548,7 @@ function schedule(x){
   });
   s += '</svg>';
   var act = ph.filter(function(p){ return p.status === "active"; })[0], leg = [];
-  if(act) leg.push("Now: " + esc(act.title) + " (" + act.done + " of " + act.total + ")");
+  if(act) leg.push("Now: " + esc(act.title) + " (" + esc(act.done) + " of " + esc(act.total) + ")");
   if(p50) leg.push("Likely " + esc(fmtS(p50)) + (p85 && p85 !== p50 ? " to " + esc(fmtS(p85)) : ""));
   if(x.late) leg.push('<span class="chip bad">' + x.late + ' d past due at 85%</span>');
   else if(due && p85) leg.push('<span class="chip good">meets the due date</span>');
@@ -625,17 +634,17 @@ function vProject(M, id){
   if(blocks) out.push(blocks);
   if(r.phases && r.phases.length) plan.push(schedule(x));
   if(v != null) plan.push('<div class="box"><h3>Progress in the plan</h3><div class="prog"><span class="big">' + (x.p && x.p.progress != null ? Math.round(x.p.progress) : v) + '%</span><span class="sub">' +
-      (r.total ? r.passed + " of " + r.total + " steps done<br>" : "") + esc((x.p && x.p.phase) || "") + '</span></div>' + spark(r.trend) + '</div>');
+      (r.total ? esc(r.passed) + " of " + esc(r.total) + " steps done<br>" : "") + esc((x.p && x.p.phase) || "") + '</span></div>' + spark(r.trend) + '</div>');
   var nx = r.next3 || (x.t && x.t.next ? [{title:x.t.next, owner:"assistant"}] : []);
   if(nx.length && !isClosed(x)) plan.push('<div class="box"><h3>Next</h3>' + nx.map(function(n, i){
       return '<div class="li"><b>' + (i + 1) + '</b><span class="any">' + esc(n.title) + '</span><span class="who' + (n.owner === "author" ? " you" : "") + '" style="margin-left:auto">' +
         (n.owner === "author" ? "you" : "team") + '</span></div>'; }).join("") + '</div>');
   if(r.top_risks && r.top_risks.length){
-    plan.push('<div class="box"><h3>Risks · ' + (r.risk_count || r.top_risks.length) + ' open</h3>' + r.top_risks.map(function(k){
+    plan.push('<div class="box"><h3>Risks · ' + esc(r.risk_count || r.top_risks.length) + ' open</h3>' + r.top_risks.map(function(k){
       var c2 = k.score >= 15 ? "hi" : k.score >= 9 ? "md" : "lo";
       return '<div class="li"><span class="score ' + c2 + '">' + esc(k.score) + '</span><span class="any">' + esc(k.title) + '</span></div>'; }).join("") +
       (r.risk_count > r.top_risks.length ? '<div class="dsub">+' + (r.risk_count - r.top_risks.length) + ' more in the plan</div>' : "") + '</div>');
-  } else if(r.risk_count) plan.push('<div class="box"><h3>Risks</h3><p>' + r.risk_count + ' open (detail kept on the PC)</p></div>');
+  } else if(r.risk_count) plan.push('<div class="box"><h3>Risks</h3><p>' + esc(r.risk_count) + ' open (detail kept on the PC)</p></div>');
   if(r.decisions && r.decisions.length) plan.push('<div class="box"><h3>Recent decisions</h3>' + r.decisions.map(function(k){
       return '<div class="li"><span class="dsub" style="white-space:nowrap">' + esc(fmtS(k.date)) + '</span><span class="any">' + esc(k.call) + (k.answer ? ' <b>' + esc(k.answer) + '</b>' : "") + '</span></div>'; }).join("") + '</div>');
   if(x.p && x.p.why && x.p.why.length && !isClosed(x)) plan.push('<div class="box"><h3>Why this health</h3>' + x.p.why.map(function(w){ return '<div class="li any">' + esc(w.replace(/^EXCEPTION:\s*/, "")) + '</div>'; }).join("") + '</div>');
@@ -663,7 +672,7 @@ function vPath(M, tid){
   if(dec.length) out.push('<div class="box needs wide"><h3>Needs you · ' + dec.length + '</h3>' + dec.map(function(d){ return drow(d, false); }).join("") + '</div>');
   out = out.concat(pathBoxes(t));
   $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a>' +
-    '<div class="phead" style="--h:var(' + (t.c || "--neutral") + ')"><h1 class="any">' + esc(t.n) + '</h1><span class="pill">' + esc(domName(t.dom)) + '</span>' +
+    '<div class="phead" style="--h:var(' + cssVar(t.c, "--neutral") + ')"><h1 class="any">' + esc(t.n) + '</h1><span class="pill">' + esc(domName(t.dom)) + '</span>' +
     '<button class="btn" data-pin="' + esc(t.id) + '">' + (isPinned(t) ? "Unpin" : "Pin") + '</button></div>' +
     '<div class="pwin"><span class="light path"><i></i>Planner path, no project plan on the PC</span></div><div class="pgrid">' + out.join("") + '</div>';
 }
@@ -677,7 +686,7 @@ function vWeek(){
     var ds = thisWeekDate(d), blocks = board.week[d] || [];
     html += '<div class="wd' + (d === weekDay ? " show" : "") + (d === tdy ? " today" : "") + '"><h4>' + esc(FULL[d]) + ' ' + esc(fmtS(ds)) + '</h4>' + blocks.map(function(b, i){
       var who = planned(ds, i), th = who ? T(who) : null;
-      return '<button class="wb' + (b[8] && b[8].once ? " once" : "") + '" style="--a:var(' + (b[3] || "--neutral") + ')" data-blk="' + d + ':' + i + '"><div class="tm">' + esc(b[0]) + '</div>' +
+      return '<button class="wb' + (b[8] && b[8].once ? " once" : "") + '" style="--a:var(' + cssVar(b[3], "--neutral") + ')" data-blk="' + d + ':' + i + '"><div class="tm">' + esc(b[0]) + '</div>' +
         '<div class="bn any">' + esc(b[1]) + '</div><div class="bp any' + (b[6] && !th ? " empty" : "") + '">' + esc(th ? th.n : b[6] ? "Empty" : (b[2] || "")) + '</div></button>';
     }).join("") + '<button class="wadd" data-addblk="' + d + '">+ Add</button></div>';
   }
@@ -716,7 +725,7 @@ function vMore(){
     '<div class="box"><h3>Connection</h3><div class="f"><label>Private repository (owner/name)</label><input id="mRepo" value="' + esc(REPO()) + '" autocomplete="off"></div>' +
     '<div class="f"><label>Access token' + (token ? " (one is saved on this device)" : "") + '</label><input id="mTok" type="password" placeholder="' + (token ? "Leave empty to keep it" : "Paste the token") + '" autocomplete="off"></div>' +
     '<button class="btn pri" data-save="1">Save</button><p class="note">The token stays on this device only.</p></div>' +
-    '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow phone"],["light","Bright"],["mid","Middle"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
+    '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow device"],["light","Bright"],["mid","Parchment"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
     '<div class="box"><h3>Notifications</h3><div id="pushWrap"></div></div>' +
     '<div class="box"><h3>Sending</h3><p>' + (queue.length ? queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send." : "Everything is sent.") + '</p>' +
     '<div class="btns" style="margin-top:8px"><button class="btn" data-flush="1">Send now</button><button class="btn" data-repair="1">Repair this app</button></div></div></div>';
@@ -849,7 +858,7 @@ function pickList(sel){
   var M = plModel(), list = M.projects.filter(function(x){ return x.th && !isClosed(x) && (!x.path || activePath(x.th) || x.th.critical); });
   var rest = board.threads.filter(function(t){ return !dropped[t.id] && !list.some(function(x){ return x.th.id === t.id; }); });
   return list.map(function(x){ return x.th; }).concat(rest).map(function(t){
-    return '<button data-pick="' + esc(t.id) + '" class="' + (t.id === sel ? "on" : "") + '" style="--a:var(' + (t.c || "--neutral") + ')"><i></i><span class="any">' + esc(t.n) + '</span></button>'; }).join("");
+    return '<button data-pick="' + esc(t.id) + '" class="' + (t.id === sel ? "on" : "") + '" style="--a:var(' + cssVar(t.c, "--neutral") + ')"><i></i><span class="any">' + esc(t.n) + '</span></button>'; }).join("");
 }
 function blockSheet(d, i){
   var b = (board.week[d] || [])[i]; if(!b) return;
@@ -880,6 +889,7 @@ function reviewP(t, what){
 }
 function addSheet(tab){
   tab = tab || "todo";
+  if(tab === "life"){ var la = route().split("/"); lifeSheet(la[0] === "star" && la[1] && la[1] !== "work" ? la[1] : "own"); return; }
   var doms = (board.domains || []).map(function(d){ return '<option value="' + esc(d.id) + '">' + esc(d.n) + '</option>'; }).join("");
   var ths = board.threads.filter(function(t){ return !dropped[t.id]; }).map(function(t){ return '<option value="' + esc(t.id) + '">' + esc(t.n) + '</option>'; }).join("");
   var body = tab === "todo" ?
@@ -891,7 +901,7 @@ function addSheet(tab){
       '<button class="btn pri" data-addgo="project">Add project</button><p class="note">It goes on the Planner now; Richard sets up a full plan when you ask him.</p>' :
       '<div class="f"><label>Note to Richard</label><textarea id="aNote" rows="4" dir="auto" placeholder="Anything: a task, a question, a change"></textarea></div><button class="btn pri" data-addgo="note">Send</button>' +
       '<p class="note">For anything urgent, talk to him in the Claude app.</p>';
-  openSheet('<div class="sh-k">Add</div><div class="tabs">' + [["todo","To-do"],["project","Project"],["note","Note to Richard"]].map(function(x){
+  openSheet('<div class="sh-k">Add</div><div class="tabs">' + [["todo","To-do"],["project","Project"],["life","Life"],["note","Note to Richard"]].map(function(x){
     return '<button class="btn' + (tab === x[0] ? " on" : "") + '" data-addtab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + body);
 }
 
@@ -981,9 +991,9 @@ document.addEventListener("click", function(ev){
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
 document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSheet(); });
-var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^[pt]\//.test(route()) && !busyHands()) plDraw(); }, 200); });
+var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^([pt]\/|star)/.test(route()) && !busyHands()) plDraw(); }, 200); });
 window.addEventListener("hashchange", function(){ $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
-document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); } });
+document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); pushRepair(); } });
 $("fresh").onclick = plRefresh;
 /* One choice, two places: the control in the top bar and the Look box in More stay in step. */
 function setLook(v){ window.plTheme.set(v); $("theme").value = window.plTheme.get(); if(route() === "more") vMore(); }
@@ -1025,3 +1035,4 @@ setInterval(function(){ if(!document.hidden && !busyHands()) plLoad(); }, 60000)
 plUpdate();
 setInterval(function(){ if(!document.hidden) plUpdate(); }, 300000);
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
+pushRepair();

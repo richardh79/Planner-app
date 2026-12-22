@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-20.1";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-22.1";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -237,6 +237,7 @@ var WRITES = {
   pin:    ["data/pins.jsonl",        "Pinned from the "+WHERE],
   sugg:   ["data/suggestions.jsonl", "Suggestion decided on the "+WHERE],
   refresh:["data/refresh.jsonl",     "Refresh asked from the "+WHERE],
+  life:   ["data/life.jsonl",        "Life updated from the "+WHERE],
   file:   ["data/files.jsonl",       "Link filed from the "+WHERE]
 };
 function flushOnce(){
@@ -453,6 +454,13 @@ function pushId(){
   return id;
 }
 
+/* A new subscription, dropping the one the browser holds: the push service can end one while the browser still lists it. */
+function pushFresh(reg){
+  return reg.pushManager.getSubscription().then(function(s){ return s ? s.unsubscribe().catch(function(){}) : null; }).then(function(){
+    return reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:u8(VAPID_PUBLIC)});
+  }).then(function(s){ put("planner.pushat", Date.now()); return s; });
+}
+
 function enablePush(done){
   if(!pushSupported()){ done(false,"This browser cannot receive notifications. On iPhone, add the app to the Home Screen first and open it from there."); return; }
   Notification.requestPermission().then(function(p){
@@ -461,9 +469,7 @@ function enablePush(done){
       : "Permission was not given.");
     return navigator.serviceWorker.register("sw.js").then(function(){ return navigator.serviceWorker.ready; });
   }).then(function(reg){
-    return reg.pushManager.getSubscription().then(function(s){
-      return s || reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:u8(VAPID_PUBLIC)});
-    });
+    return pushFresh(reg);
   }).then(function(sub){
     var j=sub.toJSON(), id=pushId();
     var line={id:id, device:WHERE, endpoint:j.endpoint, keys:j.keys, at:new Date().toISOString(),
@@ -488,14 +494,14 @@ function disablePush(done){
 /* A repair or a reinstall removes the worker and its push subscription with
    it, while the on-switch in localStorage stays on. So on every open, if
    notifications are meant to be on and permission still stands, the
-   subscription is checked and remade when missing, and the new one is saved
+   subscription is checked and remade when missing or a week old, and the new one is saved
    under the same device id, which replaces the dead one in the repository. */
 function pushRepair(){
   if(!pushSupported() || !get("planner.pushon",false) || Notification.permission!=="granted") return;
   navigator.serviceWorker.ready.then(function(reg){
     return reg.pushManager.getSubscription().then(function(s){
-      if(s) return null;
-      return reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:u8(VAPID_PUBLIC)});
+      if(s && Date.now()-get("planner.pushat",0)<7*864e5) return null;
+      return pushFresh(reg);
     });
   }).then(function(sub){
     if(!sub) return;

@@ -29,6 +29,30 @@ Offline capable. Writes queue locally and send when the signal returns.
 Each is a few lines that open `planner.html`, kept only so old links and icons
 installed earlier still work. Nothing else may be added to them.
 
+## The star
+
+The app opens on the star (`star.js`, `star.css`): the life goal in the centre, eight areas around it, one ring per
+year. An area opens as a kite whose columns fill as the work moves; a gold star marks a reward given by others. The
+address holds the place (`#star/work/Papers/<id>`), so Back, a pinch or a scroll outward goes up one level.
+
+Work, and any project that belongs to another area, is read from the same list as the Projects page. Everything else
+(routines, aims, a number to move, the place for prayer times, the goal) is one append-only file in the private
+repository, `data/life.jsonl`, read and written by `life.js`, where the line format is described. No routine, place or
+goal is ever kept in this public repository.
+
+Prayer times are worked out on the device by the Umm al-Qura rule; no outside service is asked. `cloud/life.py` does
+the same sums for reminders. A routine can fall on weekdays, on days of the Hijri month and in whole Hijri months
+(Umm al-Qura); an event has one date. "Remind me" rings at the start, or at the times given, such as
+`start-45, eve 22:00` (45 minutes before, and at 22:00 the evening before).
+
+`cloud/alarm.py` is the alarm clock: a small program on the PC that makes the day's list once, makes it again when
+something changes, and rings each reminder at its minute. While the PC is quiet the cloud job sends them instead, less
+exactly: GitHub often starts that job late, and a badly late run misses them.
+
+Projects can be hidden from the star ("Hide for now") and shown again from the end of the Projects page.
+
+Three looks: Dark, Bright and Parchment, or Follow device (dark or bright, as the phone or PC is set).
+
 ## Setup
 
 1. Enable Pages on this repository: Settings, Pages, deploy from a branch,
@@ -105,7 +129,8 @@ A red bar shows when the PC's last beat is more than 33 minutes old.
 
 ### The cloud job (`cloud/run.py`)
 
-`.github/workflows/planner-cloud.yml` runs every ten minutes on this public
+`.github/workflows/planner-cloud.yml` is set for every ten minutes (GitHub may start it hours late, so `cloud/alarm.py`
+on the PC rings the reminders and this job is their spare) on this public
 repository's free Actions, so it works when the PC is off. It checks out the
 private data repository with the `PLANNER_TOKEN` secret and:
 

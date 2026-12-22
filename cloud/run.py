@@ -14,10 +14,15 @@ and the log shows only one short status line per job. The jobs:
             (scripts/cloud_link.py in the data repository; needs the CLOUD_LINK_TOKEN secret, handed to that one script)
   watch     when the PC's data is more than 33 minutes old, one notification
             per outage, never between 23:00 and 07:00 (it waits for 07:00)
+  life      his own reminders (prayers, routines) from data/life.jsonl (cloud/life.py), only while the PC is quiet:
+            when it is on, cloud/alarm.py there rings them at their minute
 
 State is kept in data/cloud.jsonl in the data repository, append-only.
 """
 import argparse, datetime, json, os, subprocess, sys, tempfile, time, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import life
 
 TZ = datetime.timezone(datetime.timedelta(hours=3))   # Asia/Riyadh
 STALE_MIN = 33
@@ -27,6 +32,9 @@ REPO = os.environ.get("PLANNER_REPO", "richardh79/Planner")
 
 def now():
     return datetime.datetime.now(TZ)
+
+
+LIFE_SECONDS = 40                     # the fixed length of the reminder step
 
 
 def say(job, msg):
@@ -160,7 +168,7 @@ def send_brief(data, which, dry):
 def commit(data, msg, dry):
     if dry: return "dry"
     code, out = run(["git", "status", "--porcelain", "data/"], data)
-    if not out.strip(): return "nothing to commit"
+    if not out.strip() and run(["git", "rev-list", "--count", "origin/main..HEAD"], data)[1].strip() in ("", "0"): return "nothing to commit"
     run(["git", "config", "user.name", "planner-cloud"], data)
     run(["git", "config", "user.email", "planner-cloud@users.noreply.github.com"], data)
     run(["git", "add", "data/"], data)
@@ -187,6 +195,25 @@ def main():
         say("harvest", "ok" if code == 0 else "failed")
     except Exception as e:
         say("harvest", "failed: %s" % type(e).__name__)
+
+    t0, word = time.monotonic(), "ok"
+    try:                                              # first, because these are tied to a time
+        sent = {l.get("key") for l in state(data)[-200:] if l.get("kind") == "life"}
+        n = 0
+        pc_off = stale_minutes(pc_time(data), at) is not None
+        for key, name, text in life.due(os.path.join(data, "data", "life.jsonl"), at, sent) if pc_off else []:
+            try: ok = a.dry or life.ring(data, key, name, text)
+            except Exception: ok = False                 # not said in the log: it would show that something was due
+            if ok:
+                n += 1
+                note(data, {"kind": "life", "key": key, "at": at.isoformat(timespec="seconds")}, a.dry)
+        if n: commit(data, "Cloud: reminders sent", a.dry)       # saved at once, so the next run does not repeat them
+    except Exception as e:
+        word = "failed: %s" % type(e).__name__
+    # The log is public and every line carries its time. This step says nothing about what it sent, and takes the same
+    # time whether or not it sent anything, so the log does not show when his routines fall.
+    if not a.dry: time.sleep(max(0, LIFE_SECONDS - (time.monotonic() - t0)))
+    say("life", word)
 
     for which in ("today", "week"):
         try:
@@ -228,7 +255,7 @@ def main():
     except Exception as e:
         say("watch", "failed: %s" % type(e).__name__)
 
-    say("commit", commit(data, "Cloud: briefs filed and PC watch", a.dry))
+    say("commit", "failed" if commit(data, "Cloud: briefs filed and PC watch", a.dry) == "push failed" else "ok")
     return 0
 
 
