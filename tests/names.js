@@ -11,7 +11,7 @@ try { acorn = require("acorn"); eslintScope = require("eslint-scope"); }
 catch (e) { console.log("names.js needs acorn and eslint-scope: npm i acorn eslint-scope"); process.exit(2); }
 const fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, "..");
-const BROWSER = new Set(("window document navigator localStorage sessionStorage location history console fetch Promise Date Math JSON Object Array String Number Boolean Error Set Map RegExp Uint8Array " +
+const BROWSER = new Set(("window document navigator localStorage sessionStorage location history console fetch Promise Date Math JSON Object Array String Number Boolean Error Set Map RegExp Float32Array Uint8Array " +
   "atob btoa unescape escape encodeURIComponent decodeURIComponent encodeURI decodeURI isNaN isFinite parseInt parseFloat setTimeout clearTimeout setInterval clearInterval " +
   "Notification PushManager caches Intl URL Blob Event KeyboardEvent MouseEvent PointerEvent screen performance requestAnimationFrame cancelAnimationFrame getComputedStyle " +
   "matchMedia alert confirm prompt open undefined NaN Infinity arguments TextEncoder TextDecoder Image FileReader FormData Headers Request Response XMLHttpRequest " +

@@ -314,23 +314,47 @@ async function openWith(ctx) {
       ok(!(await broken()) && (await wide()) <= 0, vp.name + ": the app opens on the star, no sideways scroll");
       ok(await page.locator(".s-lab").count() === 8, vp.name + ": eight areas are named around the star");
       ok(/Morning walk/.test(await txt("#sPanel")), vp.name + ": today's routine shows in the panel");
-      await page.locator('#sStar svg[data-ring="0"] .s-tile[data-i="0"]').dispatchEvent("click"); await page.waitForTimeout(1100);
+      const full = await page.evaluate(() => { const r = document.querySelector("#sStage").getBoundingClientRect(); return [r.left, r.top, r.width - innerWidth, r.height - innerHeight, document.documentElement.scrollHeight - innerHeight].map(Math.round); });
+      ok(full.slice(0, 4).every(n => n === 0) && await page.evaluate(() => getComputedStyle(document.body).overflow) === "hidden", vp.name + ": the star covers the whole screen (" + full + ")");
+      ok(await page.evaluate(() => !!SKY.gl), vp.name + ": the 3D scene is drawing");
+      const foc = () => page.evaluate(() => [sFoc.today, sFoc.i, ((Math.round(SKY.to.spin) % 360) + 360) % 360].join());
+      if (vp.width < 900) {
+        ok(await page.evaluate(() => { const c = document.querySelector(".s-tod").getBoundingClientRect(), n = document.querySelector("#nav").getBoundingClientRect(); return c.bottom <= n.top + 1 && c.top > innerHeight / 2; }), vp.name + ": the Today card floats over the star, above the bar");
+        await page.evaluate(() => { const d = document.querySelector("#sDeck"), c = d.querySelectorAll(".s-ac")[2]; d.scrollLeft = c.offsetLeft - (d.clientWidth - c.offsetWidth) / 2; }); await page.waitForTimeout(500);
+        ok(await foc() === "false,2,90", vp.name + ": the card in hand turns the star to its area (" + await foc() + ")");
+        const c = await page.evaluate(() => [SKY.now.cx, SKY.now.cy]); await page.mouse.move(c[0] + 120, c[1]); await page.mouse.down(); for (let k = 1; k <= 9; k++) { await page.mouse.move(c[0] + 120 * Math.cos(k * Math.PI / 18), c[1] + 120 * Math.sin(k * Math.PI / 18)); await page.waitForTimeout(16); } await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(1000);
+        const at = await page.evaluate(() => { const d = document.querySelector("#sDeck"); return Math.round(d.scrollLeft / (d.querySelector(".s-tod").offsetWidth + 10)); });
+        ok(await foc() === "false,0,180" && at === 1 && await hash() === "", vp.name + ": turning the star by hand brings the card of the area at the bottom (" + [await foc(), at] + ")");
+        await page.evaluate(() => { document.querySelector("#sDeck").scrollLeft = 0; }); await page.waitForTimeout(500);
+        await page.dblclick(".s-more"); await page.waitForTimeout(700); ok(await hash() === "", vp.name + ": a double tap on All of today opens nothing else"); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": All of today opens the list over the star");
+        await page.click(".s-grip"); await page.waitForTimeout(500); ok(!(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open"))), vp.name + ": the grip closes it again");
+      } else { await page.hover('.s-ac[data-fa="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
+      await page.waitForTimeout(700); const tile = await page.evaluate(() => { const R = sRadii(), q = pol(0, 0, (R[0] + R[1]) / 2, -90); return skyAt(q[0], q[1], 8); });
+      await page.mouse.click(tile[0], tile[1]); await page.waitForTimeout(1100);
       ok(await hash() === "#star/work" && /Papers/.test(await txt("#sFront")), vp.name + ": the Work tile opens Work with its kinds");
       await page.locator('#sFront .s-col').first().dispatchEvent("click"); await page.waitForTimeout(1000);
       ok(await hash() === "#star/work/Papers" && await page.locator("#sFront .s-col").count() > 3, vp.name + ": Papers opens one column per paper");
       await page.click('#sPanel .s-row:has-text("Paper one")'); await page.waitForTimeout(500);
       ok(/Next step/.test(await txt("#sPanel")) && await page.locator('#sPanel [data-stage="p1:1"]').count() === 1, vp.name + ": a paper shows its next step and its stages");
+      if (vp.width < 900) {
+        const was = Object.values(files).join("").length, at = await hash(), g = async () => { const b = await page.locator(".s-grip").boundingBox(); return [b.x + b.width / 2, b.y + 18]; }, two = async ms => { const [x, y] = await g(); await page.mouse.click(x, y); await page.waitForTimeout(ms); await page.mouse.click(x, y); await page.waitForTimeout(600); };
+        for (const ms of [0, 40, 150, 250]) { await two(ms); if (!(await page.evaluate(() => sSheet.open))) { const [x, y] = await g(); await page.mouse.click(x, y); await page.waitForTimeout(600); } }
+        ok(await hash() === at && Object.values(files).join("").length === was, vp.name + ": a double tap on the grip changes nothing and goes nowhere (" + await hash() + ")");
+      }
       ok((await wide()) <= 0, vp.name + ": the open paper has no sideways scroll");
       await shot("star-paper");
       const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);
       ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
-      const box = await page.locator("#sStage").boundingBox(); await page.mouse.move(box.x + 20, box.y + 20);
-      if (vp.width < 1000) { await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200); const b1 = await page.locator("#sStage").boundingBox(); await page.mouse.move(b1.x + 20, b1.y + 60); await page.mouse.wheel(0, 200); await page.waitForTimeout(500); ok(/^#star\/work\/Papers\/./.test(await hash()) && await page.evaluate(() => scrollY) > 0, vp.name + ": in one column the wheel scrolls the page (" + await hash() + ", " + await page.evaluate(() => scrollY) + ")"); await page.evaluate(() => scrollTo(0, 0)); await page.keyboard.down("Control"); }
+      ok(await page.evaluate(() => typeof cFilter === "undefined" || !cFilter), vp.name + ": using the star leaves the Projects filter alone");
+      await page.mouse.move(12, 250);
       const lv = []; for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 200); await page.waitForTimeout(900); lv.push(await hash()); }
       ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");
       await page.goto(base + "#star/work/Papers"); await page.waitForTimeout(900);
-      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await page.waitForTimeout(400); await page.keyboard.up("Control");
+      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await page.waitForTimeout(400);
       ok(await hash() === "#star/work", vp.name + ": one long trackpad swipe goes back one level only (" + await hash() + ")");
+      await page.keyboard.press("ArrowRight"); await page.waitForTimeout(700); ok(await hash() === "#star/know", vp.name + ": the right arrow goes to the area beside it (" + await hash() + ")");
+      await page.mouse.move(60, 250); await page.mouse.down(); await page.mouse.move(120, 252); await page.mouse.move(190, 254); await page.mouse.up(); await page.waitForTimeout(700); ok(await hash() === "#star/work", vp.name + ": a sideways swipe goes back to the one before (" + await hash() + ")");
+      await page.keyboard.press("Escape"); await page.waitForTimeout(700); ok(await hash() === "#star", vp.name + ": Escape goes up");
       await page.goto(base + "#star/constructor/toString"); await page.waitForTimeout(500);
       ok(!(await broken()), vp.name + ": an address that names nothing draws the star");
       await page.goto(base + "#star/health"); await page.waitForTimeout(900);
@@ -361,8 +385,9 @@ async function openWith(ctx) {
       await page.click("[data-lifeshow]"); await page.waitForTimeout(700);
       ok(gone && listed && await page.locator("[data-lifeshow]").count() === 0, vp.name + ": a hidden project leaves the star and can be shown again (" + [gone, listed] + ")");
       await page.goto(base + "#star"); await page.waitForTimeout(500);
-      for (const t of ["light", "mid", "dark"]) { await page.selectOption("#theme", t); await page.waitForTimeout(200); ok(!(await broken()), vp.name + ": the star draws in the " + t + " look"); }
-      await page.selectOption("#theme", "auto");
+      for (const t of ["light", "mid", "dark"]) { await page.goto(base + "#today"); await page.selectOption("#theme", t); await page.goto(base + "#star"); await page.waitForTimeout(400); ok(!(await broken()), vp.name + ": the star draws in the " + t + " look"); }
+      await page.goto(base + "#today"); await page.selectOption("#theme", "auto"); await page.waitForTimeout(200);
+      ok(await page.evaluate(() => getComputedStyle(document.body).overflowY) !== "hidden" && await page.evaluate(() => !SKY.cv.isConnected), vp.name + ": the other pages scroll as before and the scene rests");
     }
     await page.click("#fresh"); await page.waitForTimeout(800);
     ok(wrote("data/refresh.jsonl", /"at":"\d{4}-/), vp.name + ": Refresh asks the PC through refresh.jsonl");

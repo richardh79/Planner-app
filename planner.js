@@ -292,6 +292,7 @@ function plNav(M){
 function plDraw(){
   var M = plModel(), r = route(), main = $("main");
   plNav(M);
+  document.body.classList.toggle("starry", r === "star" || r.indexOf("star/") === 0);
   try{
     if(r === "star" || r.indexOf("star/") === 0) vStar(M);
     else if(r.indexOf("p/") === 0 || r.indexOf("t/") === 0){ var rp = r.slice(2).split("/"); pmPage(M, r.charAt(0), rp[0], rp[1] || "o"); }
