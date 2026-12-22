@@ -437,7 +437,7 @@ function lifeSheet(area, id){
     '<div class="f"><label>Whole Hijri months</label><div class="s-mon">' + HMONTHS.map(function(m, i){ return '<label><input type="checkbox" value="' + (i + 1) + '"' + ((it.hm || []).indexOf(i + 1) >= 0 ? " checked" : "") + '><span>' + m + '</span></label>'; }).join("") + '</div></div>' +
     '<label class="s-chk"><input id="lfF" type="checkbox"' + (it.fast ? " checked" : "") + '> A fast: skip the Eids and 11 to 13 Dhul Hijjah</label></details></div>' +
     '<div data-lk="event"><div class="f"><label>Date</label><input id="lfD" type="date" value="' + esc(it.date || "") + '"></div></div><div data-lk="routine event">' +
-    '<div class="s-two"><div class="f"><label>From</label><input id="lfS" value="' + esc(it.start || "") + '" placeholder="07:30 or asr"></div><div class="f"><label>To</label><input id="lfE" value="' + esc(it.end || "") + '" placeholder="asr+30"></div></div>' +
+    '<div class="s-two"><div class="f"><label>From</label><input id="lfS" value="' + esc(it.start || "") + '" placeholder="11 pm or asr"></div><div class="f"><label>To</label><input id="lfE" value="' + esc(it.end || "") + '" placeholder="7:30 am or asr+30"></div></div>' +
     '<label class="s-chk"><input id="lfR" type="checkbox"' + (it.remind ? " checked" : "") + '> Remind me</label><div class="f"><label>When to remind (empty: at the start)</label><input id="lfAl" value="' + esc(it.al || "") + '" placeholder="start-45, eve 22:00"></div></div>' +
     '<div data-lk="aim"><div class="f"><label>Stages, separated by commas</label><input id="lfSt" dir="auto" value="' + esc((it.st || ["Not started", "Planned", "Under way", "Done"]).join(", ")) + '"></div></div>' +
     '<div data-lk="measure"><div class="s-two"><div class="f"><label>Target</label><input id="lfT" type="number" step="0.1" value="' + esc(it.target == null ? "" : it.target) + '"></div><div class="f"><label>Unit</label><input id="lfU" value="' + esc(it.unit || "") + '" placeholder="kg"></div></div></div>' +
@@ -446,24 +446,32 @@ function lifeSheet(area, id){
   lifeKind();
 }
 function lifeKind(){ var k = $("lfK").value; [].forEach.call(document.querySelectorAll("#sheet [data-lk]"), function(e){ e.style.display = e.getAttribute("data-lk").split(" ").indexOf(k) >= 0 ? "" : "none"; }); }
+/* What is wrong stays written beside the field until it is put right: a passing message hides behind the phone keyboard. */
+function lfBad(id, msg){
+  [].forEach.call(document.querySelectorAll("#sheet .f-bad"), function(e){ e.remove(); });
+  var i = $(id), p = document.createElement("p"); p.className = "f-bad"; p.setAttribute("role", "alert"); p.textContent = "Not saved yet. " + msg;
+  (i.closest(".s-two") || i.closest(".f") || i).insertAdjacentElement("afterend", p);
+  if(i.focus) i.focus(); p.scrollIntoView({block:"center"});
+}
 function lifeSave(id){
-  var n = $("lfN").value.trim(), k = $("lfK").value; if(!n){ $("lfN").focus(); return; }
+  var n = $("lfN").value.trim(), k = $("lfK").value; if(!n){ lfBad("lfN", "Give it a name."); return; }
   var o = {op:"set", id:id || slug(n) + "-" + Date.now().toString(36).slice(-5), n:n, area:$("lfA").value, kind:k, group:$("lfG").value.trim(), next:$("lfX").value.trim()};
   if(k === "routine" || k === "event"){
     if(k === "routine"){
       var picked = function(sel){ return [].map.call(document.querySelectorAll("#sheet " + sel + " input:checked"), function(c){ return +c.value; }); };
       o.days = picked(".s-days"); o.hm = picked(".s-mon"); o.fast = $("lfF").checked;
       o.hd = $("lfHd").value.split(/[^0-9]+/).filter(Boolean).map(Number);
-      if(o.hd.some(function(d){ return d < 1 || d > 30; })){ plToast("Hijri days are 1 to 30."); return; }
-    } else { o.date = $("lfD").value; if(!o.date){ plToast("Pick the date."); return; } }
-    o.al = $("lfAl").value.trim().toLowerCase();
-    if(!alarmOf(o.al)){ plToast("A reminder is like start-45 or eve 22:00."); return; }
-    o.start = $("lfS").value.trim().toLowerCase(); o.end = $("lfE").value.trim().toLowerCase(); o.remind = $("lfR").checked;
+      if(o.hd.some(function(d){ return d < 1 || d > 30; })){ lfBad("lfHd", "Hijri days are 1 to 30."); return; }
+    } else { o.date = $("lfD").value; if(!o.date){ lfBad("lfD", "Pick the date."); return; } }
+    o.al = $("lfAl").value.toLowerCase().split(/[,\u060c]/).map(function(s){ var m = /^\s*(eve\s+)?(.*)$/.exec(s); return m[2].trim() ? (m[1] ? "eve " : "") + timeIn(m[2]) : ""; }).filter(Boolean).join(", ");
+    if(!alarmOf(o.al)){ lfBad("lfAl", "A reminder is like start-45, 10 pm or eve 22:00."); return; }
+    o.start = timeIn($("lfS").value); o.end = timeIn($("lfE").value); o.remind = $("lfR").checked;
     var ref = {fajr:1, sunrise:1, dhuhr:1, asr:1, maghrib:1, isha:1};
-    if(k === "routine" && !o.days.length && !o.hd.length && !o.hm.length){ plToast("Pick at least one day."); return; }
-    if((o.start && specMin(o.start, ref) == null) || (o.end && specMin(o.end, ref) == null)){ plToast("A time is like 07:30, asr or asr+20."); return; }
+    if(k === "routine" && !o.days.length && !o.hd.length && !o.hm.length){ lfBad("lfHd", "Pick at least one day."); return; }
+    var odd = o.start && specMin(o.start, ref) == null ? "lfS" : o.end && specMin(o.end, ref) == null ? "lfE" : "";
+    if(odd){ lfBad(odd, "Write a time like 11 pm, 23:00, asr or asr+20."); return; }
   }
-  if(k === "aim"){ o.st = $("lfSt").value.split(/[,،]/).map(function(s){ return s.trim(); }).filter(Boolean); if(o.st.length < 2 || o.st.length > 20 || o.st.some(function(s){ return s.length > 80; })){ plToast("An aim needs 2 to 20 stages with short names."); return; } if(id) o.stage = Math.min((LS.items[id] || {}).stage || 0, o.st.length - 1); }
+  if(k === "aim"){ o.st = $("lfSt").value.split(/[,،]/).map(function(s){ return s.trim(); }).filter(Boolean); if(o.st.length < 2 || o.st.length > 20 || o.st.some(function(s){ return s.length > 80; })){ lfBad("lfSt", "An aim needs 2 to 20 stages with short names."); return; } if(id) o.stage = Math.min((LS.items[id] || {}).stage || 0, o.st.length - 1); }
   if(k === "measure"){ o.target = $("lfT").value === "" ? null : +$("lfT").value; o.unit = $("lfU").value.trim(); }
   closeSheet(); lifeWrite(o, id ? "Saved." : "Added.");
 }

@@ -78,7 +78,7 @@ const BRIEF = { at: new Date().toISOString(),
       stage: { key: "submitted", label: "Submitted" }, detail: { why: "A log line suggests it", raised: new Date().toISOString() } }],
   tiles: [{ id: "aaaa1111", name: "Paper one", pct: 60, flag: "red", state: "working", next: "Running", you: [] }] };
 const b64 = t => Buffer.from(t, "utf8").toString("base64");
-let files, puts, posts;
+let files, puts, posts, clash = 0;
 function reset() {
   const lifeAt = new Date().toISOString();
   files = { "data/life.jsonl": JSON.stringify({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0,1,2,3,4,5,6], start: "07:00", end: "07:30", at: lifeAt }) + "\n" +
@@ -102,6 +102,7 @@ async function openWith(ctx) {
       const fp = decodeURIComponent(p.slice(10));
       if (req.method() === "GET") return files[fp] != null ? json(200, { sha: "s1", size: files[fp].length, content: b64(files[fp]), encoding: "base64" }) : json(404, { message: "Not Found" });
       const body = JSON.parse(req.postData()), text = Buffer.from(body.content, "base64").toString("utf8");
+      if (clash > 0) { clash--; return json(409, { message: "is at x but expected y" }); }
       puts.push({ path: fp, text }); files[fp] = text; return json(200, { content: { sha: "s2" } });
     });
     await page.route(/fonts\.(googleapis|gstatic)/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
@@ -424,6 +425,10 @@ async function openWith(ctx) {
       await page.click("[data-lifesave]"); await page.waitForTimeout(200); ok(await page.locator("#lfAl").isVisible(), vp.name + ": a reminder time it cannot read is refused");
       await page.fill("#lfAl", "start-45, eve 22:00"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
       const ev = last(/Test day/); ok(ev.kind === "event" && ev.date === day(5) && ev.al === "start-45, eve 22:00" && ev.remind, vp.name + ": an event is saved with its date and reminders");
+      await page.goto(base + "#star/health"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]"); await page.fill("#lfN", "Night rest"); await page.fill("#lfS", "late"); await page.click("[data-lifesave]"); await page.waitForTimeout(3200);
+      ok(await page.locator("#sheet .f-bad").isVisible() && await page.inputValue("#lfN") === "Night rest" && !last(/Night rest/).id, vp.name + ": a time it cannot read says so beside the field, stays there, and keeps what was typed");
+      await page.fill("#lfS", "11 p.m."); await page.fill("#lfE", "7:30 a.m."); clash = 2; await page.click("[data-lifesave]"); await page.waitForTimeout(4000);
+      const nr = last(/Night rest/); ok(nr.start === "23:00" && nr.end === "07:30" && clash === 0 && files["data/life.jsonl"].split("Night rest").length === 2, vp.name + ": 11 p.m. to 7:30 a.m. is saved once, although another writer got in twice");
       await page.goto(base + "#star"); await page.waitForTimeout(700); ok(/Coming up[^]*Test day/.test(await txt("#sPanel")), vp.name + ": the star shows the event under Coming up");
       await page.goto(base + "#star/faith"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]"); await page.fill("#lfN", "Fast");
       for (const c of await page.$$("#sheet .s-days label")) await c.click();

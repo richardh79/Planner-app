@@ -118,4 +118,13 @@ for (const file of ["core.js"]) {
   t=run(th({at:0,goal:undefined}),2,null);
   check("a thread with no goal keeps the plain walked share", m.walked(t)===67, m.walked(t));
 }
+
+/* Times the way people write them, in the life form.   (life.js) */
+{
+  console.log("== life.js times");
+  const f=new Function(grab("life.js","function timeIn","function specWord")+"return {t:timeIn, s:specMin};")();
+  [["11 pm","23:00"],["11 p.m.","23:00"],["11:00 PM","23:00"],["11pm","23:00"],["7:30 a.m.","07:30"],["7.30","07:30"],["12 am","00:00"],["12 pm","12:00"],["23","23:00"],["\u0661\u0661 \u0645","23:00"],
+   ["11","11"],["13 pm","13 pm"],["25:00","25:00"],["asr+30","asr+30"],["start-45","start-45"],["",""]].forEach(p=>check(JSON.stringify(p[0])+" reads as "+JSON.stringify(p[1]), f.t(p[0])===p[1], f.t(p[0])));
+  check("25:00 and 10:75 are no time", f.s("25:00",{})===null && f.s("10:75",{})===null);
+}
 process.exit(fail?1:0);
