@@ -115,12 +115,12 @@ function vStar(M){
     sGestures($("sStage"));
   }
   var W = $("sStage").clientWidth, Hh = $("sStage").clientHeight, over = Math.round($("sTop").getBoundingClientRect().top);
-  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, localDay()), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length]);
+  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, localDay()), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length, GAME.rev, GAME.ok]);
   if(sig === sSig) return;
   /* a reading being typed is not wiped by a redraw of the same place */
   var typing = document.activeElement; if(!fresh && typing && /^(lfRead|flyTell)$/.test(typing.id) && typing.value && sPanel.at === route()) return;
   sPanel.at = route();
-  sSig = sig;
+  sSig = sig; gameOf(A);
   sCrumb(p);
   sMeasure(p, W, Hh);
   var ak = p.a ? p.a.k : p.next ? "next" : null, gk = p.g && p.g.items.length > 1 ? p.g.n : null, was = sWas || {}, still = !fresh && was.a === ak && was.g === gk && was.W === W && was.H === Hh;
@@ -132,6 +132,8 @@ function vStar(M){
   sPanel(A, p, M);
   sWas = {a:ak, g:gk, W:W, H:Hh};
   sFocus(p.a ? sIx(ak) : sFoc.i, !p.a && sFoc.today);
+  if($("sheet").classList.contains("on")) sTick();      // the scene rests under a form: put the new names in place once
+  setTimeout(gameCheck, 0);
 }
 function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 /* The free part of the screen: under the top bar, above the cards (phone) or beside them (wide screen). */
@@ -168,17 +170,19 @@ function sDrawStar(A, p){
   skySet({cx:small ? small.x : W / 2, cy:sLay.y + (small ? small.y : H * .5), s:k, zoom:zoom, open:inn ? 1 : 0, tilt:inn ? 10 : sLay.side ? 24 : 26, year:lifeYear(),
     st:LIFE_AREAS.map(function(d){ var a = A[d.k]; return !a.items.length ? 0 : a.pct == null ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ return A[d.k].items.some(function(n){ return n.gold; }) ? 1 : 0; })});
   if(p.a && !fl) skySet({spin:{up:0, right:90, down:180, left:-90}[side] - 45 * ix});
+  var Gm = GAME.G, gOn = !!Gm && !Gm.off; gameSky(gOn ? Gm : null); gameFlat(gOn ? Gm : null);
   var goal = String(LS.conf.goal || board.apex || "Tap to write your life goal").trim(), G = $("sGoal");
   G.firstChild.textContent = fl ? far + "%" : inn ? "‹ Life" : goal; G.title = inn ? "Back to the star" : goal; G.style.width = G.style.height = 132 * k + "px"; G.style.fontSize = inn ? Math.max(13, 30 * k) + "px" : (goal.length > 60 ? 13.5 : 17) * k + "px";
   if(!inn) for(var fs = parseFloat(G.style.fontSize), sp = G.firstChild; fs > 10.5 && sp.scrollHeight > 98 * k; fs -= .5) G.style.fontSize = fs - .5 + "px";
   var L = $("sLabels"); L.classList.toggle("on", !inn);
   L.innerHTML = inn ? "" : LIFE_AREAS.map(function(d, i){
     var a = A[d.k], wide = sLay.side && sLay.H > 480, top = wide ? a.items.filter(function(n){ return n.pct !== 100; })[0] : null;
+    if(gOn) return gameLab(Gm, d, i, wide);
     return '<a href="' + sHash(d.k) + '" class="s-lab" data-fa="' + i + '" style="--a:' + d.c + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + (a.pct != null ? a.pct + "%" : a.items.length ? a.items.length + (a.items.length === 1 ? " thing" : " things") : "empty") + '</small>' + (top ? '<span class="any">' + esc(top.n) + '</span>' : "") + '</a>'; }).join("");
   sTick.sz = null;
   var F = $("sFlat"); F.innerHTML = "";
   if(!skyOk()){
-    for(var j = 0; j < 24; j++) sv(F, "polygon", {"class":"s-tile" + (j < 8 && A[LIFE_AREAS[j].k].items.length ? " on" : "")}).style.setProperty("--a", LIFE_AREAS[j % 8].c);
+    for(var j = 0; j < 24; j++) sv(F, "polygon", {"class":"s-tile" + (j < 8 && (gOn ? Gm.areas[LIFE_AREAS[j].k].n && Gm.areas[LIFE_AREAS[j].k].rank >= 1 : A[LIFE_AREAS[j].k].items.length) ? " on" : "")}).style.setProperty("--a", gOn ? gameHex(Gm, LIFE_AREAS[j % 8].k, document.documentElement.dataset.theme) : LIFE_AREAS[j % 8].c);
     sv(F, "polygon", {"class":"s-cog"}); sv(F, "polygon", {"class":"s-eye"});
   }
 }
@@ -216,12 +220,14 @@ function sFocus(i, today){
   [].forEach.call(document.querySelectorAll("#sPage [data-fa]"), function(e){ e.classList.toggle("hot", +e.getAttribute("data-fa") === i); });
 }
 /* The deck: card 0 is Today, then one card for each area. */
-function sDeckTo(n, jump){ var D = $("sDeck"), c = D && D.querySelectorAll(".s-tod,.s-ac")[n]; if(!c || sLay.side) return; sLock = Date.now() + (jump ? 80 : 650); D.scrollTo({left:c.offsetLeft - (D.clientWidth - c.offsetWidth) / 2, behavior:jump || skyStill.matches ? "auto" : "smooth"}); }
+function sNG(){ var D = $("sDeck"); return D ? D.querySelectorAll(".s-gc").length : 0; }
+function sDeckTo(n, jump){ var D = $("sDeck"), c = D && D.querySelectorAll(".s-tod,.s-gc,.s-ac")[n]; if(!c || sLay.side) return; sLock = Date.now() + (jump ? 80 : 650); D.scrollTo({left:c.offsetLeft - (D.clientWidth - c.offsetWidth) / 2, behavior:jump || skyStill.matches ? "auto" : "smooth"}); }
 function sDeckMoved(){
   var D = $("sDeck"); if(!D || sLay.side || sSheet.open) return;
   if(Date.now() < sLock){ sLock = Date.now() + 120; clearTimeout(sSettle); sSettle = setTimeout(function(){ sLock = 0; sDeckMoved(); }, 160); return; }
-  var m = D.scrollLeft + D.clientWidth / 2, best = 0, far = 1e9; [].forEach.call(D.querySelectorAll(".s-tod,.s-ac"), function(c, j){ var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - m); if(d < far){ far = d; best = j; } });
-  if(best ? sFoc.today || sFoc.i !== best - 1 : !sFoc.today){ sFocus(best ? best - 1 : null, !best); sBuzz(); }
+  var m = D.scrollLeft + D.clientWidth / 2, best = 0, far = 1e9; [].forEach.call(D.querySelectorAll(".s-tod,.s-gc,.s-ac"), function(c, j){ var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - m); if(d < far){ far = d; best = j; } });
+  var ai = best > sNG() ? best - 1 - sNG() : -1;      // Today and the game's cards look at the plain star; each area card lifts its crystal
+  if(ai >= 0 ? sFoc.today || sFoc.i !== ai : !sFoc.today){ sFocus(ai >= 0 ? ai : null, ai < 0); sBuzz(); }
 }
 function sBuzz(){ try{ if(navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(7); }catch(e){} }
 function sOpenSheet(v){
@@ -355,16 +361,16 @@ function sToday(){
   return (up.length ? "" : '<p class="note s-allok">Everything for today is behind you.</p>') + L.map(function(t){
     var live = t.from != null && t.from <= now && now < (t.to != null ? t.to : t.from + 20);
     return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
-      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a><span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
+      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
   }).join("") + ahead;
 }
 function sPanel(A, p, M){
-  var h = "", P = $("sPanel"), same = sPanel.was === route(), D = $("sDeck"), C = P.querySelector(".s-scroll"), left = same && D ? D.scrollLeft : 0, top = same && C ? C.scrollTop : 0;
+  var Gm = GAME.G, gOn = !!Gm && !Gm.off, h = "", P = $("sPanel"), same = sPanel.was === route(), D = $("sDeck"), C = P.querySelector(".s-scroll"), left = same && D ? D.scrollLeft : 0, top = same && C ? C.scrollTop : 0;
   if(p.next) h = p.fly ? flyPanel(p.fly, M) : '<div class="box"><h3>Your moves</h3><p class="note">Nothing is waiting for you.</p>' + flyTell(null) + '</div>';
   else if(!p.a){
     var hj = hijri(new Date());
-    h = '<div class="s-deck" id="sDeck"><div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
-      (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' +
+    h = '<div class="s-deck' + (gOn ? " gon" : "") + '" id="sDeck"><div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
+      (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' + (gOn ? gameCards(Gm) : "") +
       '<div class="s-areas">' + LIFE_AREAS.map(function(d, i){
         var a = A[d.k], o = a.items.filter(function(n){ return n.pct !== 100 && !n.rest; }).slice(0, 2);
         return '<a class="s-ac" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Open it to add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
@@ -385,7 +391,7 @@ function sPanel(A, p, M){
   sPanel.was = route(); sOpenSheet(sSheet.open);
   if(same && tick) [].forEach.call(P.querySelectorAll("[data-lifetick]"), function(b){ if(b.getAttribute("data-lifetick") === tick) b.focus({preventScroll:true}); });
   P.querySelector(".s-scroll").scrollTop = top; D = $("sDeck");
-  if(D){ D.addEventListener("scroll", sDeckMoved, {passive:true}); if(!sLay.side){ sLock = Date.now() + 80; if(left) D.scrollLeft = left; else if(!sFoc.today && sFoc.i != null) sDeckTo(sFoc.i + 1, true); } }
+  if(D){ D.addEventListener("scroll", sDeckMoved, {passive:true}); if(!sLay.side){ sLock = Date.now() + 80; if(left) D.scrollLeft = left; else if(!sFoc.today && sFoc.i != null) sDeckTo(sFoc.i + 1 + sNG(), true); } }
 }
 function sCard(n, a, fly){
   var h = '<div class="box s-card" style="--a:' + n.c + '"><h3>' + esc(a.s) + (n.g !== n.n ? " · " + esc(n.g) : "") + '</h3><h1 class="any" dir="auto">' + esc(n.n) + '</h1>' + (fly ? flyHead(fly, n.x, n.pct) : "");
@@ -404,7 +410,7 @@ function sCard(n, a, fly){
     if(t && doDate(t)) f.push(["Your day for it", fmtS(doDate(t))]);
     h += '<div class="s-facts">' + f.map(function(q){ return '<div><small>' + q[0] + '</small><b class="any">' + esc(q[1]) + '</b></div>'; }).join("") + '</div>' +
       '<div class="f"><label>Area</label><select data-lifemap="' + esc(x.id) + '">' + LIFE_AREAS.map(function(z){ return '<option value="' + z.k + '"' + (z.k === a.k ? " selected" : "") + '>' + esc(z.n) + '</option>'; }).join("") + '<option value="hide">Hide for now</option></select></div>' +
-      '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>' + flyTell(x);
+      '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>' + flyTell(x) + gameItemHtml(n, a);
   } else {
     var it = n.it, iso = localDay();
     if(it.kind === "aim") h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
@@ -420,7 +426,7 @@ function sCard(n, a, fly){
         (it.kind === "event" && !due ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
     }
     if(it.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(it.next) + '</span></div>';
-    h += '<div class="btns" style="margin-top:12px"><button class="btn" data-lifeedit="' + esc(it.id) + '">Edit</button></div>';
+    h += '<div class="btns" style="margin-top:12px"><button class="btn" data-lifeedit="' + esc(it.id) + '">Edit</button></div>' + gameItemHtml(n, a);
   }
   return h + '</div>';
 }
@@ -491,7 +497,7 @@ document.addEventListener("click", function(ev){
     /* the list moves up after a tick: a second tap of the same double tap must not mark the one that took its place */
     if(Date.now() - sTickAt < 700) return;
     sTickAt = Date.now(); if(route() === "today") vToday.keep[x.getAttribute("data-lifetick")] = 1;
-    var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it && !lifeDone(it, localDay()) && $("sStage")){ sBuzz(); skyCheer(sIx(it.area)); } if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
+    var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it && !lifeDone(it, localDay()) && $("sStage")){ sBuzz(); skyCheer(sIx(it.area)); } if(it && !lifeDone(it, localDay()) && gameProofable(id)) UI.link = {ref:id, label:"Add proof"}; if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
   if((x = t.closest("[data-lifestage]"))){ var s = x.getAttribute("data-lifestage").split(":"); lifeWrite({op:"set", id:s[0], stage:+s[1]}, "Stage saved."); return; }
   if((x = t.closest("[data-lifelog]"))){ var v = parseFloat($("lfRead").value); if(isNaN(v)){ $("lfRead").focus(); return; } lifeWrite({op:"log", id:x.getAttribute("data-lifelog"), day:localDay(), v:v}, "Reading saved."); return; }
   if((x = t.closest("[data-lifeshow]"))){ lifeWrite({op:"map", id:x.getAttribute("data-lifeshow"), area:""}, "Shown again."); return; }
@@ -594,7 +600,7 @@ function sGestures(st){
     if(sWas && sWas.a){ var dx = e.clientX - q.x, dy = e.clientY - q.y; if(e.type === "pointerup" && Date.now() - many > 500 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.8) sSib(dx < 0 ? 1 : -1); else if(FLY.at && Math.abs(dy) > 40) flyTo(FLY.to + (dy > 0 ? 1 : -1) * Math.max(1, Math.round(Math.abs(dy) / 90))); return; }
     var end = SKY.now.spin + (Date.now() - q.t < 90 ? q.v * 220 : 0);
     if(sLay.side){ SKY.to.spin = Math.round(end / 45) * 45; skyWake(); return; }
-    var i = ((Math.round((180 - end) / 45) % 8) + 8) % 8; sFocus(i, false); sDeckTo(i + 1); sBuzz();
+    var i = ((Math.round((180 - end) / 45) % 8) + 8) % 8; sFocus(i, false); sDeckTo(i + 1 + sNG()); sBuzz();
   }
   /* the cards: a hand on the grip pulls them up, and looking at one lifts its tile */
   var P = $("sPanel"), gr = null;
@@ -619,6 +625,6 @@ document.addEventListener("keydown", function(e){
   if(e.key === "Escape" && inside) location.hash = sUp() || "#star";
   else if(FLY.at && /^Arrow(Up|Down)$/.test(e.key)){ e.preventDefault(); flyTo(FLY.to + (e.key === "ArrowUp" ? 1 : -1)); }
   else if(d && inside) sSib(d);
-  else if(d){ var i = ((sFoc.today || sFoc.i == null ? (d > 0 ? 0 : 7) : sFoc.i + d) + 8) % 8; sFocus(i, false); sDeckTo(i + 1); }
+  else if(d){ var i = ((sFoc.today || sFoc.i == null ? (d > 0 ? 0 : 7) : sFoc.i + d) + 8) % 8; sFocus(i, false); sDeckTo(i + 1 + sNG()); }
   else if(e.key === "Enter" && !inside && e.target === document.body && !sFoc.today && sFoc.i != null) location.hash = sHash(LIFE_AREAS[sFoc.i].k);
 });

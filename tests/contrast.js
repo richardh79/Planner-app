@@ -9,6 +9,12 @@ const dark = vars((css.match(/:root\s*\{([^}]*)\}/) || [])[1]);
 const themes = { dark };
 css.replace(/:root\[data-theme=["']?([a-z]+)["']?\]\s*\{([^}]*)\}/g, (_, n, b) => { themes[n] = Object.assign({}, dark, vars(b)); });
 
+// The game's pip and gold-number colours live in star.css: laid over the same themes.
+const scss = fs.readFileSync(path.join(path.dirname(process.argv.find(a => a.endsWith(".css")) || path.join(__dirname, "..", "planner.css")), "star.css"), "utf8");
+const sdark = {}; scss.replace(/:root\s*\{([^}]*)\}/g, (_, b) => Object.assign(sdark, vars(b)));
+for (const n of Object.keys(themes)) Object.assign(themes[n], sdark);
+scss.replace(/:root\[data-theme=["']?([a-z]+)["']?\]\s*\{([^}]*)\}/g, (_, n, b) => { if (themes[n]) Object.assign(themes[n], vars(b)); });
+
 function rgba(v, T, depth) {
   depth = depth || 0; v = (v || "").trim();
   const m = v.match(/^var\(--([a-z0-9-]+)\)$/i); if (m && depth < 5) return rgba(T[m[1]], T, depth + 1);
@@ -33,6 +39,7 @@ for (const s of SURF) for (const f of FILLS) pairs.push([f, s, 3, "shape"]);    
 for (const f of ["accent", "idle"]) pairs.push(["on", f, 4.5, "text on fill"]);  // label on a filled button or mark (--on)
 for (const t of TINTS) for (const s of ["bg", "panel"]) for (const x of ["ink", "dim"]) pairs.push([x, t + "@" + s, 4.5, "text on tint"]);
 
+for (const s of ["bg", "panel"]) { pairs.push(["g-on", s, 3, "shape"]); pairs.push(["g-off", s, 3, "shape"]); pairs.push(["g-on", s, 4.5, "text"]); }
 let bad = 0;
 for (const name of Object.keys(themes)) {
   const T = themes[name]; console.log("\n" + name);

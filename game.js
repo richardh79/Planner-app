@@ -1,0 +1,246 @@
+"use strict";
+/* The game: shares, ranks, balance and stars worked out from what is already on the star page, and the two files that
+   hold what the game adds. Nothing here touches the page: every function takes its input and returns a value, so the
+   rules can be tested alone. The rules are in the app's "How the game works" text; the numbers are these.
+
+   data/game.jsonl      {op:"rank", year, area, r, at, via}      the highest rank an area reached in a year (0 Stone to 4 Crown)
+   data/evidence.jsonl  {op:"send", id, ref, area, n, day, kind, path|url|text, extra?, at, via}   something sent as proof
+                        {op:"check", id, ok, why, at, by:"pc"}                                      the answer to one send
+   Both are append only, one JSON line per change. Each line is cleaned here, whoever wrote it. */
+
+var GAME_AREAS = ["work", "know", "faith", "health", "family", "comm", "wealth", "own"];
+var GAME_FULL = {faith:1, family:1};                       // his own tick is enough in these: no proof is asked
+var GAME_RANKS = ["Stone", "Glass", "Crystal", "Gold", "Crown"];
+var GAME_AT = [0, .03, .15, .45, .80];                      // the share an area needs for each rank
+var GAME_WIN = .02, GAME_WINMAX = .10;
+var GAME_KINDS = ["photo", "file", "link", "note"];
+
+function gO(){ return Object.create(null); }
+function gIsDay(v){ return typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v); }
+function gStr(v, n){ return typeof v === "string" ? v.slice(0, n || 300) : ""; }
+function gBadKey(s){ return !s || s === "__proto__" || s === "constructor" || s === "prototype"; }
+/* A day as text, moved by whole days, with no time zone in the way. */
+function gAdd(iso, n){ var p = iso.split("-"), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2); }
+function gDow(iso){ var p = iso.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay(); }
+function gWeek(iso){ return gAdd(iso, -gDow(iso)); }          // the Sunday that opens its week
+
+/* ---------- the year ----------
+   The ring is the year lifeYear() counts from conf.began, here by calendar days. Year 1 also takes in what was done earlier in the same calendar
+   year, so a start in December does not begin with an empty year. end is the first day after the ring. */
+function gameRing(began, today){
+  var b = typeof began === "string" && gIsDay(began.slice(0, 10)) ? began.slice(0, 10) : "";
+  if(!b || !gIsDay(today)){ var y = gIsDay(today) ? +today.slice(0, 4) : new Date().getFullYear(); return {n:1, start:y + "-01-01", end:(y + 1) + "-01-01"}; }
+  var y0 = +b.slice(0, 4), md = b.slice(5), yr = function(k){ return gAdd((y0 + k) + "-" + md, 0); }, n = 1;      // 29 February moves to 1 March
+  while(n < 10 && yr(n) <= today) n++;
+  return {n:n, start:n === 1 ? y0 + "-01-01" : yr(n - 1), end:yr(n)};
+}
+
+/* ---------- cleaning ---------- */
+function gameClean(o){
+  if(!o || typeof o !== "object" || o.op !== "rank") return null;
+  var year = o.year, r = o.r;
+  if(typeof year !== "number" || year !== Math.floor(year) || year < 1 || year > 10) return null;
+  if(typeof r !== "number" || r !== Math.floor(r) || r < 0 || r > 4) return null;
+  if(GAME_AREAS.indexOf(o.area) < 0) return null;
+  return {op:"rank", year:year, area:o.area, r:r, at:gStr(o.at, 40), via:gStr(o.via, 20)};
+}
+/* A file kept in the private repository: evidence/<year>/<id>.<ext>, nothing else. */
+function evPathOk(p){ return typeof p === "string" && /^evidence\/\d{4}\/[A-Za-z0-9_-]{1,64}\.(jpg|pdf)$/.test(p); }
+function evUrlOk(u){ return typeof u === "string" && u.length <= 500 && /^https:\/\/[^\s\/?#]+[^\s]*$/i.test(u) && !/[\u0000-\u001f\s"'<>`\\]/.test(u); }
+function evClean(o){
+  if(!o || typeof o !== "object") return null;
+  var id = gStr(o.id, 64);
+  if(!/^[A-Za-z0-9_-]{1,64}$/.test(id) || gBadKey(id)) return null;
+  if(o.op === "check"){
+    if(typeof o.ok !== "boolean" || o.by !== "pc") return null;
+    return {op:"check", id:id, ok:o.ok, why:gStr(o.why, 300), at:gStr(o.at, 40), by:"pc"};
+  }
+  if(o.op !== "send") return null;
+  var ref = gStr(o.ref, 120);
+  if(gBadKey(ref) || !gIsDay(o.day) || GAME_AREAS.indexOf(o.area) < 0 || GAME_KINDS.indexOf(o.kind) < 0) return null;
+  var r = {op:"send", id:id, ref:ref, area:o.area, n:gStr(o.n, 120), day:o.day, kind:o.kind, at:gStr(o.at, 40), via:gStr(o.via, 20)};
+  if(o.extra === true) r.extra = true;
+  if(o.kind === "photo" || o.kind === "file"){ if(!evPathOk(o.path) || o.path.indexOf("/" + id + ".") < 0) return null; r.path = o.path; }
+  else if(o.kind === "link"){ if(!evUrlOk(o.url)) return null; r.url = o.url; }
+  else { r.text = gStr(o.text, 1000); if(!r.text.trim()) return null; }
+  return r;
+}
+/* Text of a jsonl file into clean lines. broken: there was text but not one line of it could be read. */
+function gameParse(text, clean){
+  var out = [], seen = 0;
+  String(text || "").split("\n").forEach(function(ln){
+    if(!ln.trim()) return;
+    seen++;
+    try{ var o = clean(JSON.parse(ln)); if(o) out.push(o); }catch(e){}
+  });
+  return {lines:out, broken:seen > 0 && !out.length};
+}
+
+/* ---------- ranks kept ---------- */
+function gameRankOf(share){ var r = 0; for(var i = 1; i < GAME_AT.length; i++) if(share + 1e-9 >= GAME_AT[i]) r = i; return r; }
+/* The highest rank written for each year and area, whoever wrote it and however often: "year/area" -> r. */
+function gameRanks(lines){
+  var m = gO();
+  (lines || []).forEach(function(o){ o = gameClean(o); if(!o) return; var k = o.year + "/" + o.area; if(m[k] == null || o.r > m[k]) m[k] = o.r; });
+  return m;
+}
+function gameYearSeen(ranks, year){ return Object.keys(ranks).some(function(k){ return k.split("/")[0] === String(year); }); }
+
+/* ---------- proof ---------- */
+function evState(lines){
+  var S = {sends:gO(), order:[], checks:gO()};
+  (lines || []).forEach(function(o){
+    o = evClean(o); if(!o) return;
+    if(o.op === "check") S.checks[o.id] = o;
+    else if(!S.sends[o.id]){ S.sends[o.id] = o; S.order.push(o.id); }
+  });
+  return S;
+}
+function evStatus(S, id){ var c = S.checks[id]; return c ? (c.ok ? "ok" : "no") : "sent"; }
+/* Everything sent for each ref: {ok:[send], sent:[send], no:[send]}, in the order sent. */
+function evByRef(S){
+  var m = gO();
+  S.order.forEach(function(id){
+    var s = S.sends[id], b = m[s.ref] = m[s.ref] || {ok:[], sent:[], no:[]}, st = evStatus(S, id);
+    b[st].push(s);
+  });
+  return m;
+}
+
+/* ---------- the shares ----------
+   A node is one thing in an area, as the star page lists it:
+     {ref, area, name, kind:"pack", passed, total, next, note}
+     {ref, area, name, kind:"stage"|"measure", frac (0..1 or null), step, note}
+     {ref, area, name, kind:"event", date, doneNow, done:{day:1}, dueFn}
+     {ref, area, name, kind:"routine", made:"YYYY-MM-DD", done:{day:1}, dueFn(iso)}
+   note: only a note may be sent for it (a private project). A share is 0..1, or null while there is nothing to count. */
+function gNodeShare(nd, ring, today, full, proof){
+  var ok = proof ? proof.ok.filter(function(s){ return s.day >= ring.start && s.day < ring.end; }) : [], has = ok.length > 0, w = full || has ? 1 : .5, o = {share:null, acts:[], half:false, due:0};
+  if(nd.kind === "pack"){
+    if(nd.total > 0){ o.share = Math.min(1, Math.max(0, nd.passed / nd.total)); if(o.share < 1) o.acts.push({g:1 / nd.total, t:nd.next ? "Do the next step: " + nd.next : "Finish the next step of " + nd.name}); }
+    return o;
+  }
+  if(nd.kind === "stage" || nd.kind === "measure"){
+    if(nd.frac == null) return o;
+    o.share = nd.frac * w; o.half = !full && !has && nd.frac > 0;
+    if(nd.frac < 1) o.acts.push({g:(nd.kind === "stage" && nd.step ? nd.step : .05) * w, t:nd.kind === "measure" ? "Log a new reading of " + nd.name : "Move " + nd.name + " to its next stage"});
+    if(o.half) o.acts.push({g:nd.frac * .5, t:"Add proof for " + nd.name, proof:true});
+    return o;
+  }
+  if(nd.kind === "event"){
+    o.share = nd.doneNow ? w : 0; o.half = !full && !has && !!nd.doneNow;
+    if(o.half) o.acts.push({g:.5, t:"Add proof for " + nd.name, proof:true}); else if(!nd.doneNow) o.acts.push({g:w, t:"Do " + nd.name});
+    return o;
+  }
+  if(nd.kind !== "routine") return o;
+  /* the ticked due days of this ring, from the day it was added; today counts only once it is ticked */
+  var weeks = gO();
+  (proof ? proof.ok : []).forEach(function(s){ weeks[gWeek(s.day)] = 1; });
+  var made = nd.made || "", done = nd.done || {}, first = ring.start, last = today < ring.end ? today : gAdd(ring.end, -1), due = 0, sum = 0, half = gO(), ticksToday = false;
+  if(made && made > first){ var early = Object.keys(done).filter(function(d){ return d < made && d >= first; }).sort()[0]; first = early && early < made ? early : made; }
+  for(var iso = first; iso <= last; iso = gAdd(iso, 1)){
+    var tk = !!done[iso];
+    if(!nd.dueFn(iso) || (iso === today && !tk) || (made && iso < made && !tk)) continue;
+    due++;
+    if(tk){ var wk = gWeek(iso), wt = full || weeks[wk] ? 1 : .5; sum += wt; if(wt < 1) half[wk] = (half[wk] || 0) + 1; if(iso === today) ticksToday = true; }
+  }
+  o.due = due;
+  if(!due) return o;
+  o.share = sum / due; o.half = Object.keys(half).length > 0;
+  if(o.half){ var wk2 = Object.keys(half).sort().pop(); o.acts.push({g:half[wk2] * .5 / due, t:"Add proof for " + nd.name, proof:true}); }
+  if(!ticksToday && nd.dueFn(today)) o.acts.push({g:w / (due + 1), t:"Tick " + nd.name + " today"});
+  return o;
+}
+/* One day on which every due thing of an area was ticked: a star for faith and family. */
+function gFullDays(nodes, ring, today){
+  var due = nodes.filter(function(n){ return n.kind === "routine" || n.kind === "event"; }), last = today < ring.end ? today : gAdd(ring.end, -1), c = 0;
+  if(!due.length) return 0;
+  for(var iso = ring.start; iso <= last; iso = gAdd(iso, 1)){
+    var any = 0, all = true;
+    due.forEach(function(n){
+      var tk = !!(n.done || {})[iso];
+      if(!n.dueFn(iso) || (n.made && iso < n.made && !tk)) return;
+      any++; if(!tk) all = false;
+    });
+    if(any && all) c++;
+  }
+  return c;
+}
+
+/* inp: {ok, ring, today, nodes, ev (evState), ranks (gameRanks), names:{k:short}}
+   The result says, for each area, what it holds, its share, its rank, and what to do next. ok false (a file that could not be read): off. */
+function gameCompute(inp){
+  if(!inp || !inp.ok) return {off:true};
+  var ring = inp.ring, today = inp.today, byRef = evByRef(inp.ev || evState([])), A = gO(), stars = 0, wins = gO();
+  var inRing = function(s){ return s.day >= ring.start && s.day < ring.end; };
+  (inp.ev ? inp.ev.order : []).forEach(function(id){ var s = inp.ev.sends[id]; if(s.extra && evStatus(inp.ev, id) === "ok" && inRing(s)) wins[s.area] = (wins[s.area] || 0) + 1; });
+  GAME_AREAS.forEach(function(k){ A[k] = {k:k, nodes:[], items:[], n:0, share:0, base:0, wins:0, rank:null, stored:null, stars:0, acts:[]}; });
+  (inp.nodes || []).forEach(function(nd){ if(A[nd.area] && nd.ref) A[nd.area].nodes.push(nd); });
+  GAME_AREAS.forEach(function(k){
+    var a = A[k], full = !!GAME_FULL[k], sum = 0, cnt = 0;
+    a.n = a.nodes.length;
+    a.nodes.forEach(function(nd){
+      var b = byRef[nd.ref] || {ok:[], sent:[], no:[]}, r = gNodeShare(nd, ring, today, full, b);
+      a.items.push({ref:nd.ref, name:nd.name, kind:nd.kind, share:r.share, half:r.half, note:!!nd.note, proof:b, acts:r.acts});
+      if(r.share != null){ sum += r.share; cnt++; }
+      r.acts.forEach(function(x){ a.acts.push({g:x.g / a.n, t:x.t, proof:!!x.proof, ref:nd.ref}); });
+      if(nd.kind === "pack") a.stars += Math.max(0, nd.passed || 0);
+    });
+    a.base = cnt ? sum / cnt : 0;
+    a.wins = Math.min(GAME_WINMAX, GAME_WIN * (wins[k] || 0));
+    a.share = Math.min(1, a.base + a.wins);
+    if(full) a.stars += gFullDays(a.nodes, ring, today);
+    if(a.n){
+      var c = gameRankOf(a.share), st = inp.ranks ? inp.ranks[ring.n + "/" + k] : null;
+      a.stored = st == null ? null : st; a.computed = c; a.rank = Math.max(c, st == null ? 0 : st);
+    }
+    if(!a.n && wins[k]) a.acts.push({g:0, t:"", proof:false});
+    a.acts.sort(function(x, y){ return y.g - x.g; });
+  });
+  /* every accepted proof is one star, whether it is in an area that asks for proof or not */
+  Object.keys(inp.ev ? inp.ev.sends : {}).forEach(function(id){ var s = inp.ev.sends[id]; if(evStatus(inp.ev, id) === "ok" && inRing(s) && A[s.area]) A[s.area].stars++; });
+  GAME_AREAS.forEach(function(k){ stars += A[k].stars; });
+  var held = GAME_AREAS.filter(function(k){ return A[k].n > 0; }), star = null, low = [];
+  if(held.length){
+    star = Math.min.apply(null, held.map(function(k){ return A[k].rank; }));
+    low = held.filter(function(k){ return A[k].rank === star; }).sort(function(x, y){ return A[y].share - A[x].share; });
+  }
+  /* the promotions not yet written, and the welcome of a year's first run */
+  var first = !gameYearSeen(inp.ranks || gO(), ring.n), claims = [], promos = [];
+  held.forEach(function(k){
+    var a = A[k], st = a.stored;
+    if(st == null || a.computed > st){ claims.push({area:k, r:a.rank}); if(!first && a.computed >= 1 && a.computed > (st == null ? 0 : st)) promos.push({area:k, from:st == null ? 0 : st, to:a.computed}); }
+  });
+  /* the closest rank still to win: the smallest gap in share, and the biggest single step towards it */
+  var near = null;
+  held.forEach(function(k){
+    var a = A[k]; if(a.rank >= 4) return;
+    var gap = GAME_AT[a.rank + 1] - a.share; if(gap <= 0) return;
+    if(!near || gap < near.gap) near = {area:k, to:a.rank + 1, gap:gap};
+  });
+  if(near){
+    var ar = A[near.area], act = ar.acts.filter(function(x){ return x.t; })[0];
+    near.pct = Math.max(1, Math.ceil(near.gap * 100 - 1e-9));
+    near.act = act ? act.t : "Add an extra win in " + ((inp.names || {})[near.area] || near.area) + ": it adds 2%";
+    near.proof = !!(act && act.proof);
+  }
+  var sends = (inp.ev ? inp.ev.order : []).map(function(id){ var s = inp.ev.sends[id], c = inp.ev.checks[id]; return {id:id, ref:s.ref, area:s.area, name:s.n, kind:s.kind, extra:!!s.extra, day:s.day, st:evStatus(inp.ev, id), why:c ? c.why : ""}; });
+  return {off:false, areas:A, held:held, star:star, low:low, stars:stars, first:first, claims:claims, promos:promos, near:near, ring:ring, sends:sends, names:inp.names || {}};
+}
+
+/* ---------- words ---------- */
+function gameName(r){ return GAME_RANKS[Math.max(0, Math.min(4, r))]; }
+function gNames(G, ks){ return ks.map(function(k){ return G.names[k] || k; }); }
+/* "Your star: Glass. It rises to Crystal when Health and Community do." Never more than two areas, never a scolding word. */
+function gameStarLine(G){
+  if(!G || G.off) return "";
+  if(G.star == null) return "Your star begins when you add something to an area.";
+  var head = "Your star: " + gameName(G.star) + ".";
+  if(G.star >= 4) return head + " Every area has reached it.";
+  var l = G.low, n = gNames(G, l.slice(0, 2)), up = gameName(G.star + 1);
+  if(l.length === 1) return head + " It rises to " + up + " when " + n[0] + " does.";
+  if(l.length === 2) return head + " It rises to " + up + " when " + n[0] + " and " + n[1] + " do.";
+  return head + " It rises to " + up + " when every area at " + gameName(G.star) + " does, starting with " + n[0] + " and " + n[1] + ".";
+}
+/* The share an area has, as a whole number of percent. */
+function gamePct(a){ return Math.round(a.share * 100); }

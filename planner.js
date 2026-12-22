@@ -26,7 +26,12 @@ function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(
 function plDay(d){ if(!d) return null; var x = new Date(String(d).slice(0,10) + "T12:00:00"); return isNaN(x) ? null : x; }
 function fmtS(d){ var x = plDay(d); return x ? x.toLocaleDateString("en-GB", {day:"numeric", month:"short"}) : ""; }
 function dd(a, b){ return Math.round((plDay(a) - plDay(b)) / 86400000); }
-function plToast(m){ var t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(plToast.t); plToast.t = setTimeout(function(){ t.style.display = "none"; }, 2800); }
+/* k: a quiet link after the words, {ref, label}: it opens the proof sheet and never asks anything. */
+function plToast(m, k){
+  var t = $("toast"); t.textContent = m;
+  if(k){ var b = document.createElement("button"); b.className = "t-link"; b.setAttribute("data-gproof", k.ref); b.textContent = k.label; t.appendChild(b); }
+  t.style.display = "block"; clearTimeout(plToast.t); plToast.t = setTimeout(function(){ t.style.display = "none"; }, k ? 6500 : 2800);
+}
 function words(t){ return (String(t).toLowerCase().match(/[a-z0-9]{4,}/g) || []); }
 function overlap(a, b){ var A = words(a), B = words(b), n = 0; A.forEach(function(w){ if(B.indexOf(w) >= 0) n++; }); return n / Math.max(1, Math.min(A.length, B.length)); }
 function plCap(t){ return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
@@ -52,8 +57,9 @@ function domName(id){ var d = domOf(id); return d ? d.n : ""; }
 
 /* ---------- data ---------- */
 UI.afterWrite = function(msg){
+  var link = UI.link; UI.link = null;
   plDraw();
-  flushQueue().then(function(){ plToast(deadNote || (queue.length ? "Saved on this device; it sends when the connection is back." : msg)); deadNote = ""; plDraw(); });
+  flushQueue().then(function(){ plToast(deadNote || (queue.length ? "Saved on this device; it sends when the connection is back." : msg), link); deadNote = ""; plDraw(); });
 };
 UI.setStage = setStageP;
 
@@ -63,12 +69,12 @@ function deskFile(name){
 function plLoad(){
   if(!token || !REPO()){ plDraw(); return; }
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
-              deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
+              deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }
-    plDraw(); flushQueue().then(plDraw);
+    plDraw(); flushQueue().then(plDraw); gameCheck();
   });
 }
 
@@ -914,6 +920,7 @@ function reviewP(t, what){
 }
 function addSheet(tab){
   tab = tab || "todo";
+  if(tab === "win" && GAME.ok){ gameProofSheet("win"); return; }
   if(tab === "life"){ var la = route().split("/"); lifeSheet(la[0] === "star" && la[1] && la[1] !== "work" ? la[1] : "own"); return; }
   var doms = (board.domains || []).map(function(d){ return '<option value="' + esc(d.id) + '">' + esc(d.n) + '</option>'; }).join("");
   var ths = board.threads.filter(function(t){ return !dropped[t.id]; }).map(function(t){ return '<option value="' + esc(t.id) + '">' + esc(t.n) + '</option>'; }).join("");
@@ -926,7 +933,7 @@ function addSheet(tab){
       '<button class="btn pri" data-addgo="project">Add project</button><p class="note">It goes on the Planner now; Richard sets up a full plan when you ask him.</p>' :
       '<div class="f"><label>Note to Richard</label><textarea id="aNote" rows="4" dir="auto" placeholder="Anything: a task, a question, a change"></textarea></div><button class="btn pri" data-addgo="note">Send</button>' +
       '<p class="note">For anything urgent, talk to him in the Claude app.</p>';
-  openSheet('<div class="sh-k">Add</div><div class="tabs">' + [["todo","To-do"],["project","Project"],["life","Life"],["note","Note to Richard"]].map(function(x){
+  openSheet('<div class="sh-k">Add</div><div class="tabs">' + [["todo","To-do"],["project","Project"],["life","Life"]].concat(GAME.ok ? [["win","Extra win"]] : [], [["note","Note to Richard"]]).map(function(x){
     return '<button class="btn' + (tab === x[0] ? " on" : "") + '" data-addtab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + body);
 }
 

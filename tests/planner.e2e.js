@@ -83,6 +83,7 @@ function reset() {
   const lifeAt = new Date().toISOString();
   files = { "data/life.jsonl": JSON.stringify({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0,1,2,3,4,5,6], start: "07:00", end: "07:30", at: lifeAt }) + "\n" +
       JSON.stringify({ op: "set", id: "read", n: "Evening reading", area: "health", kind: "routine", days: [1,3], start: "21:00", at: lifeAt }) + "\n",
+    "data/game.jsonl": JSON.stringify({ op: "rank", year: 1, area: "health", r: 0, at: lifeAt, via: "phone" }) + "\n",
     "data/board.json": JSON.stringify(BOARD), "desktop/portfolio.json": JSON.stringify(PORT), "desktop/brief.json": JSON.stringify(BRIEF),
             "data/dates.jsonl": JSON.stringify({ thread: "old", do: day(-10), at: "x" }) + "\n",
             "data/todos.jsonl": JSON.stringify({ id: "td-stale", text: "Renew the old licence", due: day(-30), at: "x" }) + "\n" };
@@ -90,10 +91,14 @@ function reset() {
 }
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
+const wideOf = pg => pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth > 0);
 
 // A page with a stand-in for the GitHub API that reads and writes `files`.
-async function openWith(ctx) {
+async function openWith(ctx, noHandler) {
     const page = await ctx.newPage();
+    /* a promotion moment covers the page until it is tapped, as it should: every test taps it away */
+    page.moments = 0;
+    if (!noHandler) await page.addLocatorHandler(page.locator("#gov"), async () => { page.moments++; await page.locator("#gov").click(); });
     await page.route("https://api.github.com/**", route => {
       const req = route.request(), p = new URL(req.url()).pathname.replace(/^\/repos\/[^/]+\/[^/]+/, "");
       const json = (code, o) => route.fulfill({ status: code, contentType: "application/json", body: JSON.stringify(o) });
@@ -103,7 +108,7 @@ async function openWith(ctx) {
       if (req.method() === "GET") return files[fp] != null ? json(200, { sha: "s1", size: files[fp].length, content: b64(files[fp]), encoding: "base64" }) : json(404, { message: "Not Found" });
       const body = JSON.parse(req.postData()), text = Buffer.from(body.content, "base64").toString("utf8");
       if (clash > 0) { clash--; return json(409, { message: "is at x but expected y" }); }
-      puts.push({ path: fp, text }); files[fp] = text; return json(200, { content: { sha: "s2" } });
+      puts.push({ path: fp, text, b64: body.content }); files[fp] = text; return json(200, { content: { sha: "s2" } });
     });
     await page.route(/fonts\.(googleapis|gstatic)/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
     await page.addInitScript(() => { if (!sessionStorage.getItem("set")) { localStorage.clear(); localStorage.setItem("planner.token", JSON.stringify("t")); localStorage.setItem("planner.repo", "me/p"); sessionStorage.setItem("set", "1"); } });
@@ -362,11 +367,11 @@ async function openWith(ctx) {
         ok(await foc() === "false,2,90", vp.name + ": the card in hand turns the star to its area (" + await foc() + ")");
         const c = await page.evaluate(() => [SKY.now.cx, SKY.now.cy]); await page.mouse.move(c[0] + 120, c[1]); await page.mouse.down(); for (let k = 1; k <= 9; k++) { await page.mouse.move(c[0] + 120 * Math.cos(k * Math.PI / 18), c[1] + 120 * Math.sin(k * Math.PI / 18)); await page.waitForTimeout(16); } await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(1000);
         const at = await page.evaluate(() => { const d = document.querySelector("#sDeck"); return Math.round(d.scrollLeft / (d.querySelector(".s-tod").offsetWidth + 10)); });
-        ok(await foc() === "false,0,180" && at === 1 && await hash() === "", vp.name + ": turning the star by hand brings the card of the area at the bottom (" + [await foc(), at] + ")");
+        ok(await foc() === "false,0,180" && at === 1 + await page.evaluate(() => document.querySelectorAll(".s-gc").length) && await hash() === "", vp.name + ": turning the star by hand brings the card of the area at the bottom (" + [await foc(), at] + ")");
         await page.evaluate(() => { document.querySelector("#sDeck").scrollLeft = 0; }); await page.waitForTimeout(500);
         await page.dblclick(".s-more"); await page.waitForTimeout(700); ok(await hash() === "", vp.name + ": a double tap on All of today opens nothing else"); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": All of today opens the list over the star");
         await page.click(".s-grip"); await page.waitForTimeout(500); ok(!(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open"))), vp.name + ": the grip closes it again");
-      } else { await page.hover('.s-ac[data-fa="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
+      } else { await page.hover('.g-row[data-fa="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
       await page.waitForTimeout(700); const tile = await page.evaluate(() => { const R = sRadii(), q = pol(0, 0, (R[0] + R[1]) / 2, -90); return skyAt(q[0], q[1], 8); });
       await page.mouse.click(tile[0], tile[1]); await page.waitForTimeout(1100);
       ok(await hash() === "#star/work" && /Papers/.test(await txt("#sFront")), vp.name + ": the Work tile opens Work with its kinds");
@@ -502,6 +507,189 @@ async function openWith(ctx) {
     ok(html.includes("'sha256-" + require("crypto").createHash("sha256").update(inl).digest("base64") + "'"), "the page policy names the theme script as it is now");
     ok(blocked, "the page policy stops injected code and any call to another site");
     await c2.close();
+  }
+
+  /* ---------- the game: ranks, the star, the cards, promotions and proof ---------- */
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
+    const phone = vp.width < 900, G = (s) => vp.name + " game: " + s;
+    const lifeAt = new Date().toISOString();
+    const L = o => JSON.stringify(o) + "\n";
+    const seed = () => {
+      reset();
+      files["data/life.jsonl"] = L({ op: "conf", v: { began: day(-30), place: "Test", lat: 21.4, lng: 39.8 }, at: lifeAt }) +
+        L({ op: "set", id: "walk", n: "Morning walk", area: "health", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "07:00", end: "07:30", at: day(-3) + "T08:00:00.000Z" }) +
+        L({ op: "set", id: "fajr", n: "Dawn prayer", area: "faith", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "05:00", at: day(-3) + "T08:00:00.000Z" }) +
+        L({ op: "set", id: "course", n: "Short course", area: "know", kind: "aim", st: ["Start", "Half", "Done"], stage: 1, at: lifeAt });
+      delete files["data/game.jsonl"];
+    };
+    const reportsOf = () => puts.filter(x => x.path === "data/game.jsonl");
+    const rankLines = () => (files["data/game.jsonl"] || "").split("\n").filter(Boolean).map(l => JSON.parse(l));
+    const evLines = () => (files["data/evidence.jsonl"] || "").split("\n").filter(Boolean).map(l => JSON.parse(l));
+    const jpegSize = b64 => { const b = Buffer.from(b64, "base64"); for (let i = 2; i < b.length - 9;) { if (b[i] !== 0xFF) { i++; continue; } const m = b[i + 1]; if (m === 0xC0 || m === 0xC2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; i += 2 + b.readUInt16BE(i + 2); } return null; };
+
+    /* the first run of a year: one welcome and every rank written at once */
+    seed();
+    let ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
+    let page = await openWith(ctx, true), errs = [];
+    page.on("pageerror", e => errs.push(String(e)));
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+    ok(await page.locator("#gov").count() === 1 && /Your year has begun/.test(await page.textContent("#gov")), G("the first run of a year shows one welcome, not a promotion"));
+    ok(await page.locator("#gov").getAttribute("aria-live") === "polite" && await page.locator("#gov").getAttribute("role") === "status", G("the moment is announced politely"));
+    await page.mouse.click(40, 300); await page.waitForTimeout(300);
+    ok(await page.locator("#gov").count() === 0, G("one tap closes it"));
+    ok(rankLines().length >= 3 && rankLines().every(r => r.year === 1 && r.r >= 0 && r.r <= 4), G("every rank already earned is written in one go (" + rankLines().length + " lines)"));
+    ok(new Set(rankLines().map(r => r.area)).size === rankLines().length, G("one line for each area"));
+    const star = await page.evaluate(() => [GAME.G.star, LIFE_AREAS.map(a => GAME.G.areas[a.k].rank)].join("|"));
+    ok(await page.locator(".s-lab").count() === 8 && (await page.locator(".s-lab").first().textContent()).match(/Stone|Glass|Crystal|Gold|Crown|empty/), G("the names carry their rank (" + star + ")"));
+    ok(await page.locator(".s-lab .gp i").count() === 4 * (await page.evaluate(() => GAME.G.held.length)), G("four pips for each area that holds something"));
+    ok(await page.locator(".s-lab.g-lab").first().getAttribute("aria-label") !== null, G("a label is read with its rank"));
+    ok(await page.evaluate(() => SKY.lvl === GAME.G.star || SKY.lvl === 2) && await page.evaluate(() => LIFE_AREAS[0].c === "#7384ea" && SKY_LOOK.dark.b0 === "#1a4a5a"), G("the space follows the star rank and LIFE_AREAS and SKY_LOOK are left as they were"));
+    ok(await page.locator(".s-gc").count() === 3 && await page.evaluate(() => document.querySelector("#sDeck").firstElementChild.classList.contains("s-tod")), G("Today stays first, then three cards"));
+    const heads = await page.evaluate(() => [].map.call(document.querySelectorAll(".s-gc h3"), h => h.firstChild.textContent.trim()));
+    ok(heads.join() === "Your year,Your areas,Waiting for proof", G("Your year, Your areas, Waiting for proof (" + heads + ")"));
+    ok(/Your star: \w+\./.test(await page.textContent(".g-line")) && (await page.textContent(".g-line")).split(/ and | do/).length < 5, G("the star line names its rank"));
+    ok(!(await wideOf(page)) , G("no sideways scroll"));
+    /* a second device sees the same ranks and shows nothing */
+    const ctxB = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); const pageB = await openWith(ctxB, true);
+    await pageB.goto(base + "#star"); await pageB.waitForSelector("#sStage"); await pageB.waitForTimeout(2500);
+    ok(await pageB.locator("#gov").count() === 0, G("a second device does not show the welcome again"));
+    await ctxB.close();
+    /* How the game works: at most eight plain sentences */
+    await page.evaluate(() => gameHowSheet());
+    const how = await page.evaluate(() => [].map.call(document.querySelectorAll("#sheet .g-how li"), l => l.textContent));
+    ok(how.length === 8 && how.every(s => /[.]$/.test(s) && !/[\u2014\u2013]/.test(s) && s.split(/[.!?] /).length === 1), G("How the game works is eight plain sentences"));
+    await page.evaluate(() => closeSheet());
+
+    /* a promotion: the tick that lifts an area, once, and never over a sheet or while typing */
+    await page.evaluate(() => { location.hash = "#star"; }); await page.waitForTimeout(600);
+    await page.evaluate(() => { document.body.insertAdjacentHTML("beforeend", '<input id="tmpIn" style="position:fixed;left:0;bottom:0">'); document.getElementById("tmpIn").focus(); GAME.moments.push({ t: "promo", area: "health", to: 3 }); gameMoment(); });
+    ok(await page.locator("#gov").count() === 0, G("nothing is shown while typing"));
+    await page.evaluate(() => { document.getElementById("tmpIn").remove(); openSheet("<p>A form</p>"); gameMoment(); });
+    ok(await page.locator("#gov").count() === 0, G("nothing is shown over an open sheet"));
+    await page.evaluate(() => { closeSheet(); gameMomentSoon(); }); await page.waitForTimeout(1700);
+    ok(await page.locator("#gov").count() === 1 && /Health is now Gold/.test(await page.textContent("#gov")), G("it shows once the form is closed"));
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    ok(await page.locator("#gov").count() === 0, G("Escape closes it too"));
+    const before = reportsOf().length;
+    await page.evaluate(() => { const b = document.querySelector('[data-lifetick="walk"]'); b.click(); }); await page.waitForTimeout(1800);
+    const toast = await page.evaluate(() => [$("toast").style.display, !!$("toast").querySelector("button.t-link"), $("toast").textContent]);
+    ok(toast[1], G("a tick carries a quiet Add proof link in the toast"));
+    const promoted = await page.evaluate(() => GAME.G.areas.health.rank);
+    ok(promoted === 1 && rankLines().some(r => r.area === "health" && r.r === 1), G("the tick lifts Health to Glass and the rank is written (" + promoted + ")"));
+    await page.waitForTimeout(1500);
+    ok(await page.locator("#gov").count() === 1 && /Health is now Glass/.test(await page.textContent("#gov")) && rankLines().filter(r => r.area === "health").length === 2, G("one moment for one promotion, written once"));
+    if (await page.locator("#gov").count()) await page.click("#gov");
+    await page.waitForTimeout(300);
+    const reload = await page.evaluate(() => { const o = GAME.moments.length; return o; });
+    ok(reload === 0, G("nothing is left over to show"));
+    /* proof: on the item, in the toast, and in the Add menu */
+    await page.evaluate(() => { location.hash = "#star/health/" + encodeURIComponent("Morning walk") + "/walk"; }); await page.waitForTimeout(900);
+    ok(await page.locator("#sPanel [data-gproof]").count() === 1 && /Add proof|Counts half/.test(await page.textContent("#sPanel")), G("an item offers Add proof and says it counts half"));
+    await page.evaluate(() => { location.hash = "#star/faith"; }); await page.waitForTimeout(700);
+    ok(await page.locator("#sPanel [data-gproof]").count() === 0 && await page.evaluate(() => !gameProofable("fajr")), G("faith has no proof button"));
+    await page.evaluate(() => { location.hash = "#star"; }); await page.waitForTimeout(500);
+    await page.click("#sTop .s-add, .s-add"); await page.waitForTimeout(300);
+    ok(await page.locator('[data-addtab="win"]').count() === 1, G("the Add menu has an extra win"));
+    await page.click('[data-addtab="win"]'); await page.waitForTimeout(300);
+    ok(await page.locator("#gpSend").count() === 1 && await page.locator(".g4 button").count() === 4, G("the sheet has Photo, File, Link, Note"));
+    ok(/Never send patient, student or patent files/.test(await page.textContent("#sheet")), G("the sheet warns about private files"));
+    const tt = await page.evaluate(() => [].map.call(document.querySelectorAll("#sheet .g4 .btn, #sheet #gpSend"), b => Math.round(b.getBoundingClientRect().height)));
+    ok(tt.every(h => h >= 44), G("touch targets are 44 px or more (" + tt + ")"));
+    await page.fill("#gpName", "Helped a neighbour move a cupboard"); await page.selectOption("#gpArea", "comm");
+    await page.click('[data-gk="link"]'); await page.fill("#gpLink", "http://example.org/x"); await page.click("#gpSend"); await page.waitForTimeout(300);
+    ok(/https/.test(await page.textContent("#gpMsg")) && !evLines().length, G("a link that is not https is refused and nothing is sent"));
+    await page.fill("#gpLink", "https://example.org/x"); await page.click("#gpSend"); await page.waitForTimeout(900);
+    ok(evLines().length === 1 && evLines()[0].kind === "link" && evLines()[0].extra === true && evLines()[0].area === "comm" && evLines()[0].ref === "win", G("an extra win is one line in data/evidence.jsonl"));
+    ok(/The assistant checks it next/.test(await page.textContent("#sheet")), G("the sheet says what happens next"));
+    await page.click("[data-gdone]"); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => GAME.G.sends.length === 1 && GAME.G.sends[0].st === "sent"), G("it waits for its check"));
+    /* a note on an item, a photo made smaller, a file too big, and no connection */
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300);
+    await page.click('[data-gk="note"]'); await page.fill("#gpNote", "Short"); await page.click("#gpSend"); await page.waitForTimeout(200);
+    ok(/short note/i.test(await page.textContent("#gpMsg")) && evLines().length === 1, G("a note that says nothing is not sent"));
+    await page.click('[data-gk="photo"]');
+    ok(await page.evaluate(() => { document.getElementById("gpPhoto").focus(); return document.activeElement.id === "gpPhoto"; }), G("the picture chooser can be reached from the keyboard"));
+    const png = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 3000; c.height = 2000; const x = c.getContext("2d"); x.fillStyle = "#c33"; x.fillRect(0, 0, 3000, 2000); x.fillStyle = "#3c3"; x.fillRect(500, 400, 900, 700); return c.toDataURL("image/png").split(",")[1]; });
+    await page.setInputFiles("#gpPhoto", { name: "pic.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") }); await page.waitForTimeout(1200);
+    ok(/ready to send/.test(await page.textContent("#gpInfo")), G("a photo is made ready on the device"));
+    await ctx.setOffline(true); await page.click("#gpSend"); await page.waitForTimeout(300);
+    ok(/no connection/i.test(await page.textContent("#gpMsg")) && await page.locator("#sheet.on").count() === 1 && evLines().length === 1, G("with no connection the sheet stays open and says so"));
+    await ctx.setOffline(false);
+    const putsBefore = puts.length; await page.click("#gpSend"); await page.waitForTimeout(1500);
+    const up = puts.slice(putsBefore).filter(x => /^evidence\/\d{4}\/e[a-z0-9]+\.jpg$/.test(x.path));
+    ok(up.length === 1, G("the photo goes to evidence/<year>/<id>.jpg"));
+    const dim = up[0] && jpegSize(up[0].b64);
+    ok(dim && Math.max(dim[0], dim[1]) === 1600, G("it is a JPEG of 1600 px on its long side (" + dim + ")"));
+    ok(up[0] && !Buffer.from(up[0].b64, "base64").includes("Exif") && Buffer.from(up[0].b64, "base64")[0] === 0xFF, G("it carries no picture details"));
+    ok(up[0] && Buffer.from(up[0].b64, "base64").length <= 3 * 1024 * 1024, G("it is under 3 MB"));
+    const idx = puts.findIndex(x => x === up[0]), lineIdx = puts.findIndex((x, i) => i > putsBefore && x.path === "data/evidence.jsonl");
+    ok(idx >= 0 && lineIdx > idx && evLines().length === 2 && evLines()[1].path === up[0].path.replace(/^/, ""), G("the file goes first, then the line"));
+    await page.click("[data-gdone]");
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300); await page.click('[data-gk="file"]');
+    await page.setInputFiles("#gpFile", { name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.4 "), Buffer.alloc(3 * 1024 * 1024 + 10)]) }); await page.waitForTimeout(500);
+    ok(/3 MB/.test(await page.textContent("#gpMsg")), G("a file over 3 MB is refused"));
+    await page.setInputFiles("#gpFile", { name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") }); await page.waitForTimeout(500);
+    ok(/PDF/.test(await page.textContent("#gpMsg")), G("a file that is not a PDF is refused"));
+    await page.evaluate(() => closeSheet());
+    ok(errs.length === 0, G("no script error (" + errs.slice(0, 2) + ")"));
+    await ctx.close();
+
+    /* answers: accepted, not accepted with its reason, waiting */
+    seed();
+    files["data/game.jsonl"] = L({ op: "rank", year: 1, area: "health", r: 0, at: lifeAt, via: "phone" });
+    files["data/evidence.jsonl"] = L({ op: "send", id: "ea1", ref: "walk", area: "health", n: "Morning walk", day: day(0), kind: "note", text: "Walked the long loop and logged it afterwards.", at: lifeAt, via: "phone" }) +
+      L({ op: "check", id: "ea1", ok: false, why: "The note does not say what came of it.", at: lifeAt, by: "pc" }) +
+      L({ op: "send", id: "ea2", ref: "course", area: "know", n: "Short course", day: day(0), kind: "note", text: "Finished the second module and passed its quiz.", at: lifeAt, via: "phone" }) +
+      L({ op: "send", id: "ea3", ref: "win", area: "own", n: "Fixed a shelf", day: day(0), kind: "note", text: "Fixed the shelf in the hall with new brackets.", extra: true, at: lifeAt, via: "phone" }) +
+      L({ op: "check", id: "ea3", ok: true, why: "A specific job with a result.", at: lifeAt, by: "pc" }) +
+      L({ op: "check", id: "zz9", ok: true, why: "A check for nothing.", at: lifeAt, by: "pc" }) +
+      L({ op: "send", id: "../bad", ref: "walk", area: "health", n: "x", day: day(0), kind: "note", text: "x" }) + "{broken\n";
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "light" }); page = await openWith(ctx); errs = [];
+    page.on("pageerror", e => errs.push(String(e)));
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+    const wt = await page.evaluate(() => document.querySelector(".g-wait").textContent);
+    ok(/Not accepted: The note does not say what came of it/.test(wt) && /Send another/.test(wt), G("a send that was not accepted shows its reason and Send another"));
+    ok(/Waiting for the check/.test(wt), G("a send waiting for its check says so"));
+    ok(!/Fixed a shelf/.test(wt), G("an accepted one is not waiting"));
+    ok(await page.evaluate(() => GAME.G.areas.own.stars === 1 && GAME.G.areas.own.n === 0), G("an accepted proof is a star, a check for nothing is not"));
+    ok(await page.evaluate(() => GAME.G.sends.length === 3), G("a line with a bad id or broken text is ignored"));
+    const sizes = await page.evaluate(() => [].map.call(document.querySelectorAll(".g-wait .g-go, .g-row"), b => Math.round(b.getBoundingClientRect().height)).filter(h => h > 0));
+    ok(sizes.every(h => h >= 44), G("rows and buttons in the cards are 44 px or more (" + [...new Set(sizes)] + ")"));
+    await page.evaluate(() => gameProofSheet("walk")); await page.waitForTimeout(300);
+    ok(/Not accepted/.test(await page.textContent("#sheet .g-past")) && /does not say what came of it/.test(await page.textContent("#sheet .g-past")), G("the sheet shows the result and the reason"));
+    await page.evaluate(() => closeSheet());
+    ok(errs.length === 0 && !(await wideOf(page)), G("light theme: no error, no sideways scroll"));
+    await ctx.close();
+
+    /* private work offers the note only */
+    seed();
+    files["data/game.jsonl"] = L({ op: "rank", year: 1, area: "health", r: 0, at: lifeAt, via: "phone" });
+    const pj = JSON.parse(files["desktop/portfolio.json"]); pj.projects.push({ id: "priv1111", name: "Private matter", type: "patent", private: true, health: "green", why: [], phase: "1", progress: 40, next: "Wait", p85: null, thread: null, window: { state: "idle", name: "x", last_seen: null } }); files["desktop/portfolio.json"] = JSON.stringify(pj);
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx); await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2200);
+    await page.evaluate(() => gameProofSheet("priv1111")); await page.waitForTimeout(300);
+    ok(await page.locator(".g4 button").count() === 1 && /Note/.test(await page.textContent(".g4")) && /Private work/.test(await page.textContent("#sheet")), G("a private project offers the note only"));
+    await ctx.close();
+
+    /* a file that is broken, over 1 MB or missing: the star looks as it does today and nothing is written */
+    for (const [label, body] of [["broken", "not json at all\n{oops\n"], ["over 1 MB", null]]) {
+      seed();
+      if (body) files["data/game.jsonl"] = body; else files["data/game.jsonl"] = "x";
+      ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB" }); page = await openWith(ctx);
+      if (!body) await page.route("https://api.github.com/**/contents/data/game.jsonl", r => r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sha: "s1", size: 2000000 }) }) : r.fallback());
+      errs = []; page.on("pageerror", e => errs.push(String(e)));
+      await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+      ok(await page.locator(".s-gc").count() === 0 && await page.locator(".s-lab .gp").count() === 0 && await page.locator("#gov").count() === 0, G("a " + label + " game file: the star looks as it does today"));
+      ok(/\d+%|thing|empty/.test(await page.textContent(".s-lab")) && await page.evaluate(() => SKY.lvl === null && SKY.col === null), G("a " + label + " game file: the percent labels and the plain colours stay"));
+      ok(files["data/game.jsonl"] === (body || "x") && reportsOf().length === 0, G("a " + label + " game file is never overwritten"));
+      ok(errs.length === 0, G("a " + label + " game file: no script error"));
+      await ctx.close();
+    }
+    /* reduced motion: the moment does not animate */
+    seed(); files["data/game.jsonl"] = "";
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", reducedMotion: "reduce" }); page = await openWith(ctx, true);
+    await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
+    ok(await page.locator("#gov").count() === 1 && await page.evaluate(() => getComputedStyle(document.getElementById("gov")).animationName === "none"), G("with reduced motion the moment does not animate"));
+    await ctx.close();
   }
   await browser.close(); server.close();
   console.log(fails ? fails + " FAILED" : "all passed");

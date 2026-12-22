@@ -1,0 +1,352 @@
+"use strict";
+/* The game on the page: reading and keeping its two files, the cards, the labels' ranks, the promotion moment and the
+   proof sheet. The rules are in game.js; this file only draws them and sends what is added.
+   Nothing here is private: no routine, place or goal of anyone is written in this file. */
+
+var GAME = {log:getAs("planner.game", []), ok:getRaw("planner.gameok") === "1", big:false, bad:false, ev:getAs("planner.evidence", []), evBig:false, evBad:false, rev:0,
+  G:null, A:null, key:"", moments:[], busy:false, trySig:"", tryAt:0, mt:0, EVS:null, RK:null};
+var GAME_MAX = 3 * 1024 * 1024;
+var GAME_HOW = ["Each area of your life has a rank: Stone, Glass, Crystal, Gold and Crown.",
+  "An area's rank follows how much of its work is done this year: project steps, stages, readings, events and routine days.",
+  "Your own tick counts half until you send proof that the assistant accepts, and then it counts in full.",
+  "Faith and family count in full from your own tick, and no proof is asked.",
+  "Your star takes the rank of the area with the lowest rank, so a balanced life lifts it.",
+  "An area keeps the highest rank it has reached this year, even when you add more to it.",
+  "A star is earned by each project step, each accepted proof and each day on which all your faith or family tasks are done.",
+  "An extra win is something good you did that was not planned: name it, add proof, and it adds 2% to its area, up to 10%."];
+
+function gameSync(){ GAME.EVS = evState(GAME.ev); GAME.RK = gameRanks(GAME.log); GAME.rev++; }
+gameSync();
+function gameQueued(kind, clean){ var out = []; queue.forEach(function(q){ if(q.kind === kind){ try{ var o = clean(JSON.parse(q.line)); if(o) out.push(o); }catch(e){} } }); return out; }
+/* A line written here a moment ago may not be in what the repository returned yet. */
+function gameRecent(list, mine, key){
+  var have = Object.create(null); list.forEach(function(o){ have[key(o)] = 1; });
+  mine.forEach(function(o){ if(o.via === WHERE && Date.now() - new Date(o.at) < 180000 && !have[key(o)]){ list.push(o); have[key(o)] = 1; } });
+  return list;
+}
+function pullGame(){
+  return gh("/contents/data/game.jsonl", {soft404:true}).then(function(r){
+    if(r && r.sha && !r.content && r.size > 0){ GAME.big = true; return; }      // over 1 MB: keep the copy on this device, write nothing
+    GAME.big = false;
+    var P = gameParse(r && r.content ? b64d(r.content) : "", gameClean);
+    if(P.broken){ GAME.ok = false; GAME.bad = true; putRaw("planner.gameok", ""); gameSync(); return; }
+    var list = gameRecent(P.lines.concat(gameQueued("game", gameClean)), GAME.log, function(o){ return o.year + o.area + o.r + o.at; });
+    GAME.log = list; GAME.ok = true; GAME.bad = false; putRaw("planner.gameok", "1"); put("planner.game", list.slice(-400)); gameSync();
+  });
+}
+function pullEvidence(){
+  return gh("/contents/data/evidence.jsonl", {soft404:true}).then(function(r){
+    if(r && r.sha && !r.content && r.size > 0){ GAME.evBig = true; return; }
+    GAME.evBig = false;
+    var P = gameParse(r && r.content ? b64d(r.content) : "", evClean);
+    GAME.evBad = P.broken;
+    if(P.broken) return;
+    var list = gameRecent(P.lines.concat(gameQueued("evidence", evClean)), GAME.ev, function(o){ return o.op + o.id + (o.at || ""); });
+    GAME.ev = list; put("planner.evidence", list.slice(-400)); gameSync();
+  });
+}
+
+/* ---------- what the star page holds, as the rules want it ---------- */
+function gameRefOf(n){ return n.x ? (n.x.p && n.x.p.rec && n.x.p.rec.total > 0 ? n.x.id : n.x.th ? "thread:" + n.x.th.id : n.x.id) : n.id; }
+function gameNodes(A){
+  var out = [];
+  LIFE_AREAS.forEach(function(d){
+    A[d.k].items.forEach(function(n){
+      if(n.rest) return;                                                  // a parked one is out
+      var nd = {ref:gameRefOf(n), area:d.k, name:n.n};
+      if(n.x){
+        var rec = n.x.p && n.x.p.rec, th = n.x.th;
+        nd.note = isPrivate(n.x);
+        if(rec && rec.total > 0){ nd.kind = "pack"; nd.passed = rec.passed || 0; nd.total = rec.total; nd.next = n.next; }
+        else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = th && (th.st || []).length > 1 ? 1 / (th.st.length - 1) : 0; }
+      } else {
+        var it = n.it;
+        if(it.kind === "routine"){ nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
+        else if(it.kind === "event"){ nd.kind = "event"; nd.date = it.date || ""; nd.doneNow = lifePct(it) === 100; nd.done = LS.done[it.id] || {}; nd.dueFn = function(iso){ return iso === it.date; }; }
+        else if(it.kind === "measure"){ nd.kind = "measure"; nd.frac = n.pct == null ? null : n.pct / 100; }
+        else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = (it.st || []).length > 1 ? 1 / (it.st.length - 1) : 0; }
+      }
+      out.push(nd);
+    });
+  });
+  return out;
+}
+/* Worked out once for each change in the data: the key is what the rules read. */
+function gameOf(A){
+  var nodes = gameNodes(A), today = localDay(), last = lifeLog.length ? lifeLog[lifeLog.length - 1].at : "";
+  var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.note, n.made]; })]);
+  if(GAME.key === key && GAME.G) return GAME.G;
+  var names = {}; LIFE_AREAS.forEach(function(d){ names[d.k] = d.s; });
+  GAME.G = gameCompute({ok:GAME.ok, ring:gameRing(LS.conf.began, today), today:today, nodes:nodes, ev:GAME.EVS, ranks:GAME.RK, names:names});
+  GAME.key = key; GAME.A = A;
+  return GAME.G;
+}
+function gameNow(){ return GAME.G && !GAME.G.off ? GAME.G : null; }
+function gameFind(ref){
+  var G = gameNow(); if(!G || !ref) return null;
+  for(var i = 0; i < GAME_AREAS.length; i++){
+    var a = G.areas[GAME_AREAS[i]], hit = a.items.filter(function(it){ return it.ref === ref; })[0];
+    if(hit) return {k:a.k, a:a, it:hit};
+  }
+  return null;
+}
+/* Proof is asked where a tick is not enough: not for a project's steps, and not in faith and family. */
+function gameProofable(ref){ var f = gameFind(ref); return !!f && !GAME_FULL[f.k] && f.it.kind !== "pack"; }
+function gameNeeds(ref){ var f = gameProofable(ref) && gameFind(ref); return !!f && f.it.half && !f.it.proof.sent.length && !f.it.proof.ok.length; }
+
+/* ---------- the star ---------- */
+function gameHex(G, k, theme){
+  var d = LIFE_AREAS[GAME_AREAS.indexOf(k)], a = G && !G.off && G.areas[k];
+  return a && a.n ? skyMixHex(SKY_GREY[theme] || SKY_GREY.dark, d.c, SKY_RANKMIX[a.rank]) : d.c;
+}
+function gameSky(G){
+  if(!G || G.off){ skyGame(null, null); return; }
+  skyGame(LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return a.n ? skyCrystal(d.c, a.rank) : skyRgb(d.c); }), G.star == null ? 2 : G.star);
+  skySet({st:LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return !a.n ? 0 : a.rank < 1 ? 0 : a.rank < 2 ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return a.n && a.rank >= 3 ? 1 : 0; })});
+}
+/* Without the 3D scene the page colours come from variables on the stage. */
+function gameFlat(G){
+  var st = $("sStage"); if(!st) return;
+  var v = ["--s-bg", "--s-gold", "--s-edge", "--s-fill", "--s-line"];
+  if(!G || G.off || skyOk()){ v.forEach(function(k){ st.style.removeProperty(k); }); return; }
+  var L = skyLookNow();
+  st.style.setProperty("--s-bg", "radial-gradient(ellipse at 45% 50%," + L.b0 + " 0," + skyMixHex(L.b0, L.b1, .6) + " 55%," + L.b1 + " 100%)");
+  st.style.setProperty("--s-gold", L.gold); st.style.setProperty("--s-edge", L.edge); st.style.setProperty("--s-fill", L.slab); st.style.setProperty("--s-line", L.line);
+}
+function gamePips(r){ var h = ""; for(var i = 0; i < 4; i++) h += '<i' + (i < r ? ' class="on"' : "") + '></i>'; return '<span class="gp" aria-hidden="true">' + h + '</span>'; }
+/* The label beside a crystal: its name, its rank and four pips. */
+function gameLab(G, d, i, wide){
+  var a = G.areas[d.k], r = a.rank, rk = a.n ? gameName(r) : "empty";
+  return '<a href="' + sHash(d.k) + '" class="s-lab g-lab" data-fa="' + i + '" style="--a:' + d.c + '" aria-label="' + esc(d.n + ", " + rk) + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + esc(rk) + '</small>' + (a.n ? gamePips(r) : "") + '</a>';
+}
+
+/* ---------- the cards ---------- */
+function gameYearCard(G){
+  var n = G.near, h = '<div class="box s-gc g-year"><h3>Your year <small class="s-hj">Year ' + G.ring.n + '</small><span class="g-n"><b>' + G.stars + '</b> ' + (G.stars === 1 ? "star" : "stars") + '</span></h3><div class="g-big"><b>' + G.stars + '</b><span>' + (G.stars === 1 ? "star" : "stars") + ' this year</span></div>' +
+    '<p class="g-line">' + esc(gameStarLine(G)) + '</p>';
+  if(n) h += '<div class="g-next"><small>Closest promotion</small><b>' + esc(G.names[n.area] || n.area) + ' to ' + gameName(n.to) + ': ' + n.pct + '% to go</b><span class="any" dir="auto">' + esc(n.act) + '</span></div>';
+  return h + '<button class="btn gx" data-gamehow="1">How the game works</button></div>';
+}
+function gameAreasCard(G){
+  return '<div class="box s-gc g-areas"><h3>Your areas</h3>' + LIFE_AREAS.map(function(d, i){
+    var a = G.areas[d.k], rk = a.n ? gameName(a.rank) : "empty";
+    return '<a class="g-row" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '" aria-label="' + esc(d.n + ", " + rk + (a.n ? ", " + gamePct(a) + " percent" : "")) + '"><b>' + esc(d.s) + '</b><span class="g-bar" aria-hidden="true"><i style="width:' + (a.n ? gamePct(a) : 0) + '%"></i></span><em>' + esc(rk) + '</em></a>';
+  }).join("") + '</div>';
+}
+/* What waits for a check or for proof, the ones with an answer first. */
+function gameWaiting(G){
+  var rows = [], seen = Object.create(null), byRef = Object.create(null);
+  G.sends.forEach(function(s){ byRef[s.ref] = s; });         // the newest send for each ref
+  G.sends.slice().reverse().forEach(function(s){
+    if(s.st === "ok") return;
+    if(s.ref !== "win"){ if(seen[s.ref] || byRef[s.ref] !== s) return; seen[s.ref] = 1; var f = gameFind(s.ref); if(f && f.it.proof.ok.length) return; }
+    rows.push({ref:s.ref, name:s.name, st:s.st, why:s.why});
+  });
+  rows.sort(function(a, b){ return (a.st === "no" ? 0 : 1) - (b.st === "no" ? 0 : 1); });
+  GAME_AREAS.forEach(function(k){
+    if(GAME_FULL[k]) return;
+    G.areas[k].items.forEach(function(it){
+      if(it.half && !seen[it.ref] && !it.proof.sent.length && !it.proof.ok.length && !it.proof.no.length && it.kind !== "pack") rows.push({ref:it.ref, name:it.name, st:"need"});
+    });
+  });
+  return rows;
+}
+function gameWaitCard(G){
+  var rows = gameWaiting(G), more = Math.max(0, rows.length - 5);
+  return '<div class="box s-gc g-wait"><h3>Waiting for proof</h3>' + (rows.length ? rows.slice(0, 5).map(function(r){
+    var say = r.st === "sent" ? "Waiting for the check" : r.st === "no" ? "Not accepted" + (r.why ? ": " + r.why : "") : "Counts half until proof";
+    var act = r.ref === "win" && r.st !== "no" ? "" : '<button class="btn g-go" data-gproof="' + esc(r.ref) + '">' + (r.st === "no" ? "Send another" : r.st === "sent" ? "Add more" : "Add proof") + '</button>';
+    return '<div class="g-st' + (r.st === "need" ? "" : " w") + '"><i aria-hidden="true">' + (r.st === "no" ? "!" : "") + '</i><div><span class="any" dir="auto">' + esc(r.name) + '</span><em>' + esc(say) + '</em></div>' + act + '</div>';
+  }).join("") + (more ? '<p class="note">and ' + more + ' more</p>' : "") : '<p class="note">Nothing is waiting.</p>') + '</div>';
+}
+function gameCards(G){ return gameYearCard(G) + gameAreasCard(G) + gameWaitCard(G); }
+/* On an item's page: where its proof stands and the button. */
+function gameItemHtml(n, a){
+  var f = gameProofable(gameRefOf(n)) && gameFind(gameRefOf(n)); if(!f) return "";
+  var b = f.it.proof, last = b.sent.length ? "sent" : b.ok.length ? "ok" : b.no.length ? "no" : "", why = "";
+  if(last === "no") why = (GAME.EVS.checks[b.no[b.no.length - 1].id] || {}).why || "";
+  var say = last === "sent" ? "Waiting for the check." : last === "ok" ? "Proof accepted. It counts in full and earned a star." : last === "no" ? "Not accepted" + (why ? ": " + why : ".") : f.it.half ? "Counts half until you add proof." : "Proof makes it count in full and earns a star.";
+  return '<div class="g-item"><p class="note" role="status">' + esc(say) + '</p><button class="btn" data-gproof="' + esc(f.it.ref) + '">' + (last === "no" ? "Send another" : last ? "Add more proof" : "Add proof") + '</button></div>';
+}
+
+/* ---------- the promotion moment ---------- */
+function gameBusyNow(){
+  var e = document.activeElement;
+  return $("sheet").classList.contains("on") || !!(e && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable));
+}
+function gameMomentSoon(){
+  if(GAME.mt || !GAME.moments.length) return;
+  GAME.mt = setInterval(function(){ if(!GAME.moments.length){ clearInterval(GAME.mt); GAME.mt = 0; return; } gameMoment(); }, 1200);
+  setTimeout(gameMoment, 300);
+}
+function gameMoment(){
+  var G = gameNow(); if(!GAME.moments.length || $("gov") || gameBusyNow() || !G) return;
+  var list = GAME.moments.splice(0), w = list.filter(function(m){ return m.t === "welcome"; })[0], k, h, p, extra = "", i;
+  if(w){ k = "Welcome"; h = "Your year has begun"; p = gameStarLine(G) + " Each area keeps the highest rank it reaches this year."; }
+  else {
+    var m = list[0], nm = G.names[m.area] || m.area; k = "Promotion"; h = nm + " is now " + gameName(m.to);
+    p = G.stars + (G.stars === 1 ? " star" : " stars") + " this year. " + (m.to >= 3 ? "New: a gold star on its crystal, kept for the year." : "Its crystal is brighter, and the rank is kept for the year.");
+    for(i = 1; i < list.length; i++) extra += '<p class="g-also">' + esc((G.names[list[i].area] || list[i].area) + " is now " + gameName(list[i].to)) + '.</p>';
+  }
+  var d = document.createElement("div"); d.id = "gov"; d.className = "gov"; d.setAttribute("role", "status"); d.setAttribute("aria-live", "polite");
+  d.innerHTML = '<div class="k">' + esc(k) + '</div><h2>' + esc(h) + '</h2><p>' + esc(p) + '</p>' + extra + '<button class="gbt" data-govx="1">Continue</button>';
+  document.body.appendChild(d);
+  var b = d.querySelector("button"); if(b) b.focus({preventScroll:true});
+  if(!w && $("sStage")) list.forEach(function(m2){ skyCheer(sIx(m2.area)); });
+}
+function gameMomentClose(){ var d = $("gov"); if(d) d.remove(); gameMoment(); }
+
+/* Promotions and the first run of a year are written once: read the file again first, so that a second device that saw the
+   same thing does not show it too. */
+function gameCheck(){
+  if(!GAME.ok && !GAME.G) return;
+  var A = GAME.A || starModel(plModel()), G = gameOf(A);
+  if(G.off || GAME.busy || GAME.big || !G.claims.length) return;
+  var sig = JSON.stringify(G.claims); if(sig === GAME.trySig && Date.now() - GAME.tryAt < 90000) return;
+  GAME.busy = true; GAME.trySig = sig; GAME.tryAt = Date.now();
+  pullGame().then(function(){
+    if(GAME.big || !GAME.ok) return;
+    var G2 = gameOf(starModel(plModel())); if(G2.off || !G2.claims.length) return;
+    var at = new Date().toISOString();
+    G2.claims.forEach(function(c){ var o = {op:"rank", year:G2.ring.n, area:c.area, r:c.r, at:at, via:WHERE}; GAME.log.push(o); enqueue({kind:"game", line:JSON.stringify(o)}); });
+    put("planner.game", GAME.log.slice(-400)); gameSync();
+    if(G2.first) GAME.moments.push({t:"welcome"}); else G2.promos.forEach(function(p){ GAME.moments.push({t:"promo", area:p.area, to:p.to}); });
+    flushQueue().then(function(){ plDraw(); });
+    gameMomentSoon(); plDraw();
+  }).catch(function(){}).then(function(){ GAME.busy = false; });
+}
+
+/* ---------- proof ---------- */
+var GP = null;
+function gameId(){ return "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function gameB64(blob){
+  return new Promise(function(ok, no){ var r = new FileReader(); r.onload = function(){ ok(String(r.result).split(",")[1] || ""); }; r.onerror = function(){ no(new Error("The file could not be read.")); }; r.readAsDataURL(blob); });
+}
+/* A photo is made smaller on this device: 1600 px on its long side, as a JPEG, which carries none of the picture's own details (place, time, device). */
+function gameShrink(file){
+  return new Promise(function(ok, no){
+    function go(bm){
+      var w = bm.width, h = bm.height, s = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas"), q = [.85, .7, .55, .4];
+      c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+      var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bm, 0, 0, c.width, c.height); if(bm.close) bm.close();
+      (function next(i){
+        c.toBlob(function(b){
+          if(!b) return no(new Error("This picture could not be read."));
+          if(b.size <= GAME_MAX) return ok(b);
+          if(i >= q.length - 1) return no(new Error("This picture is over 3 MB even when made smaller. Choose another."));
+          next(i + 1);
+        }, "image/jpeg", q[i]);
+      })(0);
+    }
+    function viaImage(){
+      var r = new FileReader();
+      r.onload = function(){ var im = new Image(); im.onload = function(){ go(im); }; im.onerror = function(){ no(new Error("This picture could not be read. Try a JPEG or PNG.")); }; im.src = String(r.result); };
+      r.onerror = function(){ no(new Error("This picture could not be read.")); }; r.readAsDataURL(file);
+    }
+    if(window.createImageBitmap) createImageBitmap(file).then(go, viaImage); else viaImage();
+  });
+}
+function gameMsg(t, bad){ var m = $("gpMsg"); if(!m) return; m.textContent = t; m.className = "g-msg" + (bad ? " bad" : ""); m.setAttribute("role", bad ? "alert" : "status"); }
+function gameKind(k){
+  if(!GP) return;
+  GP.kind = k; GP.blob = null;
+  [].forEach.call(document.querySelectorAll("#sheet [data-gk]"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-gk") === k); b.classList.toggle("on", b.getAttribute("data-gk") === k); });
+  [].forEach.call(document.querySelectorAll("#sheet [data-gp]"), function(p){ p.style.display = p.getAttribute("data-gp") === k ? "" : "none"; });
+  if($("gpInfo")) $("gpInfo").textContent = ""; gameMsg("");
+}
+/* The sheet. ref "win" is an extra win: it asks for a name and an area as well. */
+function gameProofSheet(ref){
+  var f = ref === "win" ? null : gameFind(ref), win = ref === "win";
+  if(!win && !f) return;
+  var note = win ? false : !!(f.it.note), nm = win ? "" : f.it.name, past = win ? [] : gameSends(ref), kinds = note ? ["note"] : GAME_KINDS;
+  GP = {ref:ref, win:win, kind:kinds[0], area:win ? "own" : f.k, name:nm, note:note, blob:null, busy:false};
+  var lab = {photo:"Photo", file:"File", link:"Link", note:"Note"};
+  openSheet('<div class="sh-k">' + (win ? "Extra win" : "Proof") + '</div><div class="sh-t any" dir="auto">' + esc(win ? "Something you did that was not planned" : nm) + '</div>' +
+    '<p class="note" id="gpWhy">' + esc(win ? "Name it, choose its area and add proof. When it is accepted it adds 2% to its area and earns a star." : f.it.half ? "Your tick is already counted, at half. Proof that the assistant accepts makes it count in full and earns a star." : "Proof that the assistant accepts earns a star.") + '</p>' +
+    (win ? '<div class="f"><label for="gpName">What you did</label><input id="gpName" dir="auto" maxlength="120"></div><div class="f"><label for="gpArea">Area</label><select id="gpArea">' + LIFE_AREAS.map(function(a){ return '<option value="' + a.k + '">' + esc(a.n) + '</option>'; }).join("") + '</select></div>' : "") +
+    (past.length ? '<div class="g-past">' + past.map(gamePastRow).join("") + '</div>' : "") +
+    '<div class="g4" role="group" aria-label="Kind of proof">' + kinds.map(function(k){ return '<button class="btn" data-gk="' + k + '" aria-pressed="false">' + lab[k] + '</button>'; }).join("") + '</div>' +
+    (note ? '<p class="note">Private work: write a short note instead of sending a file.</p>' : "") +
+    '<div class="g-pane" data-gp="photo"><label class="btn g-pick">Choose a photo<input class="sr" type="file" id="gpPhoto" accept="image/*"></label></div>' +
+    '<div class="g-pane" data-gp="file"><label class="btn g-pick">Choose a PDF<input class="sr" type="file" id="gpFile" accept="application/pdf,.pdf"></label></div>' +
+    '<div class="g-pane" data-gp="link"><div class="f"><label for="gpLink">Link (https only)</label><input id="gpLink" type="url" inputmode="url" placeholder="https://" autocapitalize="off" spellcheck="false"></div><p class="note">The link is not opened. The assistant judges the words you give here, so add a note too if the link says little.</p></div>' +
+    '<div class="g-pane" data-gp="note"><div class="f"><label for="gpNote">Note</label><textarea id="gpNote" rows="3" dir="auto" maxlength="1000" placeholder="What was done, when, and what came of it"></textarea></div></div>' +
+    '<p class="note g-warn">Never send patient, student or patent files. Write a short note instead.</p><div id="gpInfo" class="note" role="status"></div><div id="gpMsg" class="g-msg" role="status"></div>' +
+    '<button class="gbt" id="gpSend" data-gsend="1">Send</button>');
+  gameKind(kinds[0]);
+}
+function gameSends(ref){
+  var G = gameNow(); return G ? G.sends.filter(function(s){ return s.ref === ref; }).slice(-3) : [];
+}
+function gamePastRow(s){
+  var say = s.st === "ok" ? "Accepted: a star earned" : s.st === "no" ? "Not accepted" : "Waiting for the check";
+  return '<div class="g-st' + (s.st === "ok" ? " ok" : " w") + '"><i aria-hidden="true">' + (s.st === "ok" ? "\u2713" : s.st === "no" ? "!" : "") + '</i><div><span>' + esc(say) + '</span><em>' + esc((s.st === "sent" ? "" : s.why) || ({photo:"A photo", file:"A file", link:"A link", note:"A note"}[s.kind] || "")) + '</em></div></div>';
+}
+function gamePicked(inp, kind){
+  var file = inp.files && inp.files[0]; if(!file || !GP) return;
+  GP.blob = null; gameMsg("");
+  var shown = function(name, size){ if($("gpInfo")) $("gpInfo").textContent = name + " (" + Math.max(1, Math.round(size / 1024)) + " KB), ready to send."; };
+  if(kind === "photo"){
+    if(!/^image\//.test(file.type)){ gameMsg("That is not a picture.", true); return; }
+    $("gpInfo").textContent = "Making it smaller…";
+    gameShrink(file).then(function(b){ return gameB64(b).then(function(s){ GP.blob = {b64:s, ext:"jpg"}; shown(file.name.replace(/[<>]/g, ""), b.size); }); }).catch(function(e){ $("gpInfo").textContent = ""; gameMsg(e.message, true); });
+  } else {
+    if(file.size > GAME_MAX){ gameMsg("A file can be 3 MB at most.", true); return; }
+    var head = new FileReader();
+    head.onload = function(){
+      if(String(head.result).indexOf("%PDF") !== 0){ gameMsg("Only a PDF can be sent as a file.", true); return; }
+      gameB64(file).then(function(s){ GP.blob = {b64:s, ext:"pdf"}; shown(file.name.replace(/[<>]/g, ""), file.size); }, function(e){ gameMsg(e.message, true); });
+    };
+    head.readAsText(file.slice(0, 5));
+  }
+}
+function gameSend(){
+  if(!GP || GP.busy) return;
+  var G = gameNow(), win = GP.win, area = win ? $("gpArea").value : GP.area, name = win ? $("gpName").value.trim() : GP.name, k = GP.kind, o;
+  if(!G){ gameMsg("The game is not ready yet. Try again in a moment.", true); return; }
+  if(GAME.evBig || GAME.evBad){ gameMsg(GAME.evBig ? "The proof list is over 1 MB and cannot be extended from here." : "The proof list could not be read, so nothing was sent.", true); return; }
+  if(win && name.length < 3){ gameMsg("Say in a few words what you did.", true); $("gpName").focus(); return; }
+  var line = {op:"send", id:gameId(), ref:GP.ref, area:area, n:name.slice(0, 120), day:localDay(), kind:k, at:new Date().toISOString(), via:WHERE};
+  if(win) line.extra = true;
+  if(k === "photo" || k === "file"){
+    if(!GP.blob){ gameMsg(k === "photo" ? "Choose a photo first." : "Choose a PDF first.", true); return; }
+    if(navigator.onLine === false){ gameMsg("There is no connection. Keep this open and send it again when it is back.", true); return; }
+    line.path = "evidence/" + line.day.slice(0, 4) + "/" + line.id + "." + GP.blob.ext;
+  } else if(k === "link"){ line.url = $("gpLink").value.trim(); if(!evUrlOk(line.url)){ gameMsg("A link must start with https://", true); $("gpLink").focus(); return; } }
+  else { line.text = $("gpNote").value.trim(); if(line.text.length < 8){ gameMsg("Write a short note: what was done, and what came of it.", true); $("gpNote").focus(); return; } }
+  if(!(o = evClean(line))){ gameMsg("That could not be saved. Check what you wrote.", true); return; }
+  GP.busy = true; $("gpSend").disabled = true; gameMsg("Sending…");
+  var up = k === "photo" || k === "file" ? gh("/contents/" + o.path, {method:"PUT", body:{message:"Proof sent from the " + WHERE, content:GP.blob.b64}}) : Promise.resolve();
+  up.then(function(){
+    GAME.ev.push(o); put("planner.evidence", GAME.ev.slice(-400)); gameSync();
+    enqueue({kind:"evidence", line:JSON.stringify(o)});
+    flushQueue().then(function(){ plDraw(); });
+    plDraw(); gameSentSheet(o, navigator.onLine === false);
+  }).catch(function(e){ GP.busy = false; if($("gpSend")) $("gpSend").disabled = false; gameMsg("Not sent: " + (e && e.message ? e.message : "no connection") + ". Nothing was saved. Try again.", true); });
+}
+function gameSentSheet(o, later){
+  var what = {photo:"Photo", file:"File", link:"Link", note:"Note"}[o.kind];
+  openSheet('<div class="sh-k">Proof</div><div class="sh-t any" dir="auto">' + esc(o.n) + '</div><div class="g-st ok"><i aria-hidden="true">\u2713</i><div><span>' + what + ' sent</span><em>' + (later ? "Saved on this device; it goes when the connection is back." : "Just now") + '</em></div></div>' +
+    '<div class="g-st w"><i aria-hidden="true"></i><div><span>The assistant checks it next</span><em>It asks whether this matches the job. You get the reason either way.</em></div></div><button class="gbt" data-gdone="1">Done</button>');
+  GP = null;
+  var b = document.querySelector("#sheet [data-gdone]"); if(b) b.focus({preventScroll:true});
+}
+function gameHowSheet(){
+  openSheet('<div class="sh-k">The game</div><div class="sh-t">How the game works</div><ol class="g-how">' + GAME_HOW.map(function(s){ return '<li>' + esc(s) + '</li>'; }).join("") + '</ol><button class="gbt" data-gdone="1">Close</button>');
+}
+
+document.addEventListener("click", function(ev){
+  var t = ev.target, x;
+  if(!t.closest) return;
+  if(t.closest("#gov")){ gameMomentClose(); return; }
+  if((x = t.closest("[data-gproof]"))){ ev.preventDefault(); gameProofSheet(x.getAttribute("data-gproof")); return; }
+  if((x = t.closest("[data-gk]"))){ gameKind(x.getAttribute("data-gk")); return; }
+  if(t.closest("[data-gsend]")){ gameSend(); return; }
+  if(t.closest("[data-gdone]")){ closeSheet(); return; }
+  if(t.closest("[data-gamehow]")){ gameHowSheet(); return; }
+});
+document.addEventListener("change", function(ev){
+  if(ev.target.id === "gpPhoto") gamePicked(ev.target, "photo");
+  else if(ev.target.id === "gpFile") gamePicked(ev.target, "file");
+});
+document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && $("gov")) gameMomentClose(); });
