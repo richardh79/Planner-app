@@ -212,7 +212,7 @@ function skyFrame(ms){
   if(Date.now() > SKY.busy + 45000) return;                               // left alone for a while: it rests until the next touch
   var calm = Date.now() > SKY.busy, gap = ms - SKY.last;
   if(!skyStill.matches || !calm) SKY.raf = requestAnimationFrame(skyFrame);
-  if($("sheet").classList.contains("on")) return;                         // a form covers it
+  if($("sheet").classList.contains("on")){ SKY.busy = Date.now(); return; }   // a form covers it; it moves again when the form closes
   if(calm && gap < 31) return;                                            // at rest: 30 pictures a second is enough
   var dt = Math.min(.05, Math.max(.001, gap / 1000)), n = SKY.now, to = SKY.to, e = 1 - Math.exp(-dt * 6.5), slow = 1 - Math.exp(-dt * 3);
   SKY.last = ms; if(!skyStill.matches) SKY.t += dt;

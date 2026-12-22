@@ -336,6 +336,11 @@ async function openWith(ctx) {
       ok(await hash() === "#star/work/Papers" && await page.locator("#sFront .s-col").count() > 3, vp.name + ": Papers opens one column per paper");
       await page.click('#sPanel .s-row:has-text("Paper one")'); await page.waitForTimeout(500);
       ok(/Next step/.test(await txt("#sPanel")) && await page.locator('#sPanel [data-stage="p1:1"]').count() === 1, vp.name + ": a paper shows its next step and its stages");
+      if (vp.width < 900) {
+        const was = Object.values(files).join("").length, at = await hash(), g = async () => { const b = await page.locator(".s-grip").boundingBox(); return [b.x + b.width / 2, b.y + 18]; }, two = async ms => { const [x, y] = await g(); await page.mouse.click(x, y); await page.waitForTimeout(ms); await page.mouse.click(x, y); await page.waitForTimeout(600); };
+        for (const ms of [0, 40, 150, 250]) { await two(ms); if (!(await page.evaluate(() => sSheet.open))) { const [x, y] = await g(); await page.mouse.click(x, y); await page.waitForTimeout(600); } }
+        ok(await hash() === at && Object.values(files).join("").length === was, vp.name + ": a double tap on the grip changes nothing and goes nowhere (" + await hash() + ")");
+      }
       ok((await wide()) <= 0, vp.name + ": the open paper has no sideways scroll");
       await shot("star-paper");
       const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);

@@ -550,7 +550,7 @@ function sGestures(st){
     skyWake(); if(!e.isPrimary){ many = Date.now(); SKY.held = false; if(dr && dr.on && !(sWas && sWas.a)) sFocus(sFoc.i, sFoc.today); dr = null; return; }
     if(!e.button) dr = {x:e.clientX, y:e.clientY, a:ang(e), t:Date.now(), v:0, on:false};
   });
-  st.addEventListener("click", function(e){ if(Date.now() - sDragged < 120){ e.preventDefault(); e.stopPropagation(); } }, true);
+  st.addEventListener("click", function(e){ if(Date.now() - sDragged < 120 || Date.now() - sRose < 400){ e.preventDefault(); e.stopPropagation(); } }, true);
   window.addEventListener("pointermove", sMove); window.addEventListener("pointerup", sLift); window.addEventListener("pointercancel", sLift);
   function gone(){
     if(st.isConnected) return false;
@@ -591,7 +591,7 @@ function sGestures(st){
   P.addEventListener("pointerleave", function(e){ if(e.pointerType === "mouse" && sLay.side && !(sWas && sWas.a)) sFocus(null, true); });
   P.addEventListener("pointerdown", function(e){ skyWake(); if(sLay.side || !e.target.closest(".s-grip")) return; gr = {y:e.clientY, h:P.offsetHeight, m:0}; P.setPointerCapture(e.pointerId); });
   P.addEventListener("pointermove", function(e){ if(!gr) return; gr.m = gr.y - e.clientY; if(Math.abs(gr.m) > 6){ P.classList.add("held"); P.style.height = Math.max(110, Math.min(window.innerHeight * .8, gr.h + gr.m)) + "px"; } });
-  function drop(){ if(!gr) return; var m = gr.m; gr = null; P.classList.remove("held"); sDragged = Date.now(); sOpenSheet(Math.abs(m) <= 6 ? !sSheet.open : Math.abs(m) > 40 ? m > 0 : sSheet.open); }
+  function drop(){ if(!gr) return; var m = gr.m; gr = null; P.classList.remove("held"); sDragged = sRose = Date.now(); sOpenSheet(Math.abs(m) <= 6 ? !sSheet.open : Math.abs(m) > 40 ? m > 0 : sSheet.open); }
   P.addEventListener("pointerup", drop); P.addEventListener("pointercancel", drop);
   P.addEventListener("scroll", function(e){ if(!sLay.side && !sSheet.open && sWas && sWas.a && e.target.classList.contains("s-scroll") && e.target.scrollTop > 6) sOpenSheet(true); }, true);
 }
