@@ -145,9 +145,20 @@ function timesOn(dt){
   var c = LS.conf; if(typeof c.lat !== "number" || typeof c.lng !== "number") return null;
   return prayerTimes(dt.getFullYear(), dt.getMonth() + 1, dt.getDate(), c.lat, c.lng, -dt.getTimezoneOffset() / 60, isRamadan(dt));
 }
+/* A time the way people write it ("11 pm", "7:30 a.m.", "7.30", Arabic digits) becomes 23:00 or 07:30. Anything else,
+   a prayer time included, comes back as it was. A bare "11" stays as it is: morning or night is not ours to guess. */
+function timeIn(v){
+  var s = String(v || "").trim().toLowerCase().replace(/[\u0660-\u0669]/g, function(c){ return c.charCodeAt(0) - 0x660; }), m, h;
+  if(!(m = /^(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?|\u0635|\u0645)?$/.exec(s))) return s;
+  h = +m[1];
+  if(m[3]){ if(h < 1 || h > 12) return s; h = h % 12 + (m[3].charAt(0) === "p" || m[3] === "\u0645" ? 12 : 0); }
+  else if(!m[2] && h < 13) return s;
+  if(h > 23 || +(m[2] || 0) > 59) return s;
+  return (h < 10 ? "0" : "") + h + ":" + (m[2] || "00");
+}
 function specMin(spec, pt){
   var s = String(spec || "").trim().toLowerCase(), m;
-  if((m = /^(\d{1,2}):(\d{2})$/.exec(s))) return +m[1] * 60 + +m[2];
+  if((m = /^(\d{1,2}):(\d{2})$/.exec(s))) return +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null;
   if((m = /^([a-z]+)\s*([+-]\s*\d+)?$/.exec(s)) && pt && typeof pt[m[1]] === "number" && !isNaN(pt[m[1]])) return pt[m[1]] + (m[2] ? +m[2].replace(/\s/g, "") : 0);
   return null;
 }

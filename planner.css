@@ -376,3 +376,4 @@ pre.doc{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,C
 .rcpt li.ok{color:var(--ink)} .rcpt li.ok i{background:var(--good);border-color:var(--good);color:var(--on)}
 .rc{font-size:11.5px;color:var(--good);letter-spacing:.5px} .rc s{text-decoration:none;color:var(--line)}
 .rc.n1,.rc.n2{color:var(--warn)}
+.f-bad{margin:-4px 0 12px;padding:8px 10px;border-radius:10px;border:1px solid var(--bad);color:var(--ink);font-size:14px}

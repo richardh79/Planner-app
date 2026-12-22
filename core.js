@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-22.4";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-22.5";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -240,15 +240,22 @@ var WRITES = {
   life:   ["data/life.jsonl",        "Life updated from the "+WHERE],
   file:   ["data/files.jsonl",       "Link filed from the "+WHERE]
 };
+var clashes = 0;      // saves in a row that met another writer
 function flushOnce(){
   if(!token || !queue.length) return Promise.resolve();
   var item = queue[0], w = WRITES[item.kind];
   var p = w ? appendLine(w[0], item.line, w[1])
             : gh("/issues", {method:"POST", body:{title:item.title, body:item.body}});
   return p.then(function(){
-    queue.shift(); put(K.queue,queue);
+    clashes = 0; queue.shift(); put(K.queue,queue);
     return queue.length ? flushOnce() : null;
   }).catch(function(e){
+    /* Another writer (the PC runner, a scheduled job) saved in the same second: read again and retry, up to five times. */
+    if(e && e.status===409 && clashes < 5){
+      clashes++;
+      return new Promise(function(ok){ setTimeout(ok, 400 * clashes + Math.random() * 400); }).then(flushOnce);
+    }
+    clashes = 0;
     if(e && (e.status===422 || e.status===413)){
       /* This write can never succeed (an issue body too long, a file too big).
          Left at the head it would hold back everything behind it, so it is set
