@@ -1,20 +1,21 @@
 /* Planner service worker.
    Shell is cached so the app opens instantly and works with no signal.
    Data is never cached here; it lives in localStorage, written by core.js. */
-var CACHE = "planner-v55";
+var CACHE = "planner-v56";
 var SHELL = [
   "./planner.html",
   "./planner.css?v=10",
-  "./star.css?v=1",
-  "./planner.js?v=19",
+  "./star.css?v=2",
+  "./planner.js?v=20",
   "./life.js?v=1",
-  "./star.js?v=1",
+  "./sky.js?v=1",
+  "./star.js?v=2",
   "./pm.js?v=2",
-  "./core.js?v=27",
+  "./core.js?v=28",
   "./manifest.webmanifest",
   "./desktop.webmanifest",
-  "./icon-192.png",
-  "./icon-512.png"
+  "./star-192.png",
+  "./star-512.png"
 ];
 
 self.addEventListener("install", function(e){
@@ -64,7 +65,7 @@ self.addEventListener("push", function(e){
   try{ d = e.data ? e.data.json() : {}; }catch(err){ d = {title:"Planner", body: e.data ? e.data.text() : ""}; }
   e.waitUntil(self.registration.showNotification(d.title || "Planner", {
     body: d.body || "", tag: d.tag || "planner", renotify: true,
-    icon: "icon-192.png", badge: "icon-192.png", data: {url: d.url || "./"}
+    icon: "star-192.png", badge: "star-192.png", data: {url: d.url || "./"}
   }));
 });
 

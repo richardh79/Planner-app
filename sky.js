@@ -1,0 +1,254 @@
+"use strict";
+/* The scene behind the star page: one full-page 3D drawing on the graphics chip (WebGL, no library).
+   The ten rings of the star run past the edges of the screen, so the whole page is the star; the years in view are
+   bright and the later ones fade into the ground. star.js says what to show (skySet) and reads back where a tile is on
+   the screen (skyAt) and what is under a finger (skyHit). Without WebGL the page still works: names, goal and cards
+   are ordinary page elements placed by the same sums. */
+
+var SKY = {cv:null, gl:null, on:false, t:0, last:0, busy:0, raf:0, each:null, px:0, py:0, tx:0, ty:0, rip:-9, intro:0,
+  now:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
+  to:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
+  kt:null, fold:0, foldTo:0, grow:0,
+  st:[0, 0, 0, 0, 0, 0, 0, 0], gold:[0, 0, 0, 0, 0, 0, 0, 0], year:1};
+var SKY_P = 1700;                                                        // how far the eye is, in screen pixels
+var SKY_LOOK = {
+  dark:{b0:"#1a4a5a", b1:"#040d16", edge:"#0d2838", slab:"#133c50", line:"#b8923f", gold:"#f2c14e", eye:"#0a141e", amb:.50, top:1.12, off:.13, glow:.42, tint:.20},
+  light:{b0:"#f7f1e2", b1:"#cdbf9d", edge:"#f3ebd9", slab:"#c3dad5", line:"#b18a34", gold:"#e3a92c", eye:"#fbf5e6", amb:.66, top:1.0, off:.34, glow:.30, tint:.12},
+  mid:{b0:"#e6d6a8", b1:"#b59a5c", edge:"#ead9a9", slab:"#dcc78d", line:"#6b4d1a", gold:"#d99a1c", eye:"#f5e9c8", amb:.64, top:1.0, off:.34, glow:.28, tint:.12}};
+var skyStill = window.matchMedia ? matchMedia("(prefers-reduced-motion:reduce)") : {matches:false};
+function skyRgb(h){ var n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+
+/* ---------- the shapes ---------- */
+function skyMid(R, q){ var h = R[q + 1] - R[q], a = Math.min(.40, .854 - .146 * R[q] / h - .06); return (R[q] + a * h) / Math.cos(Math.PI / 8); }
+function skyKite(R, k, i){ var a = -90 + 45 * i, m = skyMid(R, k); return [pol(0, 0, R[k], a), pol(0, 0, m, a + 22.5), pol(0, 0, R[k + 1], a), pol(0, 0, m, a - 22.5)]; }
+/* Each corner carries: place (3), which way it faces (3), its tile's middle (2), area, ring, part.
+   Parts: 0 ground slab, 1 gem, 2 small star, 3 gold wheel, 4 gold inlay, 5 the eye. */
+function skyMesh(){
+  var R = sRadii(), V = [];
+  function tri(a, b, c, mid, area, ring, part){
+    var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    var n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
+    var out = n[0] * ((a[0] + b[0] + c[0]) / 3 - mid[0]) + n[1] * ((a[1] + b[1] + c[1]) / 3 - mid[1]) + n[2] * 30 < 0 ? -1 : 1;
+    [a, b, c].forEach(function(p){ V.push(p[0], p[1], p[2], out * n[0] / l, out * n[1] / l, out * n[2] / l, mid[0], mid[1], area, ring, part); });
+  }
+  function at(p, z){ return p.map(function(q){ return [q[0], q[1], z]; }); }
+  function band(lo, hi, mid, area, ring, part){ lo.forEach(function(p, j){ var j2 = (j + 1) % lo.length; tri(p, lo[j2], hi[j2], mid, area, ring, part); tri(p, hi[j2], hi[j], mid, area, ring, part); }); }
+  function lid(p, z, mid, area, ring, part){ var c = [mid[0], mid[1], z]; p.forEach(function(q, j){ tri(c, q, p[(j + 1) % p.length], mid, area, ring, part); }); }
+  function burst(mid, n, r, ri, rot){ var a = []; for(var j = 0; j < n * 2; j++) a.push(pol(mid[0], mid[1], j % 2 ? ri : r, rot + j * 180 / n)); return a; }
+  for(var k = 0; k < 10; k++) for(var i = 0; i < 8; i++){
+    var a = -90 + 45 * i, z = -k * 13, h = R[k + 1] - R[k], u = h / 45, c = pol(0, 0, (R[k] + R[k + 1]) / 2, a), K = skyKite(R, k, i);
+    var f1 = k ? [pol(0, 0, R[k], a), pol(0, 0, skyMid(R, k - 1), a + 22.5), pol(0, 0, R[k], a + 45), pol(0, 0, skyMid(R, k), a + 22.5)] : [pol(0, 0, R[0], a), pol(0, 0, R[0], a + 45), pol(0, 0, skyMid(R, 0), a + 22.5)];
+    var c1 = pol(0, 0, k ? (skyMid(R, k - 1) + skyMid(R, k)) / 2 : R[0] * 1.02, a + 22.5), s1 = shrinkTo(f1, c1, .93);
+    band(at(f1, z - 9), at(s1, z - 1), c1, i, k, 0); lid(at(s1, z - 1), z + 1.5, c1, i, k, 0);
+    var f2 = [pol(0, 0, R[k + 1], a), pol(0, 0, skyMid(R, k), a + 22.5), pol(0, 0, R[k + 1], a + 45)], c2 = [(f2[0][0] + f2[1][0] + f2[2][0]) / 3, (f2[0][1] + f2[1][1] + f2[2][1]) / 3], s2 = shrinkTo(f2, c2, .93);
+    band(at(f2, z - 9), at(s2, z - 2), c2, i, k, 0); lid(at(s2, z - 2), z - 1, c2, i, k, 0);
+    var k1 = shrinkTo(K, c, .98), k2 = shrinkTo(K, c, .90), k3 = shrinkTo(K, c, .56);
+    band(at(k1, z - 9), at(k1, z + 3), c, i, k, 4); band(at(k1, z + 3), at(k2, z + 3.6), c, i, k, 4);
+    band(at(k2, z + 3), at(k3, z + 5 + 9 * Math.min(u, 2.2)), c, i, k, 1); lid(at(k3, z + 5 + 9 * Math.min(u, 2.2)), z + 5 + 9.6 * Math.min(u, 2.2), c, i, k, 1);
+    var b = burst(c, 8, h * .185, h * .1, a), top = z + 6 + 10 * Math.min(u, 2.2);
+    band(at(b, top - 3), at(b, top + 1), c, i, k, 2); lid(at(b, top + 1), top + 5 * Math.min(u, 2.2), c, i, k, 2);
+  }
+  var O = [0, 0], w1 = burst(O, 16, 96, 84, 0), w2 = shrinkTo(w1, O, .95), e1 = burst(O, 24, 80, 80, 0), e2 = burst(O, 24, 75, 75, 0);
+  band(at(w1, -8), at(w1, 12), O, 8, 0, 3); band(at(w1, 12), at(w2, 17), O, 8, 0, 3); band(at(w2, 17), at(shrinkTo(w1, O, .86), 19), O, 8, 0, 3);
+  band(at(e1, 12), at(e1, 23), O, 8, 0, 3); band(at(e1, 23), at(e2, 21), O, 8, 0, 3); lid(at(e2, 20), 20, O, 8, 0, 5);
+  return new Float32Array(V);
+}
+
+/* ---------- the drawing programs ---------- */
+var SKY_BG = "uniform vec2 uRes,uC;uniform vec3 uB0,uB1,uGold,uTint;uniform float uGlow,uGR,uTintA;" +
+  "vec3 ground(vec2 p){float d=distance(p,uC)/length(uRes);vec3 c=mix(uB0,uB1,smoothstep(0.,.62,d));c=mix(c,uTint,uTintA*(1.-smoothstep(.05,.6,d)));" +
+  "float g=distance(p,uC)/uGR;return mix(c,uGold,uGlow*exp(-g*g));}";
+var SKY_VS = "attribute vec3 aP,aN;attribute vec2 aM;attribute vec3 aK;" +
+  "uniform vec2 uView,uAt;uniform float uS,uSpin,uTilt,uYaw,uT,uIntro,uZoom,uOpen,uYear,uRip,uP;uniform vec3 uCol[8];uniform float uSt[8],uAu[8],uLift[8];uniform vec3 uEdge,uSlab,uLine,uGoldV,uEye;" +
+  "varying vec3 vC,vN;varying float vF,vG,vShine;" +
+  "vec3 turn(vec3 p,vec3 x,float a){float c=cos(a),s=sin(a);return p*c+cross(x,p)*s+x*dot(x,p)*(1.-c);}" +
+  "void main(){vec3 p=aP,n=aN;float i=aK.x,k=aK.y,part=aK.z,r=length(aM);int ix=int(min(i,7.)+.5);vec3 a=uCol[ix];" +
+  "bool tile=part==1.||part==2.||part==4.;float mine=1.-step(.5,abs(k+1.-uYear)),st=uSt[ix],lit=0.;" +
+  "vec3 ax=r>1.?vec3(aM/r,0.):vec3(1.,0.,0.);vec3 m=vec3(aM,-k*13.);" +
+  /* tiles come in ring by ring, turning over as they land */
+  "float q=clamp(uIntro*2.4-k*.13-mod(i*3.,8.)*.05,0.,1.);q=1.-pow(1.-q,3.);if(part!=3.&&part!=5.){p=m+turn(p-m,ax,(1.-q)*4.);n=turn(n,ax,(1.-q)*4.);p.xy+=ax.xy*(1.-q)*(160.+r*.8);p.z+=(1.-q)*320.;}" +
+  /* a touch sends a ring of turning tiles outward */
+  "if(tile){float w=(uT-uRip)*620.-r,e=clamp(w/230.,0.,1.);if(e>0.&&e<1.){float f=6.2832*(e*e*(3.-2.*e));p=m+turn(p-m,ax,f);n=turn(n,ax,f);p.z+=sin(e*3.1416)*24.;}" +
+  "p.z+=uLift[ix]*(mine>.5?30.:9.)*(1.-uOpen);p.xy=m.xy+(p.xy-m.xy)*(1.+uLift[ix]*(mine>.5?.10:.0));}" +
+  "p.z+=sin(uT*.9-r*.012+i*.785)*2.4*(1.-uOpen);" +
+  "float sp=uSpin+(part==3.?uT*.12:0.);float c=cos(sp),s=sin(sp);p.xy=mat2(c,s,-s,c)*p.xy;n.xy=mat2(c,s,-s,c)*n.xy;p*=uS;" +
+  "c=cos(uTilt);s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);" +
+  "c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
+  "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);if(w<.12)gl_Position=vec4(2.,2.,2.,1.);" +
+  "vec3 off=mix(uEdge,a,.24);vG=0.;vShine=.35;" +
+  "if(part==0.)vC=uSlab;else if(part==1.){lit=mine*step(.5,st);vC=mix(off,mix(mix(uEdge,a,.6),a,step(1.5,st)),lit);vC=mix(vC,mix(uEdge,a,.6),(1.-step(uYear-1.5,k))*.8);vShine=.4+.6*lit;vG=lit*uLift[ix]*.25;}" +
+  "else if(part==2.){lit=mine*step(.5,st);vC=mix(mix(off,uLine,.5),mix(vec3(1.,.98,.92),uGoldV,uAu[ix]),lit);vG=lit*(.10+.22*uAu[ix]*(.5+.5*sin(uT*2.4+i)));}" +
+  "else if(part==4.){lit=mine*step(.5,st);vC=mix(mix(uEdge,uLine,.55),uGoldV,lit*.9);vG=lit*uLift[ix]*.3;}else if(part==3.){vC=uGoldV;vShine=.9;}else{vC=uEye;vShine=.1;}" +
+  /* light runs out from the goal */
+  "float wave=mod(uT*70.,560.),d=(r-wave)/34.;if(part!=3.&&part!=5.)vG+=.16*exp(-d*d)*(1.-wave/640.)*(1.-uOpen);" +
+  "float out1=max(0.,k-uZoom+1.);vF=k<uZoom-1.?1.:mix(1.,.62*pow(.80,out1-1.),clamp(out1,0.,1.));if(part==3.||part==5.)vF=1.;vF*=mix(1.,k<.5?1.:.34,uOpen)*clamp(q*1.6,0.,1.);vN=n;}";
+/* An open area: a plate that unfolds from its tile, with columns of gems on it. Each corner carries its colour, and
+   when it appears, how far it is from the hub and what it is (0 plain, 1 filled, 2 being worked on, 3 rewarded). */
+var SKY_KV = "attribute vec3 aP,aN,aC,aX;uniform vec2 uView,uAt,uAxis;uniform float uS,uTilt,uYaw,uT,uP,uFold,uGrow;varying vec3 vC,vN;varying float vF,vG,vShine;" +
+  "vec3 turn(vec3 p,vec3 x,float a){float c=cos(a),s=sin(a);return p*c+cross(x,p)*s+x*dot(x,p)*(1.-c);}" +
+  "void main(){vec3 p=aP,n=aN;float q=clamp(uGrow*2.6-aX.x,0.,1.);q=1.-pow(1.-q,3.);if(aX.x>0.)p.z-=(1.-q)*46.;p.z+=26.;" +
+  "float a=(1.-uFold)*1.45;p=turn(p,vec3(uAxis,0.),a)*(.12+.88*uFold);n=turn(n,vec3(uAxis,0.),a);p*=uS;" +
+  "float c=cos(uTilt),s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
+  "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);vC=aC;vN=n;vF=smoothstep(0.,.35,uFold);" +
+  "float d=(aX.y-mod(uT*210.,1100.))/46.;vG=aX.z>.5?.34*exp(-d*d):0.;if(aX.z>1.5&&aX.z<2.5)vG+=.22+.22*sin(uT*3.2);if(aX.z>2.5)vG+=.16+.16*sin(uT*2.1+aX.y);vShine=aX.x>0.?(aX.z>.5?1.:.3):.18;}";
+var SKY_FS = "precision highp float;" + SKY_BG + "varying vec3 vC,vN;varying float vF,vG,vShine;uniform float uAmb,uTop;uniform vec3 uSun;" +
+  "void main(){vec3 n=normalize(vN);float d=max(dot(n,uSun),0.),h=pow(max(dot(n,normalize(uSun+vec3(0.,0.,1.))),0.),42.);" +
+  "vec3 c=vC*(uAmb+(uTop-uAmb)*d)+vec3(1.,.93,.78)*h*vShine*.55+uGold*vG;gl_FragColor=vec4(mix(ground(gl_FragCoord.xy),c,vF),1.);}";
+var SKY_DV = "attribute vec4 aD;uniform vec2 uView,uLook,uAt;uniform float uT,uDpr,uCR;varying float vA;void main(){float z=.35+aD.z*.65;" +
+  "vec2 p=fract(vec2(aD.x+sin(uT*.05+aD.w*6.)*.02,aD.y-uT*.006*z)+uLook*z*.05);gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,.99,1.);gl_PointSize=(3.+9.*z*z)*uDpr;vA=(.25+.75*pow(.5+.5*sin(uT*(.6+aD.w)+aD.w*40.),3.))*z*smoothstep(.9,1.15,distance(p*uView,uAt)/uCR);}";
+var SKY_DF = "precision mediump float;uniform vec3 uDust;varying float vA;void main(){vec2 p=abs(gl_PointCoord-.5)*2.;float s=max(0.,1.-(p.x+p.y)-6.*p.x*p.y);float a=s*vA*.8;gl_FragColor=vec4(uDust*a,a);}";
+var SKY_GV = "attribute vec2 aQ;void main(){gl_Position=vec4(aQ,.999,1.);}";
+var SKY_GF = "precision highp float;" + SKY_BG + "void main(){gl_FragColor=vec4(ground(gl_FragCoord.xy),1.);}";
+
+function skyProg(gl, v, f, at){
+  var p = gl.createProgram();
+  [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function(x){ var s = gl.createShader(x[0]); gl.shaderSource(s, x[1]); gl.compileShader(s); gl.attachShader(p, s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error("shader: " + gl.getShaderInfoLog(s)); });
+  at.forEach(function(n, i){ gl.bindAttribLocation(p, i, n); });
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("program: " + gl.getProgramInfoLog(p));
+  var u = Object.create(null), n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0;
+  for(var i = 0; i < n; i++){ var nm = gl.getActiveUniform(p, i).name; u[nm.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, nm); }
+  return {p:p, u:u};
+}
+function skyBuild(){
+  var gl = SKY.gl, buf = function(d){ var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
+  SKY.tile = skyProg(gl, SKY_VS, SKY_FS, ["aP", "aN", "aM", "aK"]); SKY.dust = skyProg(gl, SKY_DV, SKY_DF, ["aD"]); SKY.kite = skyProg(gl, SKY_KV, SKY_FS, ["aP", "aN", "aC", "aX"]); SKY.back = skyProg(gl, SKY_GV, SKY_GF, ["aQ"]);
+  var m = skyMesh(), d = [], x = 7; for(var i = 0; i < 90 * 4; i++){ x = (x * 16807) % 2147483647; d.push(x / 2147483647); }
+  SKY.n = m.length / 11; SKY.bT = buf(m); SKY.bK = gl.createBuffer(); if(SKY.kt) skyKiteLoad(); SKY.bD = buf(new Float32Array(d)); SKY.bQ = buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
+}
+/* One canvas for the life of the page: it is put back each time the star opens, so graphics contexts never pile up. */
+function skyMount(host){
+  if(!SKY.cv){
+    var c = SKY.cv = document.createElement("canvas"); c.className = "s-sky"; c.setAttribute("aria-hidden", "true");
+    try{ SKY.gl = c.getContext("webgl", {antialias:true, alpha:false, powerPreference:"low-power"}); if(SKY.gl) skyBuild(); }
+    catch(e){ SKY.gl = null; if(window.console) console.warn("The 3D scene is off: " + e.message); }
+    c.addEventListener("webglcontextlost", function(e){ e.preventDefault(); SKY.lost = true; });
+    c.addEventListener("webglcontextrestored", function(){ SKY.lost = false; try{ skyBuild(); }catch(e){ SKY.gl = null; } skyWake(); });
+    document.addEventListener("visibilitychange", function(){ if(!document.hidden) skyWake(); });
+    window.addEventListener("deviceorientation", function(e){ if(e.gamma == null || e.beta == null || !SKY.cv.isConnected) return; SKY.tx = Math.max(-1, Math.min(1, e.gamma / 28)); SKY.ty = Math.max(-1, Math.min(1, (e.beta - 45) / 32)); });
+  }
+  host.insertBefore(SKY.cv, host.firstChild);
+  SKY.fresh = true; SKY.intro = skyStill.matches ? 1 : 0;
+}
+/* The plate and its columns. k: {base, axis, at, s, shape (the plate's corners), c, cols:[{segs, cap, star, c, on, part, gold, dim}],
+   hub:{x, y, pct, c}}, in the 900 by 900 units that star.js draws the names in. */
+function skyMix(a, b, t){ return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function skyKiteLoad(){
+  var gl = SKY.gl, k = SKY.kt, L = SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark, V = [], bx = k.base[0], by = k.base[1], hx = k.hub.x, hy = k.hub.y;
+  var gold = skyRgb(L.gold), edge = skyRgb(L.edge), line = skyRgb(L.line), eye = skyRgb(L.eye), plate = skyMix(edge, skyRgb(k.c), .14), X = [0, 0, 0], col = plate;
+  function tri(a, b, c, m){
+    var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
+    var o = n[0] * ((a[0] + b[0] + c[0]) / 3 - m[0]) + n[1] * ((a[1] + b[1] + c[1]) / 3 - m[1]) + n[2] * 60 < 0 ? -1 : 1;
+    [a, b, c].forEach(function(p){ V.push(p[0] - bx, p[1] - by, p[2], o * n[0] / l, o * n[1] / l, o * n[2] / l, col[0], col[1], col[2], X[0], X[1], X[2]); });
+  }
+  function mid(p){ var m = [0, 0]; p.forEach(function(q){ m[0] += q[0] / p.length; m[1] += q[1] / p.length; }); return m; }
+  function band(p, z, q, y, m){ p.forEach(function(a, i){ var j = (i + 1) % p.length, A = [a[0], a[1], z], B = [p[j][0], p[j][1], z], C = [q[j][0], q[j][1], y], D = [q[i][0], q[i][1], y]; tri(A, B, C, m); tri(A, C, D, m); }); }
+  function lid(p, z, top, m){ p.forEach(function(a, i){ var b = p[(i + 1) % p.length]; tri([m[0], m[1], top], [a[0], a[1], z], [b[0], b[1], z], m); }); }
+  function gem(p, h, c, rim){ var m = mid(p), a = shrinkTo(p, m, .9), b = shrinkTo(p, m, .5); if(rim){ col = rim; band(p, 0, p, h * .35, m); band(p, h * .35, a, h * .4, m); } else { col = c; band(p, 0, a, h * .4, m); } col = c; band(a, h * .4, b, h, m); lid(b, h, h * 1.04, m); }
+  var m0 = mid(k.shape), s1 = shrinkTo(k.shape, m0, .975);
+  col = gold; band(k.shape, -16, k.shape, 0, m0); band(k.shape, 0, s1, 1, m0); col = plate; band(s1, 1, shrinkTo(k.shape, m0, .945), -5, m0); lid(shrinkTo(k.shape, m0, .945), -5, -5, m0);
+  k.cols.forEach(function(q, i){
+    var c = skyRgb(q.c), soft = function(x){ return q.dim ? skyMix(plate, x, .28) : x; };
+    q.segs.forEach(function(g, j){ var m = mid(g), on = j < q.on, now = j === q.on && q.part; X = [.25 + i * .05 + j * .16, Math.hypot(m[0] - hx, m[1] - hy), q.dim ? 0 : on ? 1 : now ? 2 : 0];
+      gem(g, on ? 24 : now ? 17 : 7, soft(on ? c : now ? skyMix(edge, c, .62) : skyMix(edge, c, L.off)), soft(on || now ? gold : skyMix(edge, c, .5))); });
+    var d = mid(q.cap); X = [.95 + i * .05, Math.hypot(d[0] - hx, d[1] - hy), q.gold && !q.dim ? 3 : 0];
+    gem(q.cap, q.gold ? 22 : 9, soft(q.gold ? gold : skyMix(edge, line, .25)), soft(skyMix(edge, line, .9)));
+    col = soft(q.gold ? [1, .97, .86] : skyMix(edge, line, .8)); band(q.star, q.gold ? 20 : 8, q.star, q.gold ? 25 : 11, d); lid(q.star, q.gold ? 25 : 11, q.gold ? 31 : 14, d);
+  });
+  var H = [hx, hy], ring = function(r, a, b){ return [[hx + r * Math.cos(a), hy + r * Math.sin(a)], [hx + r * Math.cos(b), hy + r * Math.sin(b)]]; }, N = 60;
+  X = [.05, 0, 0];
+  for(var i = 0; i < N; i++){
+    var a = (i / N - .25) * 2 * Math.PI, b = ((i + 1) / N - .25) * 2 * Math.PI, on = i < N * (k.hub.pct || 0) / 100, o = ring(80, a, b), q = ring(68, a, b), r = ring(56, a, b), z = on ? 26 : 13; X[2] = on ? 1 : 0; X[1] = i * 18;
+    col = on ? skyRgb(k.hub.c) : skyMix(edge, line, .35); var P = function(e, h){ return [e[0], e[1], h]; };
+    [[o, -5, o, z * .5], [o, z * .5, q, z], [q, z, r, z * .5], [r, z * .5, r, 0]].forEach(function(f){ tri(P(f[0][0], f[1]), P(f[0][1], f[1]), P(f[2][1], f[3]), H); tri(P(f[0][0], f[1]), P(f[2][1], f[3]), P(f[2][0], f[3]), H); });
+    col = eye; X[2] = 0; tri([hx, hy, 4], P(r[0], 4), P(r[1], 4), H);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, SKY.bK); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.DYNAMIC_DRAW); SKY.nK = V.length / 12;
+}
+function skyKiteShow(k, fresh, still){
+  if(!k){ SKY.foldTo = 0; skyWake(); return; }
+  SKY.kt = k; SKY.foldTo = 1; if(fresh) SKY.fold = 0; if(!still) SKY.grow = 0; if(skyStill.matches){ SKY.fold = SKY.grow = 1; }
+  if(SKY.gl && !SKY.lost) skyKiteLoad();
+  skyWake();
+}
+/* Where a place on the open plate is on the screen. */
+function skyKiteAt(x, y, z){
+  var k = SKY.kt, X = (x - k.base[0]) * k.s, Y = (y - k.base[1]) * k.s, Z = ((z || 0) + 26) * k.s, t = skyLean(), w = skyYaw(), y1 = Y * Math.cos(t) - Z * Math.sin(t), z1 = Y * Math.sin(t) + Z * Math.cos(t), x2 = X * Math.cos(w) + z1 * Math.sin(w), f = SKY_P / (SKY_P - (z1 * Math.cos(w) - X * Math.sin(w)));
+  return [k.at[0] + x2 * f, k.at[1] + y1 * f];
+}
+function skyLean(){ return (9 - SKY.py * 7) * Math.PI / 180; }
+/* What to show. Everything glides there; the first call after the page opens is placed at once. */
+function skySet(o){
+  Object.keys(o).forEach(function(k){ if(k in SKY.to) SKY.to[k] = o[k]; else SKY[k] = o[k]; });
+  if("spin" in o){ var d = (o.spin - SKY.now.spin) % 360; SKY.to.spin = SKY.now.spin + (d > 180 ? d - 360 : d < -180 ? d + 360 : d); }
+  if(SKY.fresh || skyStill.matches){ SKY.fresh = false; ["cx", "cy", "s", "spin", "tilt", "zoom", "open"].forEach(function(k){ SKY.now[k] = SKY.to[k]; }); SKY.now.tint = SKY.to.tint.slice(); SKY.now.lift = SKY.to.lift.slice(); }
+  skyWake();
+}
+function skyWake(){ SKY.busy = Date.now() + 2500; if(!SKY.raf) SKY.raf = requestAnimationFrame(skyFrame); }
+function skyRipple(){ if(!skyStill.matches){ SKY.rip = SKY.t; skyWake(); } }
+/* From the star's own plane to the screen: the same sums as the vertex program. */
+function skyAt(x, y, z){
+  var n = SKY.now, a = n.spin * Math.PI / 180, X = (x * Math.cos(a) - y * Math.sin(a)) * n.s, Y = (x * Math.sin(a) + y * Math.cos(a)) * n.s, Z = (z || 0) * n.s;
+  var t = skyTilt(), w = skyYaw(), y1 = Y * Math.cos(t) - Z * Math.sin(t), z1 = Y * Math.sin(t) + Z * Math.cos(t), x2 = X * Math.cos(w) + z1 * Math.sin(w), z2 = z1 * Math.cos(w) - X * Math.sin(w), f = SKY_P / Math.max(200, SKY_P - z2);
+  return [n.cx + x2 * f, n.cy + y1 * f];
+}
+function skyTilt(){ return (SKY.now.tilt - SKY.py * 7) * Math.PI / 180; }
+function skyYaw(){ return SKY.px * 9 * Math.PI / 180; }
+/* "goal", an area's number, or null */
+function skyHit(x, y){
+  var R = sRadii(), c = skyAt(0, 0, 20); if(Math.hypot(x - c[0], (y - c[1]) / Math.cos(skyTilt())) < 92 * SKY.now.s) return "goal";
+  for(var k = 0; k < (SKY.to.open ? 1 : 10); k++) for(var i = 0; i < 8; i++){
+    var p = skyKite(R, k, i).map(function(q){ return skyAt(q[0], q[1], -k * 13 + 4); }), inside = false;
+    for(var a = 0, b = 3; a < 4; b = a++) if((p[a][1] > y) !== (p[b][1] > y) && x < (p[b][0] - p[a][0]) * (y - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) inside = !inside;
+    if(inside) return i;
+  }
+  return null;
+}
+function skyFrame(ms){
+  SKY.raf = 0;
+  if(!SKY.cv.isConnected || document.hidden) return;                      // another page is open: nothing is drawn
+  var calm = Date.now() > SKY.busy, gap = ms - SKY.last;
+  if(!skyStill.matches || !calm) SKY.raf = requestAnimationFrame(skyFrame);
+  if(calm && gap < 31) return;                                            // at rest: 30 pictures a second is enough
+  var dt = Math.min(.05, Math.max(.001, gap / 1000)), n = SKY.now, to = SKY.to, e = 1 - Math.exp(-dt * 6.5), slow = 1 - Math.exp(-dt * 3);
+  SKY.last = ms; if(!skyStill.matches) SKY.t += dt;
+  SKY.intro = Math.min(1, SKY.intro + dt / 1.7);
+  ["cx", "cy", "s", "tilt", "zoom", "open"].forEach(function(k){ n[k] += (to[k] - n[k]) * e; });
+  if(!SKY.held) n.spin += (to.spin - n.spin) * e;
+  for(var i = 0; i < 8; i++) n.lift[i] += (to.lift[i] - n.lift[i]) * e;
+  for(i = 0; i < 3; i++) n.tint[i] += (to.tint[i] - n.tint[i]) * slow;
+  SKY.px += ((skyStill.matches ? 0 : SKY.tx + Math.sin(SKY.t * .31) * .22) - SKY.px) * slow; SKY.py += ((skyStill.matches ? 0 : SKY.ty + Math.cos(SKY.t * .24) * .2) - SKY.py) * slow;
+  SKY.fold += (SKY.foldTo - SKY.fold) * (1 - Math.exp(-dt * (SKY.foldTo ? 5.5 : 9))); if(!SKY.foldTo && SKY.fold < .02) SKY.fold = 0;
+  SKY.grow = Math.min(1, SKY.grow + dt / 1.5);
+  if(SKY.gl && !SKY.lost) skyPaint();
+  if(SKY.each) SKY.each();
+}
+function skyPaint(){
+  var gl = SKY.gl, c = SKY.cv, W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1), n = SKY.now;
+  if(!W || !H) return;
+  if(c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  var L = SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark, gold = skyRgb(L.gold);
+  gl.viewport(0, 0, c.width, c.height); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  function ground(P){
+    gl.useProgram(P.p); gl.uniform2f(P.u.uRes, c.width, c.height); gl.uniform2f(P.u.uC, n.cx * dpr, (H - n.cy) * dpr);
+    gl.uniform3fv(P.u.uB0, skyRgb(L.b0)); gl.uniform3fv(P.u.uB1, skyRgb(L.b1)); gl.uniform3fv(P.u.uGold, gold); gl.uniform3fv(P.u.uTint, n.tint);
+    gl.uniform1f(P.u.uGlow, L.glow); gl.uniform1f(P.u.uGR, 185 * n.s * dpr); gl.uniform1f(P.u.uTintA, L.tint * (1 + n.open));
+  }
+  function bind(b, l, stride){ gl.bindBuffer(gl.ARRAY_BUFFER, b); var o = 0; for(var i = 0; i < 4; i++) if(l[i]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, l[i], gl.FLOAT, false, stride * 4, o * 4); o += l[i]; } else gl.disableVertexAttribArray(i); }
+  var T = SKY.tile, u = T.u; ground(T);
+  gl.uniform2f(u.uView, W, H); gl.uniform2f(u.uAt, n.cx, n.cy); gl.uniform1f(u.uS, n.s); gl.uniform1f(u.uSpin, n.spin * Math.PI / 180); gl.uniform1f(u.uTilt, skyTilt()); gl.uniform1f(u.uYaw, skyYaw());
+  gl.uniform1f(u.uT, SKY.t); gl.uniform1f(u.uRip, SKY.rip); gl.uniform1f(u.uIntro, SKY.intro); gl.uniform1f(u.uZoom, n.zoom); gl.uniform1f(u.uOpen, n.open); gl.uniform1f(u.uYear, SKY.year); gl.uniform1f(u.uP, SKY_P);
+  gl.uniform3fv(u.uCol, [].concat.apply([], LIFE_AREAS.map(function(a){ return skyRgb(a.c); }))); gl.uniform1fv(u.uSt, SKY.st); gl.uniform1fv(u.uAu, SKY.gold); gl.uniform1fv(u.uLift, n.lift);
+  gl.uniform3fv(u.uEdge, skyRgb(L.edge)); gl.uniform3fv(u.uSlab, skyRgb(L.slab)); gl.uniform3fv(u.uLine, skyRgb(L.line)); gl.uniform3fv(u.uGoldV, gold); gl.uniform3fv(u.uEye, skyRgb(L.eye)); gl.uniform1f(u.uAmb, L.amb); gl.uniform1f(u.uTop, L.top);
+  var sx = -.45 + Math.sin(SKY.t * .23) * .3 + SKY.px * .4, sy = -.55 + SKY.py * .3, sz = .78, sl = Math.hypot(sx, sy, sz); gl.uniform3f(u.uSun, sx / sl, sy / sl, sz / sl);
+  bind(SKY.bT, [3, 3, 2, 3], 11); gl.drawArrays(gl.TRIANGLES, 0, SKY.n);
+  if(SKY.kt && SKY.fold > 0){
+    var q = SKY.kt, K = SKY.kite, v = K.u; ground(K); gl.uniform2f(v.uView, W, H); gl.uniform2f(v.uAt, q.at[0], q.at[1]); gl.uniform2f(v.uAxis, q.axis[0], q.axis[1]); gl.uniform1f(v.uS, q.s); gl.uniform1f(v.uTilt, skyLean()); gl.uniform1f(v.uYaw, skyYaw());
+    gl.uniform1f(v.uT, SKY.t); gl.uniform1f(v.uP, SKY_P); gl.uniform1f(v.uFold, SKY.fold); gl.uniform1f(v.uGrow, SKY.grow); gl.uniform1f(v.uAmb, L.amb); gl.uniform1f(v.uTop, L.top); gl.uniform3f(v.uSun, sx / sl, sy / sl, sz / sl);
+    bind(SKY.bK, [3, 3, 3, 3], 12); gl.drawArrays(gl.TRIANGLES, 0, SKY.nK);
+  }
+  ground(SKY.back); bind(SKY.bQ, [2], 2); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  var D = SKY.dust; gl.useProgram(D.p); gl.uniform2f(D.u.uView, W, H); gl.uniform2f(D.u.uLook, -SKY.px, -SKY.py); gl.uniform2f(D.u.uAt, n.cx, n.cy); gl.uniform1f(D.u.uCR, 96 * n.s); gl.uniform1f(D.u.uT, SKY.t); gl.uniform1f(D.u.uDpr, dpr); gl.uniform3fv(D.u.uDust, L === SKY_LOOK.dark ? [1, .9, .66] : skyRgb(L.gold));
+  bind(SKY.bD, [4], 4); gl.drawArrays(gl.POINTS, 0, 90);
+}
