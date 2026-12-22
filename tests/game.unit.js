@@ -25,18 +25,27 @@ eq("rank steps", [0, .029, .03, .149, .15, .449, .45, .799, .80, 1].map(g.gameRa
 eq("rank names", g.GAME_RANKS, ["Stone", "Glass", "Crystal", "Gold", "Crown"]);
 eq("eight areas", g.GAME_AREAS.length, 8);
 
-console.log("== the year");
-eq("no start: the calendar year", g.gameRing("", "2026-12-22"), { n: 1, start: "2026-12-22".slice(0, 4) + "-01-01", end: "2027-01-01" });
-eq("year 1 starts on 1 January of the start year", g.gameRing("2026-12-22", "2026-12-23"), { n: 1, start: "2026-01-01", end: "2027-12-22" });
-eq("the day before the first anniversary is still year 1", g.gameRing("2026-12-22", "2027-12-21").n, 1);
-eq("the anniversary opens year 2", g.gameRing("2026-12-22", "2027-12-22"), { n: 2, start: "2027-12-22", end: "2028-12-22" });
-eq("year 2 holds the day before its end", g.gameRing("2026-12-22", "2028-12-21").n, 2);
-eq("year 3", g.gameRing("2026-12-22", "2028-12-22").n, 3);
-eq("never beyond year 10", g.gameRing("2010-01-05", "2040-01-01").n, 10);
-eq("a start on 29 February moves to 1 March", g.gameRing("2024-02-29", "2025-03-01"), { n: 2, start: "2025-03-01", end: "2026-03-01" });
-eq("a broken start is no start", g.gameRing("soon", "2026-05-05").n, 1);
-eq("a start with a time is read by its day", g.gameRing("2026-12-22T00:17:00.000Z", "2026-12-23").start, "2026-01-01");
-eq("a year edge in the weeks: Sunday opens a week", [g.gWeek("2026-12-27"), g.gWeek("2026-12-26"), g.gWeek("2027-01-02")], ["2026-12-27", "2026-12-20", "2026-12-27"]);
+console.log("== the year: it follows the anniversary of the start");
+const R = (b, d) => g.gameRing(b, d);
+eq("year 1 runs from the start day up to the next anniversary", R("2026-12-22", "2026-12-22"), { n: 1, start: "2026-12-22", end: "2027-12-22" });
+eq("the day before the anniversary is still year 1", R("2026-12-22", "2027-12-21"), { n: 1, start: "2026-12-22", end: "2027-12-22" });
+eq("the day of the anniversary opens year 2", R("2026-12-22", "2027-12-22"), { n: 2, start: "2027-12-22", end: "2028-12-22" });
+eq("a new calendar year changes nothing in year 1", [R("2026-12-22", "2026-12-31"), R("2026-12-22", "2027-01-01"), R("2026-12-22", "2027-01-02")].map((r) => r.n + r.start + r.end), ["12026-12-222027-12-22", "12026-12-222027-12-22", "12026-12-222027-12-22"]);
+eq("a start on 1 January", R("2026-01-01", "2026-12-31"), { n: 1, start: "2026-01-01", end: "2027-01-01" });
+eq("year 2 holds the day before its end", R("2026-12-22", "2028-12-21").n, 2);
+eq("year 3", R("2026-12-22", "2028-12-22").n, 3);
+eq("never beyond year 10", R("2010-01-05", "2040-01-01").n, 10);
+eq("a start on 29 February: the next anniversary is 28 February", [R("2024-02-29", "2025-02-27").n, R("2024-02-29", "2025-02-28")], [1, { n: 2, start: "2025-02-28", end: "2026-02-28" }]);
+eq("and 29 February again when the year has one", [R("2024-02-29", "2028-02-28").n, R("2024-02-29", "2028-02-29")], [4, { n: 5, start: "2028-02-29", end: "2029-02-28" }]);
+eq("a start in the future is year 1", R("2027-05-05", "2026-12-22").n, 1);
+eq("no start: today", R("", "2026-12-22"), { n: 1, start: "2026-12-22", end: "2027-12-22" });
+eq("the start is conf.began when it is a day", g.gameBegan("2026-12-22T00:17:00.000Z", [], "2026-12-30"), "2026-12-22");
+eq("else the day of the oldest life line", g.gameBegan("", [{ at: "2026-12-25T10:00:00Z" }, { at: "2026-12-20T23:00:00Z" }, { at: "junk" }, null], "2026-12-30"), "2026-12-20");
+eq("else today", g.gameBegan("soon", [], "2026-12-30"), "2026-12-30");
+eq("a week: Sunday opens it", [g.gWeek("2026-12-27"), g.gWeek("2026-12-26"), g.gWeek("2027-01-02")], ["2026-12-27", "2026-12-20", "2027-01-02".replace("2027-01-02", "2026-12-27")]);
+const ringB = R("2026-12-22", "2026-12-23");
+let GB = g.gameCompute({ ok: true, ring: ringB, today: "2026-12-23", nodes: [{ ref: "t", area: "health", name: "T", kind: "routine", made: "2026-12-20", done: { "2026-12-20": 1, "2026-12-21": 1, "2026-12-22": 1, "2026-12-23": 1 }, dueFn: () => true }], ev: g.evState([]), ranks: g.gameRanks([]), names });
+near("ticks dated before the start are left out without an error: two ticks over 365 days at half", GB.areas.health.share, 2 * .5 / 365);
 
 console.log("== shares of each kind");
 let G = run([pack("work", 3, 4)]);
@@ -92,7 +101,7 @@ near("a tick on a day that is not due counts nothing", G.areas.health.share, 1 *
 G = run([Object.assign({}, rt, { area: "faith", done: tick("2026-01-01", "2026-01-10") })], [], { today: "2026-01-10" });
 near("faith ticks count in full without proof", G.areas.faith.share, 10 / 365);
 G = run([Object.assign({}, rt, { done: tick("2025-12-20", "2026-01-10"), made: "2026-01-05" })], [], { today: "2026-01-10" });
-near("ticks made before it was added are kept (this year's ten)", G.areas.health.share, 10 * .5 / 365);
+near("ticks made before it was added count for nothing (six ticks over 361 days)", G.areas.health.share, 6 * .5 / 361);
 G = run([Object.assign({}, rt, { made: "2025-01-01", done: tick("2026-01-01", "2026-01-10") })], [], { today: "2026-01-10" });
 near("a routine from an earlier year counts only this year's days", G.areas.health.share, 10 * .5 / 365);
 
@@ -125,14 +134,21 @@ check("the way up in days of ticks is named", G.near && G.near.days > 0 && G.nea
 G = run([full("faith", 5)], [], { today: "2026-01-05" });
 eq("faith needs 11 daily ticks for Glass: 6 more days from 5", G.near.days, 6);
 
-console.log("== an aim not started is left out of the mean");
+console.log("== a thing not started counts at half weight and share 0");
 G = run([stage("work", 0, "far", { frac: 0 }), pack("work", 8, 10)]);
-near("an untouched aim does not pull the area down", G.areas.work.share, .8);
-eq("so Crown is possible", G.areas.work.rank, 4);
+near("one 80% item beside one untouched: .8 / 1.5", G.areas.work.share, .8 / 1.5);
+G = run([1, 2, 3, 4, 5, 6, 7].map((i) => pack("work", 10, 10, "p" + i)).concat([stage("work", 0, "a1", { frac: 0 }), stage("work", 0, "a2", { frac: 0 })]));
+near("seven perfect items with two untouched aims: 7 / 8", G.areas.work.share, .875);
+eq("that is Crown", G.areas.work.rank, 4);
+G = run([stage("know", 1, "f1"), stage("know", 0, "a1", { frac: 0 }), stage("know", 0, "a2", { frac: 0 }), stage("know", 0, "a3", { frac: 0 })]);
+near("one finished item (half counted) beside three untouched: .5 / 2.5", G.areas.know.share, .2);
+eq("that is Crystal", G.areas.know.rank, 2);
+G = run([{ ref: "m", area: "health", name: "M", kind: "measure", frac: null }, pack("health", 10, 10)]);
+near("an item with no share yet counts at half weight too", G.areas.health.share, 1 / 1.5);
 G = run([stage("work", 0, "far", { frac: 0 })]);
 check("an area with only such items has share 0 and still holds something", G.areas.work.n === 1 && G.areas.work.share === 0 && G.areas.work.rank === 0 && G.held.indexOf("work") >= 0, JSON.stringify(G.areas.work.share));
 G = run([stage("work", 0, "far", { frac: .25, step: .25 })]);
-near("an aim past its first stage counts", G.areas.work.share, .125);
+near("an aim past its first stage counts at full weight", G.areas.work.share, .125);
 
 console.log("== the due days are worked out once");
 let calls = 0; const counted = (iso) => { calls++; return true; };

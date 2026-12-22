@@ -552,6 +552,9 @@ async function openWith(ctx, noHandler) {
     ok(phone ? await page.locator(".g-slim").isHidden() : (await page.textContent(".g-slim")).match(/^\S+ ?\d+ stars? earned . Your star: \w+$/) && await page.evaluate(() => document.querySelector("#sDeck").firstElementChild.classList.contains("g-slim")), G(phone ? "the slim line is for the wide screen only" : "one slim line with the stars and the rank sits above Today"));
     const heads = await page.evaluate(() => [].map.call(document.querySelectorAll(".s-gc h3"), h => h.firstChild.textContent.trim()));
     ok(heads.join() === "Your year,Your areas,Waiting for proof", G("Your year, Your areas, Waiting for proof (" + heads + ")"));
+    const yr = await page.evaluate(() => [lifeYear(), GAME.G.ring.n, (document.querySelector(".g-year .s-hj").textContent.match(/\d+/) || [])[0], GAME.G.ring.start, GAME.G.ring.end, SKY.year]);
+    ok(yr[0] === yr[1] && String(yr[1]) === yr[2] && yr[5] === yr[0], G("the year label, lifeYear() and the ring of the rules are the same (" + yr + ")"));
+    ok(yr[3] === day(-30) && yr[4] === day(-30).replace(/^\d{4}/, y => +y + 1), G("year 1 runs from the start day to its next anniversary (" + yr[3] + " to " + yr[4] + ")"));
     ok(/Your star: \w+\./.test(await page.textContent(".g-line")) && (await page.textContent(".g-line")).split(/ and | do/).length < 5, G("the star line names its rank"));
     ok(!(await wideOf(page)) , G("no sideways scroll"));
     /* a second device sees the same ranks and shows nothing */

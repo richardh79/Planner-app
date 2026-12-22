@@ -78,7 +78,7 @@ function gameOf(A){
   var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.note, n.made]; })]);
   if(GAME.key === key && GAME.G) return GAME.G;
   var names = {}; LIFE_AREAS.forEach(function(d){ names[d.k] = d.s; });
-  GAME.G = gameCompute({ok:GAME.ok, ring:gameRing(LS.conf.began, today), today:today, nodes:nodes, ev:GAME.EVS, ranks:GAME.RK, names:names});
+  GAME.G = gameCompute({ok:GAME.ok, ring:gameRing(gameBegan(LS.conf.began, lifeLog, today), today), today:today, nodes:nodes, ev:GAME.EVS, ranks:GAME.RK, names:names});
   GAME.key = key; GAME.A = A;
   return GAME.G;
 }

@@ -25,14 +25,23 @@ function gDow(iso){ var p = iso.split("-"); return new Date(Date.UTC(+p[0], +p[1
 function gWeek(iso){ return gAdd(iso, -gDow(iso)); }          // the Sunday that opens its week
 
 /* ---------- the year ----------
-   The ring is the year lifeYear() counts from conf.began, here by calendar days. Year 1 also takes in what was done earlier in the same calendar
-   year, so a start in December does not begin with an empty year. end is the first day after the ring. */
+   The one place that says which year it is: lifeYear() in star.js reads its n from here, so the label on the page and the
+   ring the rules use cannot disagree. Year n runs from the n-th anniversary of the start to the next one, the start day
+   included and the next anniversary not. An anniversary on 29 February falls on 28 February in a year without one.
+   Work done before the start counts through the projects' steps and the stages, not through ticks. */
+function gLeap(y){ return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0); }
+function gAnn(began, k){ var y = +began.slice(0, 4) + k, md = began.slice(5); if(md === "02-29" && !gLeap(y)) md = "02-28"; return y + "-" + md; }
+/* The start: conf.began, else the day of the oldest line of the life file, else today. lines: the life lines (each may carry "at"). */
+function gameBegan(began, lines, today){
+  if(typeof began === "string" && gIsDay(began.slice(0, 10))) return began.slice(0, 10);
+  var old = "";
+  (lines || []).forEach(function(o){ var d = o && typeof o.at === "string" ? o.at.slice(0, 10) : ""; if(gIsDay(d) && (!old || d < old)) old = d; });
+  return old || today;
+}
 function gameRing(began, today){
-  var b = typeof began === "string" && gIsDay(began.slice(0, 10)) ? began.slice(0, 10) : "";
-  if(!b || !gIsDay(today)){ var y = gIsDay(today) ? +today.slice(0, 4) : new Date().getFullYear(); return {n:1, start:y + "-01-01", end:(y + 1) + "-01-01"}; }
-  var y0 = +b.slice(0, 4), md = b.slice(5), yr = function(k){ return gAdd((y0 + k) + "-" + md, 0); }, n = 1;      // 29 February moves to 1 March
-  while(n < 10 && yr(n) <= today) n++;
-  return {n:n, start:n === 1 ? y0 + "-01-01" : yr(n - 1), end:yr(n)};
+  var b = gIsDay(began) ? began : today, n = 1;
+  while(n < 10 && gAnn(b, n) <= today) n++;
+  return {n:n, start:gAnn(b, n - 1), end:gAnn(b, n)};
 }
 
 /* ---------- cleaning ---------- */
@@ -155,8 +164,7 @@ function gNodeShare(nd, ring, today, full, proof){
    item's schedule (nd.sched) does not. Without a sched nothing is kept. */
 var G_DUE = gO();
 function gDueDays(nd, ring){
-  var made = nd.made || "", first = made && made > ring.start ? made : ring.start;
-  if(first > ring.start){ var early = Object.keys(nd.done || {}).filter(function(d){ return d >= ring.start && d < first; }).sort()[0]; if(early) first = early; }
+  var made = nd.made || "", first = made && made > ring.start ? made : ring.start;      // a tick before the start counts for nothing and is no error
   var key = nd.sched ? nd.ref + "|" + nd.sched + "|" + first + "|" + ring.end : "", hit = key && G_DUE[key];
   if(hit) return hit;
   var list = [], set = gO();
@@ -192,7 +200,8 @@ function gameCompute(inp){
       var b = byRef[nd.ref] || {ok:[], sent:[], no:[]}, r = gNodeShare(nd, ring, today, full, b);
       a.items.push({ref:nd.ref, name:nd.name, kind:nd.kind, share:r.share, half:r.half, note:!!nd.note, proof:b, acts:r.acts});
       if(r.tick) a.tick = (a.tick || 0) + r.tick;
-      if(r.share != null){ sum += r.share; cnt++; }
+      /* a thing with no share yet (not started, or nothing to count) is in the mean at half weight and share 0; the rest weigh 1 */
+      if(r.share != null){ sum += r.share; cnt += 1; } else cnt += .5;
       r.acts.forEach(function(x){ a.acts.push({g:x.g, t:x.t, proof:!!x.proof, ref:nd.ref}); });
       if(nd.kind === "pack") a.stars += Math.max(0, nd.passed || 0);
     });

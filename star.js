@@ -100,7 +100,7 @@ function sUp(){
   if(p.g) return sHash(p.a.k);
   return r[1] ? "#star" : null;
 }
-function lifeYear(){ var b = LS.conf.began ? new Date(LS.conf.began) : null; return b && !isNaN(b) ? Math.max(1, Math.min(10, Math.floor((Date.now() - b) / 31557600000) + 1)) : 1; }
+function lifeYear(){ var t = localDay(); return gameRing(gameBegan(LS.conf.began, lifeLog, t), t).n; }      // one function with the rules' ring (game.js)
 
 /* ---------- the page ---------- */
 function vStar(M){
