@@ -66,13 +66,13 @@ var SKY_VS = "attribute vec3 aP,aN;attribute vec2 aM;attribute vec3 aK;" +
   "bool tile=part==1.||part==2.||part==4.;float mine=1.-step(.5,abs(k+1.-uYear)),st=uSt[ix],lit=0.;" +
   "vec3 ax=r>1.?vec3(aM/r,0.):vec3(1.,0.,0.);vec3 m=vec3(aM,-k*13.);vG=0.;float puff=0.;" +
   "vL=r>1.?vec2(dot(o,aM/r),dot(o,vec2(-aM.y,aM.x)/r))/(r*.17):o/85.;vM=part==0.||part==5.?0.:part==1.?2.:1.;if(part==2.)vM=uAu[ix]*mine;" +
-  /* tiles come in ring by ring, turning over as they land */
-  "float q=clamp(uIntro*2.4-k*.13-mod(i*3.,8.)*.05,0.,1.);q=1.-pow(1.-q,3.);if(part!=3.&&part!=5.){p=m+turn(p-m,ax,(1.-q)*4.);n=turn(n,ax,(1.-q)*4.);p.xy+=ax.xy*(1.-q)*(160.+r*.8);p.z+=(1.-q)*320.;}" +
-  /* a touch sends a ring of turning tiles outward */
-  "if(tile){float w=(uT-uRip)*620.-distance(aM,uRipC),e=clamp(w/230.,0.,1.);puff=sin(e*3.1416)*.3;if(e>0.&&e<1.){float f=6.2832*(e*e*(3.-2.*e));p=m+turn(p-m,ax,f);n=turn(n,ax,f);p.z+=sin(e*3.1416)*24.;}" +
+  /* tiles come in ring by ring and settle flat */
+  "float q=clamp(uIntro*2.4-k*.13-mod(i*3.,8.)*.05,0.,1.);q=1.-pow(1.-q,3.);if(part!=3.&&part!=5.){p.xy+=ax.xy*(1.-q)*(60.+r*.25);p.z-=(1.-q)*60.;}" +
+  /* a touch sends a ring of light outward; nothing turns over */
+  "if(tile){float w=(uT-uRip)*620.-distance(aM,uRipC),e=clamp(w/230.,0.,1.);puff=sin(e*3.1416)*.34;" +
   "p.z+=uLift[ix]*(mine>.5?30.:9.)*(1.-uOpen);p.xy=m.xy+(p.xy-m.xy)*(1.+uLift[ix]*(mine>.5?.10:.0));}" +
   "p.z+=sin(uT*.9-r*.012+i*.785)*2.4*(1.-uOpen);" +
-  "float sp=uSpin+(part==3.?uT*.12:0.);float c=cos(sp),s=sin(sp);p.xy=mat2(c,s,-s,c)*p.xy;n.xy=mat2(c,s,-s,c)*n.xy;vR=part==3.||part==5.?vec2(999.):p.xy;p*=uS;" +
+  "float sp=part==3.?0.:uSpin;float c=cos(sp),s=sin(sp);p.xy=mat2(c,s,-s,c)*p.xy;n.xy=mat2(c,s,-s,c)*n.xy;vR=part==3.||part==5.?vec2(999.):p.xy;p*=uS;" +
   "c=cos(uTilt);s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);" +
   "c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
   "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);if(w<.12)gl_Position=vec4(2.,2.,2.,1.);" +
@@ -88,7 +88,7 @@ var SKY_VS = "attribute vec3 aP,aN;attribute vec2 aM;attribute vec3 aK;" +
 var SKY_KV = "attribute vec3 aP,aN,aC,aX,aL;uniform vec2 uView,uAt,uAxis;uniform float uS,uTilt,uYaw,uT,uP,uFold,uGrow;varying vec3 vC,vN;varying float vF,vG,vShine,vM;varying vec2 vL,vR;" +
   "vec3 turn(vec3 p,vec3 x,float a){float c=cos(a),s=sin(a);return p*c+cross(x,p)*s+x*dot(x,p)*(1.-c);}" +
   "void main(){vec3 p=aP,n=aN;vL=aL.xy;vM=aL.z;vR=vec2(999.);float q=clamp(uGrow*2.6-aX.x,0.,1.);q=1.-pow(1.-q,3.);if(aX.x>0.)p.z-=(1.-q)*46.;p.z+=26.;" +
-  "float a=(1.-uFold)*1.45;p=turn(p,vec3(uAxis,0.),a)*(.12+.88*uFold);n=turn(n,vec3(uAxis,0.),a);p*=uS;" +
+  "float a=(1.-uFold)*.5;p=turn(p,vec3(uAxis,0.),a)*(.12+.88*uFold);n=turn(n,vec3(uAxis,0.),a);p*=uS;" +
   "float c=cos(uTilt),s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
   "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);vC=aC;vN=n;vF=smoothstep(0.,.35,uFold);" +
   "float d=(aX.y-mod(uT*210.,1100.))/46.;vG=aX.z>.5?.34*exp(-d*d):0.;if(aX.z>1.5&&aX.z<2.5)vG+=.22+.22*sin(uT*3.2);if(aX.z>2.5)vG+=.16+.16*sin(uT*2.1+aX.y);vShine=aX.x>0.?(aX.z>.5?1.:.3):.18;}";
@@ -204,7 +204,7 @@ function skySet(o){
   skyWake();
 }
 function skyWake(){ SKY.busy = Date.now() + 2500; if(!SKY.raf) SKY.raf = requestAnimationFrame(skyFrame); }
-/* A ring of turning tiles runs out from the goal, or from one area's gem. */
+/* A ring of light runs out from the goal, or from one area's gem. */
 function skyRipple(i){ if(!skyStill.matches){ SKY.rip = SKY.t; SKY.ripC = i == null ? [0, 0] : skyGem(i); skyWake(); } }
 function skyGem(i){ var R = sRadii(), k = Math.min(SKY.year, 10) - 1; return pol(0, 0, (R[k] + R[k + 1]) / 2, -90 + 45 * i); }
 /* Something is done: its gem flares and throws sparks. */
@@ -213,6 +213,12 @@ function skyCheer(i){
   skyRipple(i); var g = skyGem(i), c = skyAt(g[0], g[1], 20), col = skyRgb(LIFE_AREAS[i].c); SKY.flare = {i:i, t:SKY.t};
   if(SKY.sparks.length > 120) SKY.sparks = [];
   for(var k = 0; k < 34; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 210; SKY.sparks.push({x:c[0], y:c[1], vx:Math.cos(a) * v, vy:Math.sin(a) * v - 60, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
+}
+/* Sparks from any place on the screen. */
+function skyBurst(x, y, col){
+  if(skyStill.matches) return; if(SKY.sparks.length > 120) SKY.sparks = [];
+  for(var k = 0; k < 30; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 230; SKY.sparks.push({x:x, y:y, vx:Math.cos(a) * v, vy:Math.sin(a) * v - 70, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
+  skyWake();
 }
 function skyHalos(gain){
   var out = [], n = SKY.now, k = Math.min(SKY.year, 10) - 1, p, f;
