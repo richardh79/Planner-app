@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-4cvwODnqTM381AcarWsOoeJO7tlFuuYL6b1og7anyG4='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-06d9IxiAxIV9a9Ow9nH4jJfJ2CTLisY5DOaTbp2PVxk='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020">
-<script>(function(){var d=document.documentElement,mq=window.matchMedia&&matchMedia("(prefers-color-scheme: light)");function ch(){var v="auto";try{v=localStorage.getItem("pl.theme")||"auto"}catch(e){}return v==="light"||v==="mid"||v==="dark"?v:"auto"}function eff(){var c=ch();return c==="auto"?(mq&&mq.matches?"light":"dark"):c}function apply(){var t=eff();d.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute("content",t==="light"?"#eeece7":t==="mid"?"#d9c794":"#0b1020")}window.plTheme={get:ch,set:function(v){try{localStorage.setItem("pl.theme",v)}catch(e){}apply()},apply:apply};apply();if(mq){var f=function(){if(ch()==="auto")apply()};mq.addEventListener?mq.addEventListener("change",f):mq.addListener(f)}document.addEventListener("DOMContentLoaded",apply)})();</script>
+<meta name="theme-color" content="#07151f">
+<script>(function(){var d=document.documentElement,mq=window.matchMedia&&matchMedia("(prefers-color-scheme: light)");function ch(){var v="auto";try{v=localStorage.getItem("pl.theme")||"auto"}catch(e){}return v==="light"||v==="mid"||v==="dark"?v:"auto"}function eff(){var c=ch();return c==="auto"?(mq&&mq.matches?"light":"dark"):c}function apply(){var t=eff();d.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute("content",t==="light"?"#eeece7":t==="mid"?"#d9c794":"#07151f")}window.plTheme={get:ch,set:function(v){try{localStorage.setItem("pl.theme",v)}catch(e){}apply()},apply:apply};apply();if(mq){var f=function(){if(ch()==="auto")apply()};mq.addEventListener?mq.addEventListener("change",f):mq.addListener(f)}document.addEventListener("DOMContentLoaded",apply)})();</script>
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="star-192.png">
@@ -13,8 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="planner.css?v=10">
-<link rel="stylesheet" href="star.css?v=2">
+<link rel="stylesheet" href="planner.css?v=11">
+<link rel="stylesheet" href="star.css?v=3">
 <title>Planner</title>
 </head>
 <body>
@@ -31,11 +31,11 @@
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
 <div class="toast" id="toast"></div>
-<script src="core.js?v=28"></script>
+<script src="core.js?v=29"></script>
 <script src="pm.js?v=2"></script>
 <script src="life.js?v=1"></script>
-<script src="sky.js?v=1"></script>
-<script src="star.js?v=2"></script>
-<script src="planner.js?v=20"></script>
+<script src="sky.js?v=2"></script>
+<script src="star.js?v=3"></script>
+<script src="planner.js?v=21"></script>
 </body>
 </html>

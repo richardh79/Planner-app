@@ -11,6 +11,7 @@
 .s-crumb{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:14.5px;min-width:0;flex:1}
 .s-crumb a{color:var(--accent);text-decoration:none;font-weight:600;padding:12px 0}
 .s-crumb i{font-style:normal;color:var(--faint)}.s-crumb b{font-weight:600}
+.low .s-crumb .it,.low .s-crumb i:has(+.it){display:none}
 .s-crumb .s-back{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:9px 15px;white-space:nowrap;margin-right:4px}
 .s-zoom{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);white-space:nowrap}
 .s-zoom button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);text-align:center;font-size:20px;line-height:1}
@@ -20,8 +21,9 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 .starry .wrap{max-width:none;padding:max(8px,env(safe-area-inset-top)) 14px 0}
 .starry .top,.starry .alert.on{position:relative;z-index:4;margin-bottom:6px}
 .starry .s-top{position:relative;z-index:3;margin:0;pointer-events:none}.starry .s-top>*>*,.starry .s-add{pointer-events:auto}
-@media(min-width:900px){.starry .top{flex-wrap:nowrap}.starry .brand{margin-right:0}.starry .asofrow{width:auto;flex:1}.starry .nav{order:2;background:color-mix(in srgb,var(--panel) 72%,transparent)}}
-@media(max-width:899px){.starry .brand,.starry .asofrow{display:none}.starry .top{margin:0}.starry .asofrow:has(.stale){display:flex}}
+@media(min-width:900px){.starry .top{flex-wrap:nowrap}.starry .brand{margin-right:0}.starry .asofrow{width:auto;flex:1}.starry .nav{order:2;background:color-mix(in srgb,var(--panel) 80%,transparent)}}
+@media(max-width:899px){.starry .top{display:block;margin:0}.starry .brand,.starry .asofrow{display:none}.starry .asofrow:has(.stale){display:flex}}
+.starry .s-add{background:linear-gradient(160deg,#ffe39a,#f2c14e 55%,#d39a2c);border-color:#f2c14e;color:#2a1c06}
 .s-crumb,.s-zoom span{text-shadow:0 0 8px var(--bg),0 0 2px var(--bg)}.s-zoom span{color:var(--ink);font-weight:600}
 .s-stage{position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--s-bg);touch-action:none;perspective:1500px;font-family:var(--s-font);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .s-sky{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -29,8 +31,8 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 .s-thread{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .3s}.s-thread.on{opacity:1}
 .s-thread path{fill:none;stroke:var(--a);stroke-width:2;opacity:.55}.s-thread .run{stroke:var(--s-goldi);stroke-width:3;stroke-linecap:round;stroke-dasharray:3 34;opacity:1;animation:s-run 1.3s linear infinite}
 .s-thread circle{fill:var(--s-gold)}@keyframes s-run{to{stroke-dashoffset:-37}}
-.s-goalt{position:absolute;left:0;top:0;border-radius:50%;display:grid;place-items:center;text-align:center;cursor:pointer;color:var(--s-eyet);font-weight:600;line-height:1.25;transition:opacity .3s}
-.s-goalt span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;padding:0 3%}.s-goalt.off{opacity:0;pointer-events:none}.s-goalt:focus-visible{outline:3px solid var(--accent)}
+.s-goalt{position:absolute;left:0;top:0;border-radius:50%;display:grid;place-items:center;text-align:center;cursor:pointer;color:var(--s-eyet);font-weight:600;line-height:1.25;transition:opacity .3s;font-family:Inter,system-ui,sans-serif}
+.s-goalt span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:9;max-height:80%;overflow:hidden;padding:0 7%}.s-goalt.off{opacity:0;pointer-events:none}.s-goalt:focus-visible{outline:3px solid var(--accent)}
 .s-labels{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s .5s}.s-labels.on{opacity:1}
 .s-lab{position:absolute;left:0;top:0;pointer-events:none;touch-action:none;text-decoration:none;text-align:center;color:var(--ink);line-height:1.35;min-width:44px;min-height:44px;max-width:190px;padding:5px 10px;border-radius:14px;
   background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid color-mix(in srgb,var(--a) 45%,transparent);will-change:transform}.s-labels.on .s-lab{pointer-events:auto}
@@ -48,7 +50,7 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 .side .s-panel{right:14px;top:calc(var(--s-y) + 2px);bottom:calc(var(--s-nav) + 12px);width:min(344px,40vw);display:flex;pointer-events:none}.side .s-scroll{width:100%;max-height:100%;height:fit-content;pointer-events:auto}
 .side .s-panel .s-grip,.side .s-panel .s-more{display:none}
 .low .s-panel{left:0;right:0;bottom:var(--s-nav);height:var(--s-card);display:flex;flex-direction:column;transition:height .38s cubic-bezier(.2,.8,.2,1)}
-.low .s-panel.held{transition:none}.low .s-panel.open{height:min(66dvh,var(--s-fit,66dvh),calc(100dvh - var(--s-nav) - var(--s-y) - 8px))}
+.low .s-panel.held{transition:none}.low .s-panel.open{height:min(58dvh,var(--s-fit,58dvh),calc(100dvh - var(--s-nav) - var(--s-y) - 8px))}
 .low .s-scroll{flex:1;min-height:0}
 .low.in .s-panel{background:color-mix(in srgb,var(--panel) 93%,transparent);border-top:1px solid color-mix(in srgb,var(--s-gold) 45%,var(--line));border-radius:22px 22px 0 0;box-shadow:0 -14px 40px var(--shadow)}
 .low.in .s-scroll>.box{background:none;border:0;box-shadow:none;padding:0 16px 16px}.low.in .s-grip{margin-bottom:-8px}
@@ -85,7 +87,8 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 /* with the 3D scene, the plate and its gems are drawn there; the names and the places to tap stay here */
 .gl .s-seg,.gl .s-cap,.gl .s-cap8,.gl .s-kiteb,.gl .s-kitei,.gl .s-hub,.gl .s-rail,.gl .s-arc{display:none}
 .gl .s-kite,.gl .s-tilt,.gl #sFront{transform:none}.gl .s-kite{transition:opacity .2s}.gl .s-kite.on{transform:none;transition:opacity .4s .45s}
-.gl .s-name,.gl .s-sub,.gl .s-txt{paint-order:stroke;stroke:var(--s-edge);stroke-width:5px;stroke-linejoin:round}
+.s-tagb{fill:color-mix(in srgb,var(--bg) 86%,transparent);stroke:color-mix(in srgb,var(--a) 50%,transparent);stroke-width:1.5}.s-col:hover .s-tagb{stroke:var(--s-gold)}
+.gl .s-txt{paint-order:stroke;stroke:var(--s-edge);stroke-width:5px;stroke-linejoin:round}
 @media(prefers-reduced-motion:reduce){.s-new>*,.s-new .s-tod,.s-new .s-ac,.s-thread .run,.s-thread,.s-labels,.s-goalt,.s-panel,.s-kite,.s-tilt,.s-seg,.s-seg.now{transition:none!important;animation:none!important}}
 
 /* the panel */

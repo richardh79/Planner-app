@@ -346,7 +346,7 @@ async function openWith(ctx) {
       const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);
       ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
       ok(await page.evaluate(() => typeof cFilter === "undefined" || !cFilter), vp.name + ": using the star leaves the Projects filter alone");
-      await page.mouse.move(12, 250);
+      await page.mouse.move(12, 180);
       const lv = []; for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 200); await page.waitForTimeout(900); lv.push(await hash()); }
       ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");
       await page.goto(base + "#star/work/Papers"); await page.waitForTimeout(900);
@@ -367,6 +367,10 @@ async function openWith(ctx) {
       await page.fill("#lfN", "Learn to sail"); await page.selectOption("#lfK", "aim"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
       ok(wrote("data/life.jsonl", /"n":"Learn to sail","area":"own","kind":"aim"/) && /Learn to sail/.test(await txt("#sPanel")), vp.name + ": an aim added in an empty area is saved and shown");
       const last = re => { const l = files["data/life.jsonl"].trim().split("\n").filter(s => re.test(s)); return l.length ? JSON.parse(l[l.length - 1]) : {}; };
+      await page.goto(base + "#today"); await page.waitForTimeout(400);
+      ok(/Your day/.test(await txt("#main")) && await page.locator('.day [data-lifetick="walk"], .early [data-lifetick="walk"]').count() === 1, vp.name + ": Today shows the routine on the line of the day");
+      { const n0 = files["data/life.jsonl"].length; await page.evaluate(() => document.querySelectorAll(".early").forEach(e => { e.open = true; })); await page.click('[data-lifetick="walk"]'); await page.waitForTimeout(700); ok(files["data/life.jsonl"].length > n0, vp.name + ": a routine is ticked from Today"); }
+      ok(await page.locator("#nav svg").count() === 6 && await page.locator('#nav [aria-current="page"]').count() === 1, vp.name + ": six places in the bar, each with its sign");
       await page.goto(base + "#star/know"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
       await page.fill("#lfN", "Test day"); await page.selectOption("#lfK", "event"); await page.fill("#lfD", day(5)); await page.fill("#lfS", "10:00"); await page.check("#lfR"); await page.fill("#lfAl", "whenever");
       await page.click("[data-lifesave]"); await page.waitForTimeout(200); ok(await page.locator("#lfAl").isVisible(), vp.name + ": a reminder time it cannot read is refused");

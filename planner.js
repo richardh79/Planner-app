@@ -276,8 +276,11 @@ function route(){ var h = location.hash.replace(/^#/, ""); return h || "star"; }
 function plNav(M){
   var r = route().split("/")[0], n = countFor(M.D);
   var tab = {star:"star", today:"today", projects:"projects", p:"projects", t:"projects", week:"week", you:"you", decisions:"you", more:"more"}[r] || "today";
+  var ic = {star:"M12 2.5 14.2 6.7 18.7 5.3 17.3 9.8 21.5 12 17.3 14.2 18.7 18.7 14.2 17.3 12 21.5 9.8 17.3 5.3 18.7 6.7 14.2 2.5 12 6.7 9.8 5.3 5.3 9.8 6.7Z", today:"M12 7.5V12l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
+    projects:"M12 3 20 10 12 21 4 10ZM4 10H20M12 3 9 10 12 21 15 10Z", week:"M4 6H20V20H4ZM4 10.5H20M8 3.5V7M16 3.5V7", you:"M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 21h4", more:"M4 7H20M4 12H20M4 17H20"};
+  document.querySelector(".brand").innerHTML = '<span class="app">Planner</span><span class="pg">' + {star:"Star", today:"Today", projects:"Projects", week:"Week", you:"For you", more:"More"}[tab] + '</span>';
   $("nav").innerHTML = [["star","Star"],["today","Today"],["projects","Projects"],["week","Week"],["you","For you"],["more","More"]].map(function(x){
-    return '<a href="#' + x[0] + '" class="' + (tab === x[0] ? "on" : "") + '">' + x[1] + (x[0] === "you" && n ? '<span class="n">' + n + '</span>' : "") + '</a>';
+    return '<a href="#' + x[0] + '" class="' + (tab === x[0] ? "on" : "") + '"' + (tab === x[0] ? ' aria-current="page"' : "") + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ic[x[0]] + '"/></svg>' + x[1] + (x[0] === "you" && n ? '<span class="n">' + n + '</span>' : "") + '</a>';
   }).join("");
   /* The Brief carries a heartbeat ("beat") that moves at least every 30 minutes while the PC is on,
      so only a gap longer than that means the PC is not feeding the app. */
@@ -311,7 +314,7 @@ function drow(d, withProject){
   var by = d.detail && d.detail.by ? (d.detail.by < localDay() ? "was " : "by ") + fmtS(d.detail.by) :
            d.detail && d.detail.raised ? "asked " + ago(d.detail.raised) : "";
   return '<button class="drow" data-d="' + esc(d.q) + '"><span class="mark k-' + d.kind + '">' + mk + '</span>' +
-    '<span style="min-width:0"><span class="dlab any">' + esc(d.kind === "date" ? d.text : bareList(d.text) ? dQuestion(d) : dLabel(d.text, d.detail && d.detail.label)) + '</span>' +
+    '<span style="min-width:0"><span class="dlab any">' + esc(d.kind === "date" ? d.text : bareList(d.text) ? dQuestion(d) : d.text && String(d.text).length <= 220 ? plCap(String(d.text).replace(/\s+/g, " ").trim()) : dLabel(d.text, d.detail && d.detail.label)) + '</span>' +
     (withProject ? '<br><span class="dsub any">' + esc(d.project) + '</span>' : "") + '</span>' +
     '<span class="dright">' + esc(by) + ' ›</span></button>';
 }
@@ -408,6 +411,22 @@ function waitingOthers(M){
 }
 
 /* ---------- Today ---------- */
+function areaC(k){ var a = LIFE_AREAS.filter(function(z){ return z.k === k; })[0]; return a ? a.c : "var(--neutral)"; }
+/* One line of time for the day: prayers, routines, events and work blocks. What is behind him folds away. */
+function dayLine(cur, t){
+  var now = new Date(), rows = (board.week[now.getDay()] || []).map(function(b, i){
+    var who = planned(localDay(), i), th = who ? T(who) : null, on = cur && cur.i === i, past = b[5] <= t && b[5] > b[4];
+    return {at:b[4], past:past, h:'<div class="dl' + (past ? " past" : "") + (on ? " live" : "") + '" style="--a:var(' + cssVar(b[3], "--neutral") + ')"><span class="tm">' + (/\d/.test(b[0]) ? hm(b[4]) : "") + '</span><span class="rail"></span><button class="bd" data-blk="' + now.getDay() + ":" + i + '"><b class="any">' + esc(b[1]) + '</b>' +
+      '<small class="any' + (b[6] && !th ? " empty" : "") + '">' + (b[5] > b[4] ? "until " + hm(b[5]) + " · " : "") + esc(th ? th.n : b[6] ? "tap to put a project on it" : b[2] || "") + '</small></button></div>'};
+  }).concat(lifeToday().map(function(x){
+    var live = !x.done && x.from != null && x.from <= t && t < (x.to != null ? x.to : x.from + 20), past = x.from != null && !live && (x.to != null ? x.to : x.from + 20) <= t;
+    return {at:x.from == null ? 1441 : x.from, past:(past || x.done) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>until ' + hm(x.to) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' +
+      '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button></div>'};
+  })).sort(function(p, q){ return p.at - q.at; });
+  var old = rows.filter(function(r){ return r.past; }), ahead = rows.filter(function(r){ return !r.past; }), join = function(l){ return '<div class="day">' + l.map(function(r){ return r.h; }).join("") + '</div>'; };
+  if(!rows.length) return '<p class="empty">Nothing on today.</p>';
+  return (ahead.length ? join(ahead) : '<p class="empty">Everything for today is behind you.</p>') + (old.length ? '<details class="early"' + (vToday.early ? " open" : "") + '><summary>Earlier today · ' + old.length + '</summary>' + join(old) + '</details>' : "");
+}
 function vToday(M){
   var now = new Date(), cur = curBlock(), nx = nextBlock(), t = nowMin(), html = "";
   var dayName = now.toLocaleDateString("en-GB", {weekday:"long", day:"numeric", month:"long"});
@@ -417,8 +436,10 @@ function vToday(M){
       '<div class="s">' + dur(cur.b[5] - t) + ' left' + (th ? ' · on it: ' + esc(th.n) : cur.b[6] ? ' · no project on this block' : (cur.b[2] ? " · " + esc(cur.b[2]) : "")) +
       (nx ? ' · then ' + hm(nx[4]) + ' ' + esc(nx[1]) : "") + '</div></div>';
   } else {
-    html += '<div class="now"><div class="k">' + esc(dayName) + '</div><div class="t">Off the clock</div><div class="s">' +
-      (nx ? 'Next: ' + hm(nx[4]) + ' ' + esc(nx[1]) : "Nothing else on the timetable today") + '</div></div>';
+    var L = lifeToday(), lv = L.filter(function(x){ return !x.done && x.from != null && x.to != null && x.from <= t && t < x.to && x.to - x.from <= 300; })[0];
+    var ln = L.filter(function(x){ return !x.done && x.from != null && x.from > t; })[0], nl = ln && (!nx || ln.from <= nx[4]) ? hm(ln.from) + " " + ln.it.n : nx ? hm(nx[4]) + " " + nx[1] : "";
+    html += '<div class="now"' + (lv ? ' style="--a:' + areaC(lv.it.area) + '"' : "") + '><div class="k">' + esc(dayName) + (lv ? " · now" : "") + '</div><div class="t any">' + (lv ? esc(lv.it.n) : "Free time") + '</div><div class="s">' +
+      (lv ? dur(lv.to - t) + " left" + (nl ? " · then " + esc(nl) : "") : nl ? "Next: " + esc(nl) : "Nothing else today") + '</div></div>';
   }
   var rb = PORT && PORT.richard;
   if(rb && rb.lines && rb.lines.length && Date.now() - new Date(rb.at).getTime() < 5 * 3600000){   /* an old brief is noise */
@@ -428,6 +449,7 @@ function vToday(M){
   var top = M.D.filter(function(d){ return !d.later; }), n = top.length;
   var left = '<div class="box needs"><h3>For you · ' + n + (n > 3 ? '<a href="#you">all ›</a>' : "") + '</h3>' +
     (n ? top.slice(0, 3).map(function(d){ return drow(d, true); }).join("") : '<p class="empty">Nothing waits on you.</p>') + '</div>';
+  left += '<div class="box" style="margin-top:10px"><h3>Your day<a href="#week">week ›</a></h3>' + dayLine(cur, t) + '</div>';
   var run = workedToday(M.projects.filter(function(x){ return !isClosed(x); }));
   left += '<div class="box" style="margin-top:10px"><h3>Working today · ' + run.length + '</h3>' + (run.length ? run.map(function(x){
     var w = x.p.window, st = shortStatus(x);
@@ -445,13 +467,6 @@ function vToday(M){
         (v != null ? ' <span class="dsub">' + v + '%</span>' : "") + '<br><span class="dsub">' + esc(LIGHT[x.light] || "") +
         (x.t.next ? ' · ' + esc(x.t.next) : "") + (x.t.heard ? ' · ' + esc(ago(x.t.heard)) : "") + '</span></span></a>'; }).join("") :
       '<p class="empty">No project window is open on the PC.</p>') + '</div>';
-  var day = board.week[now.getDay()] || [];
-  left += '<div class="box" style="margin-top:10px"><h3>Today\'s blocks<a href="#week">week ›</a></h3>' + (day.length ? day.map(function(b, i){
-    var who = planned(localDay(), i), th2 = who ? T(who) : null, past = b[5] <= t && b[5] > b[4], isCur = cur && cur.i === i;
-    return '<button class="blk' + (past ? " past" : "") + (isCur ? " cur" : "") + '" data-blk="' + now.getDay() + ':' + i + '"><span class="tm">' + esc(b[0]) + '</span>' +
-      '<span class="bd" style="--a:var(' + cssVar(b[3], "--neutral") + ')"><span class="bn any">' + esc(b[1]) + '</span><br>' +
-      '<span class="bp any' + (b[6] && !th2 ? " empty" : "") + '">' + esc(th2 ? th2.n : b[6] ? "Empty: tap to put a project on it" : (b[2] || "")) + '</span></span></button>';
-  }).join("") : '<p class="empty">No blocks today.</p>') + '</div>';
   var right = "";
   var late = M.projects.filter(function(x){ return x.late && !isClosed(x) && !standOf(x).rest; });
   var soon = M.projects.filter(function(x){ var d = recOf(x).dates || {}; return d.due && dd(d.due, localDay()) >= 0 && dd(d.due, localDay()) <= 7 && !isClosed(x); });
@@ -679,17 +694,24 @@ function vPath(M, tid){
 }
 
 /* ---------- Week ---------- */
+function weekLife(ds){
+  var day = new Date(ds + "T12:00:00"), pt = timesOn(day);
+  return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ var f = specMin(it.start, pt), e = specMin(it.end, pt); return dueOn(it, day) && (it.kind === "event" || (f != null && e != null && e - f <= 300)); })
+    .map(function(it){
+      var f = specMin(it.start, pt), e = specMin(it.end, pt);
+      return {at:f || 0, h:'<a class="wb life' + (it.kind === "event" ? " event" : "") + '" style="--a:' + areaC(it.area) + '" href="' + sHash(it.area, it.group || it.n, it.id) + '"><div class="tm">' + (f != null ? hm(f) + (e != null ? "–" + hm(e) : "") : "All day") + '</div><div class="bn any" dir="auto">' + esc(it.n) + '</div></a>'}; });
+}
 function vWeek(){
   var tdy = new Date().getDay(), html = '<div class="days">';
-  FULL.forEach(function(n, d){ html += '<button data-wday="' + d + '" class="' + (d === weekDay ? "on " : "") + (d === tdy ? "today" : "") + '">' + n.slice(0, 3) + ' ' + esc(fmtS(thisWeekDate(d)).split(" ")[0]) + '</button>'; });
+  FULL.forEach(function(n, d){ html += '<button data-wday="' + d + '" class="' + (d === weekDay ? "on " : "") + (d === tdy ? "today" : "") + '">' + n.slice(0, 3) + '<b>' + esc(fmtS(thisWeekDate(d)).split(" ")[0]) + '</b></button>'; });
   html += '</div><div class="week">';
   for(var d = 0; d < 7; d++){
     var ds = thisWeekDate(d), blocks = board.week[d] || [];
     html += '<div class="wd' + (d === weekDay ? " show" : "") + (d === tdy ? " today" : "") + '"><h4>' + esc(FULL[d]) + ' ' + esc(fmtS(ds)) + '</h4>' + blocks.map(function(b, i){
       var who = planned(ds, i), th = who ? T(who) : null;
-      return '<button class="wb' + (b[8] && b[8].once ? " once" : "") + '" style="--a:var(' + cssVar(b[3], "--neutral") + ')" data-blk="' + d + ':' + i + '"><div class="tm">' + esc(b[0]) + '</div>' +
-        '<div class="bn any">' + esc(b[1]) + '</div><div class="bp any' + (b[6] && !th ? " empty" : "") + '">' + esc(th ? th.n : b[6] ? "Empty" : (b[2] || "")) + '</div></button>';
-    }).join("") + '<button class="wadd" data-addblk="' + d + '">+ Add</button></div>';
+      return {at:b[4], h:'<button class="wb' + (b[8] && b[8].once ? " once" : "") + '" style="--a:var(' + cssVar(b[3], "--neutral") + ')" data-blk="' + d + ':' + i + '"><div class="tm">' + esc(b[0]) + '</div>' +
+        '<div class="bn any">' + esc(b[1]) + '</div><div class="bp any' + (b[6] && !th ? " empty" : "") + '">' + esc(th ? th.n : b[6] ? "Empty" : (b[2] || "")) + '</div></button>'};
+    }).concat(weekLife(ds)).sort(function(p, q){ return p.at - q.at; }).map(function(r){ return r.h; }).join("") + '<button class="wadd" data-addblk="' + d + '">+ Add</button></div>';
   }
   html += '</div>';
   var dr = drifting();
