@@ -326,9 +326,9 @@ async function openWith(ctx) {
         const at = await page.evaluate(() => { const d = document.querySelector("#sDeck"); return Math.round(d.scrollLeft / (d.querySelector(".s-tod").offsetWidth + 10)); });
         ok(await foc() === "false,0,180" && at === 1 && await hash() === "", vp.name + ": turning the star by hand brings the card of the area at the bottom (" + [await foc(), at] + ")");
         await page.evaluate(() => { document.querySelector("#sDeck").scrollLeft = 0; }); await page.waitForTimeout(500);
-        await page.click(".s-more"); await page.waitForTimeout(500); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": All of today opens the list over the star");
+        await page.dblclick(".s-more"); await page.waitForTimeout(700); ok(await hash() === "", vp.name + ": a double tap on All of today opens nothing else"); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": All of today opens the list over the star");
         await page.click(".s-grip"); await page.waitForTimeout(500); ok(!(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open"))), vp.name + ": the grip closes it again");
-      } else { await page.hover('.s-ac[data-f="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
+      } else { await page.hover('.s-ac[data-fa="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
       await page.waitForTimeout(700); const tile = await page.evaluate(() => { const R = sRadii(), q = pol(0, 0, (R[0] + R[1]) / 2, -90); return skyAt(q[0], q[1], 8); });
       await page.mouse.click(tile[0], tile[1]); await page.waitForTimeout(1100);
       ok(await hash() === "#star/work" && /Papers/.test(await txt("#sFront")), vp.name + ": the Work tile opens Work with its kinds");
@@ -340,6 +340,7 @@ async function openWith(ctx) {
       await shot("star-paper");
       const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);
       ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
+      ok(await page.evaluate(() => typeof cFilter === "undefined" || !cFilter), vp.name + ": using the star leaves the Projects filter alone");
       await page.mouse.move(12, 250);
       const lv = []; for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 200); await page.waitForTimeout(900); lv.push(await hash()); }
       ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");

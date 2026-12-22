@@ -116,18 +116,20 @@ function skyBuild(){
   var m = skyMesh(), d = [], x = 7; for(var i = 0; i < 90 * 4; i++){ x = (x * 16807) % 2147483647; d.push(x / 2147483647); }
   SKY.n = m.length / 11; SKY.bT = buf(m); SKY.bK = gl.createBuffer(); if(SKY.kt) skyKiteLoad(); SKY.bD = buf(new Float32Array(d)); SKY.bQ = buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
 }
+function skyOk(){ return !!SKY.gl && !SKY.lost; }
 /* One canvas for the life of the page: it is put back each time the star opens, so graphics contexts never pile up. */
 function skyMount(host){
   if(!SKY.cv){
     var c = SKY.cv = document.createElement("canvas"); c.className = "s-sky"; c.setAttribute("aria-hidden", "true");
     try{ SKY.gl = c.getContext("webgl", {antialias:true, alpha:false, powerPreference:"low-power"}); if(SKY.gl) skyBuild(); }
     catch(e){ SKY.gl = null; if(window.console) console.warn("The 3D scene is off: " + e.message); }
-    c.addEventListener("webglcontextlost", function(e){ e.preventDefault(); SKY.lost = true; });
-    c.addEventListener("webglcontextrestored", function(){ SKY.lost = false; try{ skyBuild(); }catch(e){ SKY.gl = null; } skyWake(); });
+    c.addEventListener("webglcontextlost", function(e){ e.preventDefault(); SKY.lost = true; sRedraw(); });
+    c.addEventListener("webglcontextrestored", function(){ SKY.lost = false; try{ skyBuild(); }catch(e){ SKY.gl = null; } sRedraw(); skyWake(); });
     document.addEventListener("visibilitychange", function(){ if(!document.hidden) skyWake(); });
     window.addEventListener("deviceorientation", function(e){ if(e.gamma == null || e.beta == null || !SKY.cv.isConnected) return; SKY.tx = Math.max(-1, Math.min(1, e.gamma / 28)); SKY.ty = Math.max(-1, Math.min(1, (e.beta - 45) / 32)); });
   }
   host.insertBefore(SKY.cv, host.firstChild);
+  SKY.kt = null; SKY.fold = SKY.foldTo = 0; SKY.held = false;
   SKY.fresh = true; SKY.intro = skyStill.matches ? 1 : 0;
 }
 /* The plate and its columns. k: {base, axis, at, s, shape (the plate's corners), c, cols:[{segs, cap, star, c, on, part, gold, dim}],
@@ -168,7 +170,7 @@ function skyKiteLoad(){
 function skyKiteShow(k, fresh, still){
   if(!k){ SKY.foldTo = 0; skyWake(); return; }
   SKY.kt = k; SKY.foldTo = 1; if(fresh) SKY.fold = 0; if(!still) SKY.grow = 0; if(skyStill.matches){ SKY.fold = SKY.grow = 1; }
-  if(SKY.gl && !SKY.lost) skyKiteLoad();
+  if(skyOk()) skyKiteLoad();
   skyWake();
 }
 /* Where a place on the open plate is on the screen. */
@@ -207,8 +209,10 @@ function skyHit(x, y){
 function skyFrame(ms){
   SKY.raf = 0;
   if(!SKY.cv.isConnected || document.hidden) return;                      // another page is open: nothing is drawn
+  if(Date.now() > SKY.busy + 45000) return;                               // left alone for a while: it rests until the next touch
   var calm = Date.now() > SKY.busy, gap = ms - SKY.last;
   if(!skyStill.matches || !calm) SKY.raf = requestAnimationFrame(skyFrame);
+  if($("sheet").classList.contains("on")) return;                         // a form covers it
   if(calm && gap < 31) return;                                            // at rest: 30 pictures a second is enough
   var dt = Math.min(.05, Math.max(.001, gap / 1000)), n = SKY.now, to = SKY.to, e = 1 - Math.exp(-dt * 6.5), slow = 1 - Math.exp(-dt * 3);
   SKY.last = ms; if(!skyStill.matches) SKY.t += dt;
@@ -220,7 +224,7 @@ function skyFrame(ms){
   SKY.px += ((skyStill.matches ? 0 : SKY.tx + Math.sin(SKY.t * .31) * .22) - SKY.px) * slow; SKY.py += ((skyStill.matches ? 0 : SKY.ty + Math.cos(SKY.t * .24) * .2) - SKY.py) * slow;
   SKY.fold += (SKY.foldTo - SKY.fold) * (1 - Math.exp(-dt * (SKY.foldTo ? 5.5 : 9))); if(!SKY.foldTo && SKY.fold < .02) SKY.fold = 0;
   SKY.grow = Math.min(1, SKY.grow + dt / 1.5);
-  if(SKY.gl && !SKY.lost) skyPaint();
+  if(skyOk()) skyPaint();
   if(SKY.each) SKY.each();
 }
 function skyPaint(){

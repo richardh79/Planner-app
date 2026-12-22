@@ -8,7 +8,7 @@
 
 var SR = [1.45, 1.38, 1.33, 1.30, 1.27, 1.25, 1.23, 1.21, 1.2, 1.19];      // ring growth
 var sZoom = Math.max(1, Math.min(10, +getRaw("pl.syears") || 1)), sWas = null, sSig = "", sCool = 0;
-var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sEndAt = 0, sEndXY = null;
+var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sEndAt = 0, sEndXY = null, sRose = 0, sSettle = 0;
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -106,7 +106,7 @@ function lifeYear(){ var b = LS.conf.began ? new Date(LS.conf.began) : null; ret
 function vStar(M){
   var main = $("main"), A = starModel(M), p = sPlace(A), fresh = !$("sStage");
   if(fresh){
-    main.innerHTML = '<div class="s-page" id="sPage"><div class="s-stage" id="sStage"><svg class="s-thread" id="sThread" aria-hidden="true"><path/><path class="run"/><circle r="4"/></svg><div class="s-goalt" id="sGoal" data-goal="1" role="button" tabindex="0"><span dir="auto"></span></div><div class="s-labels" id="sLabels"></div><div class="s-kite" id="sKite"><div class="s-tilt" id="sTilt"><svg id="sBack" viewBox="0 0 900 900"></svg><svg id="sFront" viewBox="0 0 900 900"></svg></div></div></div>' +
+    main.innerHTML = '<div class="s-page" id="sPage"><div class="s-stage" id="sStage"><svg class="s-flat" id="sFlat" aria-hidden="true"></svg><svg class="s-thread" id="sThread" aria-hidden="true"><path/><path class="run"/><circle r="4"/></svg><div class="s-goalt" id="sGoal" data-goal="1" role="button" tabindex="0"><span dir="auto"></span></div><div class="s-labels" id="sLabels"></div><div class="s-kite" id="sKite"><div class="s-tilt" id="sTilt"><svg id="sBack" viewBox="0 0 900 900"></svg><svg id="sFront" viewBox="0 0 900 900"></svg></div></div></div>' +
       '<div class="s-top" id="sTop"><div class="s-crumb" id="sCrumb"></div><div class="s-zoom" id="sZoom"><button data-sz="-1" aria-label="Fewer years">−</button><span id="sYr"></span><button data-sz="1" aria-label="More years">+</button></div><button class="btn pri s-add" data-addtab="todo">Add</button></div><div class="s-panel" id="sPanel"></div></div>';
     sWas = null; sSig = ""; sFoc = {i:null, today:true}; sPanel.was = null;
     skyMount($("sStage")); SKY.each = sTick;
@@ -135,7 +135,7 @@ function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 function sMeasure(p, W, H){
   var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, side = W >= 900 || W > H * 1.15, y = Math.round($("sTop").getBoundingClientRect().bottom) + 4, card = side ? 0 : p.a ? 168 : 186;
   sLay = {side:side, y:y, W:side ? W - Math.min(372, W * .42) : W, H:Math.max(180, H - y - low - card - (side ? 12 : 4)), full:W};
-  var P = $("sPage"); P.classList.toggle("side", side); P.classList.toggle("low", !side); P.classList.toggle("in", !!p.a); P.classList.toggle("gl", !!SKY.gl);
+  var P = $("sPage"); P.classList.toggle("side", side); P.classList.toggle("low", !side); P.classList.toggle("in", !!p.a); P.classList.toggle("gl", skyOk());
   P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); P.style.setProperty("--s-card", card + "px");
 }
 function sCrumb(p){
@@ -167,13 +167,23 @@ function sDrawStar(A, p){
   var L = $("sLabels"); L.classList.toggle("on", !p.a);
   L.innerHTML = p.a ? "" : LIFE_AREAS.map(function(d, i){
     var a = A[d.k], wide = sLay.side && sLay.H > 480, top = wide ? a.items.filter(function(n){ return n.pct !== 100; })[0] : null;
-    return '<a href="' + sHash(d.k) + '" class="s-lab" data-f="' + i + '" style="--a:' + d.c + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + (a.pct != null ? a.pct + "%" : a.items.length ? a.items.length + (a.items.length === 1 ? " thing" : " things") : "empty") + '</small>' + (top ? '<span class="any">' + esc(top.n) + '</span>' : "") + '</a>'; }).join("");
+    return '<a href="' + sHash(d.k) + '" class="s-lab" data-fa="' + i + '" style="--a:' + d.c + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + (a.pct != null ? a.pct + "%" : a.items.length ? a.items.length + (a.items.length === 1 ? " thing" : " things") : "empty") + '</small>' + (top ? '<span class="any">' + esc(top.n) + '</span>' : "") + '</a>'; }).join("");
   sTick.sz = null;
+  var F = $("sFlat"); F.innerHTML = "";
+  if(!skyOk()){
+    for(var j = 0; j < 24; j++) sv(F, "polygon", {"class":"s-tile" + (j < 8 && A[LIFE_AREAS[j].k].items.length ? " on" : "")}).style.setProperty("--a", LIFE_AREAS[j % 8].c);
+    sv(F, "polygon", {"class":"s-cog"}); sv(F, "polygon", {"class":"s-eye"});
+  }
+}
+function sFlatDraw(F){
+  var R = sRadii(), P = function(l, z){ return ptsOf(l.map(function(q){ return skyAt(q[0], q[1], z); })); }, ring = function(n, r, ri){ var a = []; for(var k = 0; k < n * 2; k++) a.push(pol(0, 0, k % 2 ? ri : r, k * 180 / n)); return a; };
+  for(var j = 0; j < 24; j++){ var c = pol(0, 0, (R[j >> 3] + R[(j >> 3) + 1]) / 2, -90 + 45 * (j % 8)); F.children[j].setAttribute("points", P(shrinkTo(skyKite(R, j >> 3, j % 8), c, .94), 0)); F.children[j].style.opacity = j < 8 ? 1 : SKY.to.open ? 0 : j < 16 ? .4 : .2; }
+  F.children[24].setAttribute("points", P(ring(16, 95, 84), 14)); F.children[25].setAttribute("points", P(ring(24, 77, 77), 20));
 }
 /* Runs with every picture: names, goal and thread stay on the turning star. */
 function sTick(){
   var L = $("sLabels"), n = SKY.now, r = sRadii()[SKY.to.zoom]; if(!L) return;
-  var l = L.children;
+  var l = L.children, F = $("sFlat"); if(F.firstChild) sFlatDraw(F);
   if(l.length && (!sTick.sz || sTick.sz.length !== l.length)) sTick.sz = [].map.call(l, function(e){ return [e.offsetWidth, e.offsetHeight]; });
   for(var i = 0; i < l.length; i++){
     var a = (-90 + 45 * i + n.spin) * Math.PI / 180, w = sTick.sz[i][0], h = sTick.sz[i][1], q = pol(0, 0, r, -90 + 45 * i), c = skyAt(q[0], q[1], 0), pad = sLay.side ? 16 : 4;
@@ -183,7 +193,7 @@ function sTick(){
   }
   var g = skyAt(0, 0, 22); $("sGoal").style.transform = "translate(-50%,-50%) translate(" + g[0].toFixed(1) + "px," + g[1].toFixed(1) + "px)";
   /* the names ride on the plate: each moves by as much as its place on the leaning plate moved */
-  if(SKY.gl && SKY.kt && SKY.foldTo) [].forEach.call($("sFront").children, function(e){
+  if(skyOk() && SKY.kt && SKY.foldTo) [].forEach.call($("sFront").children, function(e){
     var at = e.sAt; if(!at) return;
     var c = skyKiteAt(at[0], at[1], 20), k = SKY.kt; e.setAttribute("transform", "translate(" + ((c[0] - k.at[0]) / k.s + k.base[0] - at[0]).toFixed(1) + " " + ((c[1] - k.at[1]) / k.s + k.base[1] - at[1]).toFixed(1) + ")"); });
   sThread();
@@ -193,7 +203,7 @@ function sThread(){
   var S = $("sThread"), f = sFoc.i, on = f != null && SKY.to.open === 0 && !sSheet.open && SKY.intro > .8;
   if(on && Date.now() - sEndAt > 200){
     sEndAt = Date.now(); sEndXY = null;
-    var P = $("sPanel").getBoundingClientRect(), e = sLay.side ? document.querySelector(sFoc.today ? "#sPanel .s-up" : '#sPanel [data-f="' + f + '"]') : null, b = e && e.getBoundingClientRect();
+    var P = $("sPanel").getBoundingClientRect(), e = sLay.side ? document.querySelector(sFoc.today ? "#sPanel .s-up" : '#sPanel [data-fa="' + f + '"]') : null, b = e && e.getBoundingClientRect();
     if(!sLay.side) sEndXY = [sLay.full / 2, P.top + 6]; else if(b) sEndXY = [b.left, Math.max(P.top + 10, Math.min(P.bottom - 10, b.top + b.height / 2))];
   }
   S.classList.toggle("on", !!(on && sEndXY)); if(!on || !sEndXY) return;
@@ -209,12 +219,13 @@ function sFocus(i, today){
   var o = {lift:LIFE_AREAS.map(function(d, j){ return j === i ? 1 : 0; }), tint:skyRgb(i == null ? "#1a4a5a" : LIFE_AREAS[i].c)};
   if(SKY.to.open !== 1 && !SKY.held && !sLay.side) o.spin = today || i == null ? 0 : 180 - 45 * i;
   skySet(o);
-  [].forEach.call(document.querySelectorAll("#sPage [data-f]"), function(e){ e.classList.toggle("hot", +e.getAttribute("data-f") === i); });
+  [].forEach.call(document.querySelectorAll("#sPage [data-fa]"), function(e){ e.classList.toggle("hot", +e.getAttribute("data-fa") === i); });
 }
 /* The deck: card 0 is Today, then one card for each area. */
 function sDeckTo(n, jump){ var D = $("sDeck"), c = D && D.querySelectorAll(".s-tod,.s-ac")[n]; if(!c || sLay.side) return; sLock = Date.now() + (jump ? 80 : 650); D.scrollTo({left:c.offsetLeft - (D.clientWidth - c.offsetWidth) / 2, behavior:jump || skyStill.matches ? "auto" : "smooth"}); }
 function sDeckMoved(){
-  var D = $("sDeck"); if(!D || sLay.side || sSheet.open || Date.now() < sLock) return;
+  var D = $("sDeck"); if(!D || sLay.side || sSheet.open) return;
+  if(Date.now() < sLock){ sLock = Date.now() + 120; clearTimeout(sSettle); sSettle = setTimeout(function(){ sLock = 0; sDeckMoved(); }, 160); return; }
   var m = D.scrollLeft + D.clientWidth / 2, best = 0, far = 1e9; [].forEach.call(D.querySelectorAll(".s-tod,.s-ac"), function(c, j){ var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - m); if(d < far){ far = d; best = j; } });
   if(best ? sFoc.today || sFoc.i !== best - 1 : !sFoc.today){ sFocus(best ? best - 1 : null, !best); sBuzz(); }
 }
@@ -358,7 +369,7 @@ function sPanel(A, p){
       (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' +
       '<div class="s-areas">' + LIFE_AREAS.map(function(d, i){
         var a = A[d.k], o = a.items.filter(function(n){ return n.pct !== 100 && !n.rest; }).slice(0, 2);
-        return '<a class="s-ac" data-f="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Open it to add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
+        return '<a class="s-ac" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Open it to add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
   }
   else if(p.i) h = sCard(p.i, p.a);
   else {
@@ -371,8 +382,10 @@ function sPanel(A, p){
       (p.g ? src.items.map(function(n, i){ return sRow(n, String(i + 1)); }).join("") : "") +
       '<button class="btn" style="margin-top:10px" data-lifeadd="' + p.a.k + '">Add to ' + esc(p.a.s) + '</button></div>';
   }
+  var foc = P.contains(document.activeElement) && document.activeElement, tick = foc && foc.getAttribute("data-lifetick");
   P.innerHTML = '<button class="s-grip" data-sgrip="1"></button><div class="s-scroll' + (same ? "" : " s-new") + '">' + h + '</div>';
   sPanel.was = route(); sOpenSheet(sSheet.open);
+  if(same && tick) [].forEach.call(P.querySelectorAll("[data-lifetick]"), function(b){ if(b.getAttribute("data-lifetick") === tick) b.focus({preventScroll:true}); });
   P.querySelector(".s-scroll").scrollTop = top; D = $("sDeck");
   if(D){ D.addEventListener("scroll", sDeckMoved, {passive:true}); if(!sLay.side){ sLock = Date.now() + 80; if(left) D.scrollLeft = left; else if(!sFoc.today && sFoc.i != null) sDeckTo(sFoc.i + 1, true); } }
 }
@@ -464,7 +477,7 @@ document.addEventListener("change", function(ev){
 document.addEventListener("click", function(ev){
   var t = ev.target, x;
   if(!t.closest) return;
-  if(t.closest("[data-sgrip]")){ if(Date.now() - sDragged > 350) sOpenSheet(!sSheet.open); return; }
+  if(t.closest("[data-sgrip]")){ if(Date.now() - sDragged > 120){ sRose = Date.now(); sOpenSheet(!sSheet.open); } return; }
   if((x = t.closest("[data-sz]"))){ sSetZoom(sZoom + +x.getAttribute("data-sz")); return; }
   if((x = t.closest("[data-lifetick]"))){ var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
   if((x = t.closest("[data-lifestage]"))){ var s = x.getAttribute("data-lifestage").split(":"); lifeWrite({op:"set", id:s[0], stage:+s[1]}, "Stage saved."); return; }
@@ -534,10 +547,10 @@ function sGestures(st){
   var dr = null, many = 0, ang = function(e){ return Math.atan2(e.clientY - SKY.now.cy, e.clientX - SKY.now.cx) * 180 / Math.PI; };
   st.addEventListener("dragstart", function(e){ e.preventDefault(); });
   st.addEventListener("pointerdown", function(e){
-    if(!e.isPrimary){ many = Date.now(); SKY.held = false; dr = null; return; }
+    skyWake(); if(!e.isPrimary){ many = Date.now(); SKY.held = false; if(dr && dr.on && !(sWas && sWas.a)) sFocus(sFoc.i, sFoc.today); dr = null; return; }
     if(!e.button) dr = {x:e.clientX, y:e.clientY, a:ang(e), t:Date.now(), v:0, on:false};
   });
-  st.addEventListener("click", function(e){ if(Date.now() - sDragged < 350){ e.preventDefault(); e.stopPropagation(); } }, true);
+  st.addEventListener("click", function(e){ if(Date.now() - sDragged < 120){ e.preventDefault(); e.stopPropagation(); } }, true);
   window.addEventListener("pointermove", sMove); window.addEventListener("pointerup", sLift); window.addEventListener("pointercancel", sLift);
   function gone(){
     if(st.isConnected) return false;
@@ -549,7 +562,7 @@ function sGestures(st){
     if(e.pointerType === "mouse"){
       SKY.tx = e.clientX / window.innerWidth * 2 - 1; SKY.ty = e.clientY / window.innerHeight * 2 - 1; skyWake();
       if(!dr && sLay.side && !inside && st.contains(e.target)){
-        var lb = e.target.closest(".s-lab"), h = lb ? +lb.getAttribute("data-f") : skyHit(e.clientX, e.clientY); st.style.cursor = h == null ? "grab" : "pointer";
+        var lb = e.target.closest(".s-lab"), h = lb ? +lb.getAttribute("data-fa") : skyHit(e.clientX, e.clientY); st.style.cursor = h == null ? "grab" : "pointer";
         if(typeof h === "number"){ if(sFoc.today || sFoc.i !== h) sFocus(h, false); } else if(!sFoc.today) sFocus(null, true);
       }
     }
@@ -571,16 +584,20 @@ function sGestures(st){
   }
   /* the cards: a hand on the grip pulls them up, and looking at one lifts its tile */
   var P = $("sPanel"), gr = null;
-  function look(e){ var c = sLay.side && e.target.closest("[data-f]"), i = c && +c.getAttribute("data-f"); if(c && (sFoc.today || sFoc.i !== i)) sFocus(i, false); }
+  function look(e){ var c = sLay.side && e.target.closest("[data-fa]"), i = c && +c.getAttribute("data-fa"); if(c && (sFoc.today || sFoc.i !== i)) sFocus(i, false); }
   P.addEventListener("pointerover", function(e){ if(e.pointerType === "mouse") look(e); });
+  P.addEventListener("click", function(e){ if(Date.now() - sRose < 400){ e.preventDefault(); e.stopPropagation(); } }, true);
   P.addEventListener("focusin", look);
   P.addEventListener("pointerleave", function(e){ if(e.pointerType === "mouse" && sLay.side && !(sWas && sWas.a)) sFocus(null, true); });
-  P.addEventListener("pointerdown", function(e){ if(sLay.side || !e.target.closest(".s-grip")) return; gr = {y:e.clientY, h:P.offsetHeight, m:0}; P.setPointerCapture(e.pointerId); });
+  P.addEventListener("pointerdown", function(e){ skyWake(); if(sLay.side || !e.target.closest(".s-grip")) return; gr = {y:e.clientY, h:P.offsetHeight, m:0}; P.setPointerCapture(e.pointerId); });
   P.addEventListener("pointermove", function(e){ if(!gr) return; gr.m = gr.y - e.clientY; if(Math.abs(gr.m) > 6){ P.classList.add("held"); P.style.height = Math.max(110, Math.min(window.innerHeight * .8, gr.h + gr.m)) + "px"; } });
   function drop(){ if(!gr) return; var m = gr.m; gr = null; P.classList.remove("held"); sDragged = Date.now(); sOpenSheet(Math.abs(m) <= 6 ? !sSheet.open : Math.abs(m) > 40 ? m > 0 : sSheet.open); }
   P.addEventListener("pointerup", drop); P.addEventListener("pointercancel", drop);
   P.addEventListener("scroll", function(e){ if(!sLay.side && !sSheet.open && sWas && sWas.a && e.target.classList.contains("s-scroll") && e.target.scrollTop > 6) sOpenSheet(true); }, true);
 }
+/* The device can change from dark to bright by itself, and the scene can be lost or come back: draw the page again. */
+function sRedraw(){ if(/^star/.test(route()) && $("sStage")){ sSig = ""; plDraw(); } }
+new MutationObserver(sRedraw).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
 document.addEventListener("keydown", function(e){
   if(!/^star/.test(route()) || !$("sStage") || $("sheet").classList.contains("on") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   var inside = sWas && sWas.a, d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
