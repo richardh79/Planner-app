@@ -5,9 +5,10 @@
    project's plan, his to-dos, his stages and the cards that wait for him.
    A step: {id, t, sub, who:"you"|"helper"|"other", done, sent, now, c, gate, act, label, ask}; act is the button's attribute. */
 
-var FLY = {cam:0, to:0, home:0, done:0, at:"", steps:[], el:[], pos:[], size:[], last:0}, ASKED = getAs("pl.asked", {});
+var FLY = {cam:0, to:0, home:0, done:0, at:"", steps:[], el:[], pos:[], size:[], draft:Object.create(null), last:0}, ASKED = getAs("pl.asked", {});
 var FWHO = {you:"You", helper:"The assistant", other:"Someone else"};
 
+function flyAsked(k){ var at = ASKED[k]; return at && Date.now() - new Date(at) < 86400000 ? at : null; }
 function flyWho(w){ return w === "author" ? "you" : w === "assistant" ? "helper" : "other"; }
 function flyGate(t){ return String(t || "").replace(/( \([^()]*\))+\s*$/, ""); }
 /* The plan as the PC writes it: "## phase (word)" and "- [x] step (owner)", with [ ] open and [~] in work. */
@@ -27,19 +28,20 @@ function flySteps(n){
     if(n.it.kind !== "aim" || (n.it.st || []).length < 2) return null;
     l = n.it.st.slice(1).map(function(s, i){ return {id:"st" + i, t:s, who:"you", done:i + 1 <= (n.it.stage || 0), act:'data-lifestage="' + esc(n.it.id) + ":" + (i + 1) + '"', label:"Reached"}; });
   } else {
-    var x = n.x, r = recOf(x), t = x.th, tasks = r.tasks || [], plan = flyPlan(r.doc_plan), phases = r.phases || [];
+    var x = n.x, r = recOf(x), t = x.th, tasks = r.tasks || [], plan = flyPlan(r.doc_plan), phases = r.phases || [], used = [];
     if(plan.length) l = plan.map(function(s, i){
-      var k = tasks.filter(function(z){ return z.title === s.t; })[0], q = k && "task-" + x.id + "-" + k.id;
+      var k = tasks.filter(function(z){ return z.title === s.t && used.indexOf(z) < 0; })[0], q = k && "task-" + x.id + "-" + k.id;
+      if(k) used.push(k);
       s.id = k ? k.id : "p" + i;
       if(k && k.blocks) s.sub = k.blocks + (k.blocks === 1 ? " step waits on it" : " steps wait on it");
       if(k && !s.done && s.who === "you"){
         if(ANS[q] || answers[q]) s.sent = true;
         else { s.act = 'data-flydone="' + esc(q) + '"'; s.label = "Done"; }
       }
-      if(s.who === "helper" && !s.done){ s.ask = x.id + ":" + s.t; s.askT = x.name + ": please do this step next: " + s.t; }
+      if(s.who === "helper" && !s.done){ s.ask = x.id + ":" + s.t; s.askT = x.name + ": please do this step of the plan next.\n\nThe step, copied from the plan:\n> " + s.t.slice(0, 300); }
       return s; });
     else if(phases.some(function(p){ return p.total > 0; })) phases.forEach(function(p, j){
-      for(var i = 0; i < Math.min(40, p.total || 0); i++) l.push({id:"f" + j + "-" + i, t:flyGate(p.title), sub:"step " + (i + 1) + " of " + p.total, who:"other", quiet:true, done:i < (p.done || 0), gate:flyGate(p.title)}); });
+      for(var m = Math.min(150, p.total || 0), i = 0; i < m; i++) l.push({id:"f" + j + "-" + i, t:flyGate(p.title), sub:"step " + (i + 1) + " of " + p.total, who:"other", quiet:true, done:i < Math.floor((p.done || 0) * m / p.total), gate:flyGate(p.title)}); });
     else if(t && (t.st || []).length > 1){
       var ix = isUnset(t) ? 0 : stageIx(t);
       l = t.st.slice(1).map(function(s, i){ return {id:"st" + i, t:s, who:"you", done:i + 1 <= ix, act:'data-stage="' + esc(t.id) + ":" + (i + 1) + '"', label:"Reached"}; });
@@ -48,6 +50,7 @@ function flySteps(n){
   }
   if(!l.length) return null;
   l.forEach(function(s){ s.c = n.c; });
+  l.filter(function(s){ return !s.done && s.label === "Reached"; }).slice(1).forEach(function(s){ s.act = ""; });      // one stage at a time
   return flySort(l);
 }
 function flyTodo(d){ return {id:d.id, t:d.text, sub:d.due ? "by " + fmtS(d.due) : "your to-do", who:"you", todo:true, done:!!d.done, act:'data-pmtick="' + esc(d.id) + '"', label:"Done"}; }
@@ -65,6 +68,9 @@ function flyToday(M){
     (t.done ? done : t.from == null || t.from > now ? late : soon).push(s);
   });
   Object.keys(todos).forEach(function(k){ var d = todos[k]; if(d.done && d.text && !d.dropped && d.at && isoDay(new Date(d.at)) === td){ var s = flyTodo(d); s.c = areaC("work"); done.push(s); } });
+  flyAnswered().forEach(function(a){
+    if(isoDay(new Date(a.at)) !== td) return; var d = SENT[a.q] && SENT[a.q].d;
+    done.push({id:a.q, t:d ? dQuestion(d) : /^task-/.test(a.q) ? "A project step" : "A question answered", sub:d ? d.project : "", who:"you", done:true, c:col(d && d.pid)}); });
   M.D.forEach(function(d){
     if(d.kind === "date" || d.stale) return;
     var ask = d.kind === "go" || d.kind === "question";
@@ -74,14 +80,18 @@ function flyToday(M){
   });
   /* what a session asks now, his to-dos, today's tasks, steps from the plans, then the old questions */
   jobs = jobs.sort(function(a, b){ return a[0] - b[0]; }).map(function(j){ return j[1]; });
-  return done.concat(soon, jobs.slice(0, 16), late);
+  return done.concat(soon, jobs.slice(0, 40), late);
+}
+/* Every card he answered, with its time: the ones in the file and the ones still on their way. */
+function flyAnswered(){
+  return Object.keys(answers).map(function(q){ return {q:q, at:answers[q] && answers[q].at}; }).concat(Object.keys(ANS).filter(function(q){ return !answers[q]; }).map(function(q){ return {q:q, at:ANS[q]}; }))
+    .filter(function(a){ return a.at && !isNaN(new Date(a.at)); });
 }
 /* How many things he finished on each of the last n days, today last. */
 function flyDays(n){
   var by = Object.create(null), out = [], add = function(at){ var d = at ? new Date(at) : null; if(d && !isNaN(d)){ d = isoDay(d); by[d] = (by[d] || 0) + 1; } };
   Object.keys(todos).forEach(function(k){ if(todos[k].done && todos[k].text && !todos[k].dropped) add(todos[k].at); });
-  Object.keys(answers).forEach(function(q){ add(answers[q] && answers[q].at); });
-  Object.keys(ANS).forEach(function(q){ if(!answers[q]) add(ANS[q]); });
+  flyAnswered().forEach(function(a){ add(a.at); });
   Object.keys(LS.done).forEach(function(id){ if(LS.items[id]) Object.keys(LS.done[id]).forEach(function(d){ if(LS.done[id][d]) by[d] = (by[d] || 0) + 1; }); });
   for(var i = n - 1; i >= 0; i--) out.push(by[isoDay(dayBack(i))] || 0);
   return out;
@@ -101,7 +111,7 @@ function flyShow(p){
   if(fresh || st.done !== FLY.done) FLY.to = FLY.home;
   FLY.at = at; FLY.done = st.done; FLY.to = Math.max(0, Math.min(l.length - 1, FLY.to));
   F.innerHTML = l.map(function(s, i){
-    var word = s.done ? "Done" : s.sent ? "Sent, the PC records it" : s.quiet ? "Ahead" : s.now ? "In work" : FWHO[s.who], asked = s.ask && ASKED[s.ask];
+    var word = s.done ? "Done" : s.sent ? "Sent, the PC records it" : s.quiet ? "Ahead" : s.now ? "In work" : FWHO[s.who], asked = s.ask && flyAsked(s.ask);
     return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
       (s.done || s.sent ? "" : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
        s.ask ? '<button class="f-go ask" data-flyask="' + i + '"' + (asked ? " disabled" : "") + '>' + (asked ? "Asked " + esc(ago(asked)) : "Ask for it now") + '</button>' : "") + '</div>'; }).join("");
@@ -133,7 +143,7 @@ function flyTick(){
     var z = flySize(i), q = flyAt(d, flySide(i, d)), k = Math.max(.72, Math.min(1.12, .42 + .58 * q.f)), o = d < 0 ? 1 + d * 1.33 : d > 2.4 ? (3.6 - d) / 1.2 : 1, hw = z[0] * k / 2;
     if(i !== FLY.to && d > 0){ if(over == null) over = flyAt(0, 0).y - flyTall() * .5 - 8; var free = over - z[1] * k * .5 - (d - 1) * z[1] * k * .56; q.y += Math.min(0, free - q.y) * Math.min(1, d); }
     q.x = Math.max(hw + 6, Math.min(sLay.W - hw - 6, q.x)); FLY.pos[i] = q;
-    s.opacity = Math.max(0, o).toFixed(2); s.zIndex = 50 - Math.round(d * 4);
+    s.opacity = Math.max(0, o).toFixed(2); s.zIndex = 50 - Math.round(d * 4); s.pointerEvents = o < .35 ? "none" : "";
     s.transform = "translate(" + q.x.toFixed(1) + "px," + q.y.toFixed(1) + "px) translate(-50%,-50%) scale(" + k.toFixed(3) + ")";
   });
   flyRoad();
@@ -185,7 +195,7 @@ function flyRow(s, i){
 function flyFold(word, rows){ return rows.length ? '<details class="f-more"><summary>' + word + '</summary>' + rows.join("") + '</details>' : ""; }
 function flyRows(l, f){ return l.map(function(s, i){ return f(s) ? flyRow(s, i) : ""; }).filter(Boolean); }
 function flyBar(st, word){ return '<div class="f-bar" role="img" aria-label="' + st.done + ' of ' + st.n + '"><i style="width:' + st.pct + '%"></i></div><p class="f-say"><b>' + st.done + ' of ' + st.n + '</b> ' + word + '</p>'; }
-function flyTell(x){ return '<form class="f-tell" data-flytell="' + esc(x ? x.id : "") + '"><input id="flyTell" dir="auto" autocomplete="off" aria-label="Tell Richard" placeholder="' + (x ? "Tell Richard about it" : "Tell Richard to…") + '"><button class="btn pri">Send</button></form>'; }
+function flyTell(x){ return '<form class="f-tell" data-flytell="' + esc(x ? x.id : "") + '"><input id="flyTell" dir="auto" autocomplete="off" aria-label="Tell Richard" value="' + esc(FLY.draft[x ? x.id : ""] || "") + '" placeholder="' + (x ? "Tell Richard about it" : "Tell Richard to…") + '"><button class="btn pri">Send</button></form>'; }
 /* Beside one project: how far, what is his, what the assistant does. */
 function flyHead(l, x, pct){
   var st = flyStat(l), tr = x ? (recOf(x).trend || []).map(Number).filter(isFinite) : [], up = tr.length > 7 ? Math.round(tr[tr.length - 1] - tr[tr.length - 8]) : 0;
@@ -202,11 +212,12 @@ function flyPanel(l, M){
     '<h4>Ahead</h4>' + flyRows(l, function(s){ return !s.done; }).join("") + flyFold("Done today · " + done.length, done) + '</div>';
 }
 
+document.addEventListener("input", function(e){ if(e.target.id === "flyTell") FLY.draft[e.target.form.getAttribute("data-flytell")] = e.target.value; });
 document.addEventListener("submit", function(e){
   var f = e.target.closest && e.target.closest("[data-flytell]"); if(!f) return;
   e.preventDefault(); var i = f.querySelector("input"), v = i.value.trim(), id = f.getAttribute("data-flytell"), x = id ? plModel().projects.filter(function(z){ return z.id === id; })[0] : null;
   if(!v){ i.focus(); return; }
-  i.value = ""; i.blur(); noteRichard((x ? x.name + ": " : "") + v);
+  i.value = ""; delete FLY.draft[id]; i.blur(); noteRichard((x ? x.name + ": " : "") + v);
 });
 /* A finished job throws sparks where it was tapped, before the list moves; the second tap of a double tap is dropped,
    because another job has taken that place by then. */
@@ -225,7 +236,7 @@ document.addEventListener("click", function(ev){
     answerLine(q, "Done"); UI.afterWrite("Marked done. The project's window checks it and records the step."); return;
   }
   if((x = t.closest("[data-flyask]"))){
-    var s = FLY.steps[+x.getAttribute("data-flyask")]; if(!s || ASKED[s.ask]) return;
+    var s = FLY.steps[+x.getAttribute("data-flyask")]; if(!s || flyAsked(s.ask)) return;
     ASKED[s.ask] = new Date().toISOString(); put("pl.asked", ASKED); sSig = ""; noteRichard(s.askT);
   }
 });

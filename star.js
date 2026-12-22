@@ -107,6 +107,7 @@ function vStar(M){
   var main = $("main"), A = starModel(M), p = sPlace(A), fresh = !$("sStage");
   p.day = flyToday(M); p.fly = p.next ? (p.day.length ? p.day : null) : p.i ? flySteps(p.i) : null;
   if(fresh){
+    FLY.at = "";
     main.innerHTML = '<div class="s-page" id="sPage"><div class="s-stage" id="sStage"><svg class="s-flat" id="sFlat" aria-hidden="true"></svg><canvas class="s-road" id="sRoad" aria-hidden="true"></canvas><div class="s-goalt" id="sGoal" data-goal="1" role="button" tabindex="0"><span dir="auto"></span></div><div class="s-labels" id="sLabels"></div><div class="s-kite" id="sKite"><div class="s-tilt" id="sTilt"><svg id="sBack" viewBox="0 0 900 900"></svg><svg id="sFront" viewBox="0 0 900 900"></svg></div></div><div class="s-fly" id="sFly"></div></div>' +
       '<div class="s-top" id="sTop"><div class="s-crumb" id="sCrumb"></div><div class="s-zoom" id="sZoom"><button data-sz="-1" aria-label="Fewer years">−</button><span id="sYr"></span><button data-sz="1" aria-label="More years">+</button></div><button class="btn pri s-add" data-addtab="todo">Add</button></div><div class="s-panel" id="sPanel"></div></div>';
     sWas = null; sSig = ""; sFoc = {i:null, today:true}; sPanel.was = null;

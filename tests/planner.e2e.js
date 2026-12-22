@@ -334,6 +334,14 @@ async function openWith(ctx) {
       if (vp.width < 900) { await page.click(".s-grip"); await page.waitForTimeout(500); }
       await page.fill("#flyTell", "send the tables to the lab"); await page.press("#flyTell", "Enter"); await page.waitForTimeout(600);
       ok(posts.some(p => /^Richard: Paper B: send the tables to the lab/.test(p.title)), vp.name + ": a line typed beside a project reaches Richard with the project's name");
+      if (vp.width < 900 && !(await page.evaluate(() => sSheet.open))) { await page.click(".s-grip"); await page.waitForTimeout(500); }
+      await page.fill("#flyTell", "half a line"); await page.evaluate(() => { document.activeElement.blur(); sSig = ""; plDraw(); }); await page.waitForTimeout(300);
+      ok(await page.inputValue("#flyTell") === "half a line", vp.name + ": a half-written line survives a redraw"); await page.fill("#flyTell", "");
+      const un = await page.evaluate(() => {
+        const st = r => flyStat(flySteps({ c: "#888888", x: { id: "z", name: "Z", p: { rec: r } } })), l = flySteps({ c: "#888888", x: { id: "z", name: "Z", p: { rec: { doc_plan: "## A\n- [ ] Same (author)\n- [ ] Same (author)", tasks: [{ id: "a", title: "Same" }, { id: "b", title: "Same" }] } } } });
+        const aim = flySteps({ c: "#888888", it: { id: "q", kind: "aim", st: ["a", "b", "c", "d"], stage: 1 } });
+        return [st({ phases: [{ title: "Long", total: 100, done: 60 }] }).pct, st({ phases: [{ title: "Longer", total: 400, done: 399 }] }).left, l.map(s => s.act).join() !== l.map(() => l[0].act).join(), aim.filter(s => s.act && !s.done).length, flyDays(7)[6] === flyStat(flyToday(plModel())).done].join(); });
+      ok(un === "60,1,true,1,true", vp.name + ": long phases keep their share, twin steps stay two, one stage at a time, and the two counts of today agree (" + un + ")");
       await page.evaluate(() => { localStorage.removeItem("pl.asked"); const r = PORT.projects.find(z => z.id === "cccc3333").rec; delete r.doc_plan; r.tasks = []; plDraw(); });
     }
     // The star: every level opens, Back goes one level, and each life write lands in data/life.jsonl.
