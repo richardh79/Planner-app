@@ -47,7 +47,7 @@ function gamePrivateX(x){
     var ty = p.type.trim().toLowerCase(), dom = x.th ? String(x.th.dom == null ? "" : x.th.dom).trim().toLowerCase() : "";
     if(GAME_TYPES.indexOf(ty) < 0) return true;
     if(x.th && (!dom || !domOf(x.th.dom) || /patent|private/.test(dom))) return true;
-    if(/patent/i.test(String(p.name || "") + " " + String(x.th && x.th.n || ""))) return true;
+    if(/patent|\u0628\u0631\u0627\u0621[\u0629\u0647]/i.test(String(p.name || "") + " " + String(x.th && x.th.n || ""))) return true;      // also the Arabic word for a patent, with or without the article
     var other = (PORT.projects || []).concat(PORT.dormant || []), id = x.th && x.th.id;
     for(var i = 0; i < other.length; i++){      // any other row for the same thread that is private or a patent decides it
       var o = other[i]; if(!o || typeof o !== "object" || !id || o.thread !== id) continue;

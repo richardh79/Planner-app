@@ -275,7 +275,7 @@ def private_row(p, th, rows, domains):
             raw = th.get("dom")
             dom = str(raw if raw is not None else "").strip().lower()
             if not dom or raw not in domains or BAR_RE.search(dom): return True
-        if re.search("patent", str(p.get("name") or "") + " " + str(th.get("n") if th else ""), re.I): return True
+        if re.search("patent|\u0628\u0631\u0627\u0621[\u0629\u0647]", str(p.get("name") or "") + " " + str(th.get("n") if th else ""), re.I): return True
         tid = th.get("id") if th else None
         for o in rows:
             if isinstance(o, dict) and tid and o.get("thread") == tid:
