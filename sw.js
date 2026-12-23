@@ -67,11 +67,8 @@ self.addEventListener("fetch", function(e){
 self.addEventListener("push", function(e){
   var d={};
   try{ d = e.data ? e.data.json() : {}; }catch(err){ d = {title:"Planner", body: e.data ? e.data.text() : ""}; }
-  /* A decision names its project: when the sender gives one and the words do not already hold it, it goes in front of the body. */
-  var body = String(d.body || ""), pj = typeof d.project === "string" ? d.project.slice(0, 80) : "";
-  if(pj && String(d.title || "").indexOf(pj) < 0 && body.indexOf(pj) < 0) body = body ? pj + ": " + body : pj;
   e.waitUntil(self.registration.showNotification(d.title || "Planner", {
-    body: body, tag: d.tag || "planner", renotify: true,
+    body: d.body || "", tag: d.tag || "planner", renotify: true,
     icon: "star-192.png", badge: "star-192.png", data: {url: d.url || "./"}
   }));
 });

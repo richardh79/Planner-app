@@ -193,7 +193,7 @@ function learnHtml(n){
   var passed = '<div class="lp-pass">' + lpGemSvg(P.passed ? 1 : P.share || 0) + '<div>' + (P.passed ? '<b>Passed</b>' : '<span class="lp-note">' + (P.share != null ? Math.round(P.share * 100) + "% of the way" : "Not yet") + '</span>') + '</div>' + passBtn + '</div>';
   var other = P.other.length ? '<div class="lp-other"><h5>Alongside</h5>' + P.other.map(function(o){ return '<div class="lp-row"><div class="lp-rt"><span class="any" dir="auto">' + esc(o.n) + '</span></div>' + lpBackHtml(o) + '<div class="lp-act">' + lpOpenHtml(o) + lpEdit(o) + '</div></div>'; }).join("") + '</div>' : "";
   var exWord = P.passed ? "Done" : dd0 == null ? (P.examBooked ? "Booked" : "Not booked") : dd0 < 0 ? "Did you pass?" : dd0 === 0 ? "Today" : "In " + dd0 + " day" + (dd0 === 1 ? "" : "s");
-  var bp = mean(P.books.map(function(b){ return b.pct; })), bAll = P.books.length && P.books.every(function(b){ return b.done; });
+  var bp = P.P.bookPct, bAll = P.books.length && P.books.every(function(b){ return b.done; });
   var pAll = P.practice.length && P.practice.every(function(p){ return p.done; }), rAll = P.reqs.length && P.reqs.every(function(r){ return r.done; });
   return '<div class="lp" data-lp="' + esc(id) + '"><h4>Your path' + (P.n && P.word ? ' <small>' + esc(P.word) + '</small>' : '') + '</h4><ol class="lp-road" aria-label="Stations of the path">' +
     lpStation(P, "books", "Books", !P.books.length ? "None yet" : bAll ? "Done" : "Reading", P.books.length ? bp : null, bAll || P.passed, books) +
@@ -211,7 +211,7 @@ function lpSteps(n){
   var P = n.path, today = localDay(), order = ["books", "practice", "reqs", "exam", "passed"], hi = P.passed ? 5 : order.indexOf(P.here), th = n.x && n.x.th, it = n.it;
   var lastIx = th ? (th.st || []).length - 1 : it && it.kind === "aim" ? (it.st || []).length - 1 : -1, dd0 = P.examDate ? pathDays(today, P.examDate) : null, tm = lpTimer();
   var mean = function(l){ return l.length ? Math.round(l.reduce(function(a, v){ return a + v; }, 0) / l.length) : 0; };
-  var subs = {books:P.books.length ? "Reading \u00b7 " + mean(P.books.map(function(b){ return b.pct; })) + "%" : "None yet", practice:P.practice.length ? mean(P.practice.map(function(p){ return p.pct; })) + "% of the target" : "None yet",
+  var subs = {books:P.books.length ? "Reading \u00b7 " + P.P.bookPct + "%" : "None yet", practice:P.practice.length ? mean(P.practice.map(function(p){ return p.pct; })) + "% of the target" : "None yet",
     reqs:P.reqs.length ? (P.P.reqLeft ? P.P.reqLeft + " left" : "Done") : "None yet", exam:P.passed ? "Done" : dd0 == null ? (P.examBooked ? "Booked" : "Not booked") : dd0 < 0 ? "Did you pass?" : dd0 === 0 ? "Today" : "In " + dd0 + " day" + (dd0 === 1 ? "" : "s"), passed:P.passed ? "Passed" : "Not yet"};
   var titles = {books:"Books", practice:"Practice", reqs:"Requirements", exam:"Exam", passed:"Passed"};
   var passAct = lastIx >= 1 ? (th ? 'data-stage="' + esc(th.id) + ":" + lastIx + '"' : it ? 'data-lifestage="' + esc(it.id) + ":" + lastIx + '"' : "") : "";
@@ -274,7 +274,8 @@ function lpRestSheet(id){
 }
 function lpRestHtml(it){
   if(it.kind !== "routine") return "";
-  if(it.rest && it.rest > localDay()) return '<p class="lp-rest">Resting until ' + esc(fmtS(it.rest)) + '.</p><div class="btns"><button class="btn" data-lpresume="' + esc(it.id) + '">Resume now</button></div>';
+  var rn = restNow(it, localDay());
+  if(rn) return '<p class="lp-rest">Resting until ' + esc(fmtS(rn[1])) + '.</p><div class="btns"><button class="btn" data-lpresume="' + esc(it.id) + '">Resume now</button></div>';
   return '<div class="btns"><button class="btn" data-lprest="' + esc(it.id) + '">Rest until\u2026</button></div>';
 }
 
@@ -309,9 +310,12 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-lprestgo]"))){
     var rd = $("lpRest").value, rid = x.getAttribute("data-lprestgo");
     if(!/^\d{4}-\d\d-\d\d$/.test(rd) || rd <= localDay()){ $("lpRest").focus(); plToast("Pick a day after today."); return; }
-    closeSheet(); lifeWrite({op:"set", id:rid, rest:rd}, "Resting."); return;
+    var ri = LS.items[rid]; if(!ri) return;
+    var rl = restAdd(ri, localDay(), rd, !!(LS.done[rid] || {})[localDay()], dayOffset(1));
+    if(!rl){ $("lpRest").focus(); plToast("Today is ticked already. Pick a later day."); return; }
+    closeSheet(); lifeWrite({op:"set", id:rid, rest:rl}, "Resting."); return;
   }
-  if((x = t.closest("[data-lpresume]"))){ lifeWrite({op:"set", id:x.getAttribute("data-lpresume"), rest:""}, "Back on."); return; }
+  if((x = t.closest("[data-lpresume]"))){ var rb = LS.items[x.getAttribute("data-lpresume")]; if(rb) lifeWrite({op:"set", id:rb.id, rest:restEnd(rb, localDay())}, "Back on."); return; }
 });
 /* What is typed into a number field becomes Latin digits as it is typed, whatever digits the keyboard gives. */
 document.addEventListener("input", function(e){ var t = e.target; if(t && /^(lpPg|lpMin|lpSc|lfP)$/.test(t.id)){ var v = numIn(t.value); if(v !== t.value) t.value = v; } });

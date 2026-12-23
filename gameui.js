@@ -51,6 +51,12 @@ function gamePatentIn(s){
   return GAME_PAT.test(s);
 }
 var GAME_TYPES = ["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"];      // an exact match, after trim and lower case: any other type is private
+/* An item of his own is private for proof when what it belongs to is not, all the way up, another item of his own: it may stand
+   under a private project that is not shown. The checker (item_private) holds the same rule. */
+function gamePrivateIt(it){
+  for(var q = it, n = 0; n < 50; n++){ if(!q) return true; if(!q.of) return false; q = LS.items[q.of]; }
+  return true;
+}
 function gamePrivateX(x){
   try{
     if(!x || !PORT || !Array.isArray(PORT.projects) || !PORT.projects.length) return true;
@@ -116,7 +122,7 @@ function gameNodes(A){
         if(rec && rec.total > 0){ nd.kind = "pack"; nd.passed = rec.passed || 0; nd.total = rec.total; nd.next = n.next; }
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = th && (th.st || []).length > 1 ? 1 / (th.st.length - 1) : 0; }
       } else {
-        var it = n.it;
+        var it = n.it; if(gamePrivateIt(it)) nd.priv = true;
         if(it.kind === "routine"){ var ln = lifeNow(it); nd.now = ln.iso; nd.when = !ln.over ? "today" : ln.tail ? "for last night" : "tonight"; nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.sched = JSON.stringify([it.days, it.hd, it.hm, it.fast, it.rest || ""]); nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
         else if(it.kind === "event"){ nd.kind = "event"; nd.date = it.date || ""; nd.doneNow = lifePct(it) === 100; nd.done = LS.done[it.id] || {}; nd.sched = "event " + (it.date || ""); nd.dueFn = function(iso){ return iso === it.date; }; }
         else if(it.kind === "measure"){ nd.kind = "measure"; nd.frac = n.pct == null ? null : n.pct / 100; }

@@ -62,8 +62,9 @@ def due_on(it, d):
     """The same rule as dueOn() in life.js."""
     if it.get("kind") == "event": return it.get("date") == d.isoformat()
     if it.get("kind") != "routine": return False      # a book, a measure or an aim is never due
-    rest = it.get("rest")
-    if isinstance(rest, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", rest) and d.isoformat() < rest: return False      # resting: the first day it counts again
+    rest, isday = it.get("rest"), lambda x: isinstance(x, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", x)
+    if isinstance(rest, list) and any(isinstance(p, list) and len(p) == 2 and isday(p[0]) and isday(p[1]) and p[0] <= d.isoformat() < p[1] for p in rest):
+        return False      # resting, from the first day off to the day before it counts again
     m, day = hijri(d)
     if it.get("fast") and ((m, day) == (10, 1) or (m == 12 and 10 <= day <= 13)): return False
     return (d.weekday() + 1) % 7 in (it.get("days") or []) or day in (it.get("hd") or []) or m in (it.get("hm") or [])

@@ -55,7 +55,7 @@ console.log("== lines");
 const cl = o => c.lifeClean(o);
 ok(cl(set({ id: "b", n: "A book", kind: "book", pages: 320, of: "t-x", url: "https://example.com/b", by: "A. Writer" })).kind === "book", "a book line is kept");
 ok(cl(set({ id: "b", kind: "book", pages: 5001 })).pages === 0 && cl(set({ id: "b", kind: "book", pages: 0 })).pages === 0 && cl(set({ id: "b", kind: "book", pages: 1.5 })).pages === 0 && cl(set({ id: "b", kind: "book", pages: "9" })).pages === 0 && cl(set({ id: "b", kind: "book", pages: 5000 })).pages === 5000 && cl(set({ id: "b", kind: "book", pages: 1 })).pages === 1, "pages are a whole number from 1 to 5000, else 0");
-ok(cl(set({ id: "b", url: "javascript:x" })).url === "" && cl(set({ id: "b", of: "__proto__" })).of === "" && cl(set({ id: "b", rest: "soon" })).rest === "" && cl(set({ id: "b", rest: "2026-12-30" })).rest === "2026-12-30", "a bad link, a bad parent and a bad rest day become empty");
+ok(cl(set({ id: "b", url: "javascript:x" })).url === "" && cl(set({ id: "b", of: "__proto__" })).of === "" && cl(set({ id: "b", rest: "soon" })).rest.length === 0 && JSON.stringify(cl(set({ id: "b", rest: [["2026-12-20", "2026-12-30"], ["x", "2026-12-30"], ["2026-12-30", "2026-12-30"], null] })).rest) === '[["2026-12-20","2026-12-30"]]', "a bad link, a bad parent and a bad rest day become empty");
 ok(cl(set({ id: "b", of: "x".repeat(300) })).of.length === 120, "the parent id is cut at 120");
 ok(cl({ op: "log", id: "b", day: T, v: 40, min: 25 }).min === 25 && cl({ op: "log", id: "b", day: T, v: 40, min: 0 }).min === undefined && cl({ op: "log", id: "b", day: T, v: 40, min: 601 }).min === undefined && cl({ op: "log", id: "b", day: T, v: 40, min: 600 }).min === 600 && cl({ op: "log", id: "b", day: T, v: 40, min: 2.5 }).min === undefined && cl({ op: "log", id: "b", day: T, v: 40, min: "5" }).min === undefined, "minutes are 1 to 600 whole, else dropped and the line stays");
 ok(cl({ op: "log", id: "b", day: T, v: 40, min: 9999 }).v === 40, "a bad minutes field does not drop the page");
@@ -103,19 +103,24 @@ console.log("== digits");
 ok(c.numIn("\u0668\u0664") === "84" && c.numIn("\u06F1\u06F2\u06F0") === "120" && c.numIn("84") === "84" && c.numIn(" 8 4 ") === "84", "Arabic-Indic and Persian digits become Latin");
 ok(c.numIn("\u0667\u066B\u0665") === "7.5" && c.numIn("7,5") === "7.5" && c.numIn("1\u066C200") === "1200" && c.numIn(null) === "", "the Arabic decimal point and a comma become a dot; thousand marks go");
 console.log("== rest");
-const rr = { id: "r", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], rest: "2026-12-30" };
-ok(!c.dueOn(rr, new Date(2026, 11, 29, 12)) && c.dueOn(rr, new Date(2026, 11, 30, 12)) && c.dueOn(Object.assign({}, rr, { rest: "" }), new Date(2026, 11, 29, 12)), "a routine that rests is not due before its rest day, and is due on it");
-cc = world(); cc.LS = cc.lifeState([set({ id: "r", n: "R", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], rest: "2027-01-30" })]);
+const rr = { id: "r", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], rest: [["2026-12-27", "2026-12-30"]] };
+ok(!c.dueOn(rr, new Date(2026, 11, 29, 12)) && c.dueOn(rr, new Date(2026, 11, 30, 12)) && c.dueOn(Object.assign({}, rr, { rest: [] }), new Date(2026, 11, 29, 12)), "a routine that rests is not due before its rest day, and is due on it");
+ok(c.dueOn(rr, new Date(2026, 11, 26, 12)) && c.dueOn(rr, new Date(2026, 10, 3, 12)), "the days before the rest still count, so past ticks are kept");
+{ const J = JSON.stringify, T = "2026-12-24";
+  const a = c.restAdd({ rest: [["2026-11-01", "2026-11-05"]] }, T, "2026-12-30", false, "2026-12-25");
+  ok(J(a) === '[["2026-11-01","2026-11-05"],["2026-12-24","2026-12-30"]]', "a second rest keeps the first");
+  ok(J(c.restAdd({}, T, "2026-12-30", true, "2026-12-25")) === '[["2026-12-25","2026-12-30"]]' && c.restAdd({}, T, "2026-12-25", true, "2026-12-25") === null, "a day already ticked stays: the rest starts the next day");
+  ok(J(c.restEnd({ rest: a }, "2026-12-27")) === '[["2026-11-01","2026-11-05"],["2026-12-24","2026-12-27"]]', "back early: the days rested stay rested, none becomes missed");
+  ok(J(c.restEnd({ rest: [[T, "2026-12-30"]] }, T)) === "[]" && c.restNow({ rest: a }, T)[1] === "2026-12-30" && c.restNow({ rest: a }, "2026-12-30") === null, "back on the same day leaves no rest; the rest is over on its last day"); }
+cc = world(); cc.LS = cc.lifeState([set({ id: "r", n: "R", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], rest: [["2020-01-01", "2027-01-30"]] })]);
 ok(cc.weekOf(cc.LS.items.r).every(d => !d.due) && cc.lifePct(cc.LS.items.r) === null, "a resting routine has no missed day and no percent");
 
-console.log("== notifications name the project");
+console.log("== notifications");
 function push(d) {
   let shown = null; const ctx = { self: { addEventListener(t, f) { if (t === "push") ctx.h = f; }, registration: { showNotification(t, o) { shown = { t, o }; return Promise.resolve(); } }, clients: {}, skipWaiting() {} }, caches: {}, Promise, String, JSON, URL, Request: function () {} };
   vm.createContext(ctx); vm.runInContext(src("sw.js").replace(/\bself\b/g, "self"), Object.assign(ctx, { self: ctx.self }));
   ctx.h({ data: { json: () => d }, waitUntil() {} }); return shown;
 }
-let sh = push({ title: "Needs you", body: "Which title?", project: "Project Alpha" });
-ok(sh && sh.o.body === "Project Alpha: Which title?", "the project goes in front of the body");
-sh = push({ title: "Project Alpha needs you", body: "Which title?", project: "Project Alpha" }); ok(sh.o.body === "Which title?", "not repeated when the title has it");
-sh = push({ title: "Needs you", body: "Which title?" }); ok(sh.o.body === "Which title?", "no project, no change");
+const sh = push({ title: "Needs you", body: "Which title?", project: "Project Alpha" });
+ok(sh && sh.o.body === "Which title?" && !/Alpha/.test(JSON.stringify(sh)), "a project name in a push message is never put on the lock screen");
 console.log("\n" + (fails ? fails + " of " + n + " failed" : "all " + n + " passed")); process.exit(fails ? 1 : 0);

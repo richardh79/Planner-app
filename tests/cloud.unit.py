@@ -72,9 +72,10 @@ if shutil.which("node"):
     out = json.loads(subprocess.run(["node", "-e", q], capture_output=True, text=True).stdout)
     ok(out == [life.due_on(fast, D(2026, 7, 1) + datetime.timedelta(days=i)) for i in range(1500)], "the app and the alarm agree on the days of a routine for 1,500 days")
 # A routine that rests, and a book: the alarm and the app agree, and the alarm ignores books.
-rested = {"id": "r", "n": "Rest test", "kind": "routine", "days": list(range(7)), "rest": "2026-08-10", "remind": True, "start": "07:30"}
+rested = {"id": "r", "n": "Rest test", "kind": "routine", "days": list(range(7)), "rest": [["2026-08-05", "2026-08-10"]], "remind": True, "start": "07:30"}
 ok(not life.due_on(rested, D(2026, 8, 9)) and life.due_on(rested, D(2026, 8, 10)) and life.due_on(rested, D(2026, 8, 11)), "a routine that rests is not due before its rest day and is due again on it")
-ok(life.due_on(dict(rested, rest="not a day"), D(2026, 8, 9)) and life.due_on(dict(rested, rest=""), D(2026, 8, 9)), "a rest that is not a day is ignored")
+ok(life.due_on(rested, D(2026, 8, 4)) and not life.due_on(rested, D(2026, 8, 5)), "the days before the rest are due as ever")
+ok(all(life.due_on(dict(rested, rest=x), D(2026, 8, 9)) for x in ("not a day", "", None, [], [None], [["x", "y"]], [["2026-08-05"]])), "a rest that is not a day is ignored")
 if shutil.which("node"):
     q = fn + "const it=%s;const o=[];for(let i=0;i<1500;i++)o.push(dueOn(it,new Date(2026,6,1+i,12)));console.log(JSON.stringify(o))" % json.dumps(rested)
     out = json.loads(subprocess.run(["node", "-e", q], capture_output=True, text=True).stdout)
@@ -82,10 +83,10 @@ if shutil.which("node"):
 with tempfile.TemporaryDirectory() as tmp:
     f = os.path.join(tmp, "life.jsonl")
     book = {"op": "set", "id": "bk", "n": "A book", "kind": "book", "pages": 300, "of": "cert", "url": "https://example.com/b", "remind": True, "days": [1], "start": "07:30", "al": "start-10"}
-    rr = dict(rested, op="set", days=[1], rest="2026-12-21")
+    rr = dict(rested, op="set", days=[1], rest=[["2026-12-01", "2026-12-21"]])
     open(f, "w", encoding="utf-8").write("\n".join(map(json.dumps, [{"op": "conf", "v": {"lat": 21.4225, "lng": 39.8262}}, book, rr, {"op": "log", "id": "bk", "day": "2026-12-14", "v": 40, "min": 25}])) + "\n")
     ok(life.due(f, t(7, 20), set()) == [] and life.plan(f, datetime.date(2026, 12, 14)) == [], "a book never rings, and a routine that rests rings nothing before its rest day")
-    open(f, "w", encoding="utf-8").write("\n".join(map(json.dumps, [{"op": "conf", "v": {"lat": 21.4225, "lng": 39.8262}}, book, dict(rr, rest="2026-12-14")])) + "\n")
+    open(f, "w", encoding="utf-8").write("\n".join(map(json.dumps, [{"op": "conf", "v": {"lat": 21.4225, "lng": 39.8262}}, book, dict(rr, rest=[["2026-12-01", "2026-12-14"]])])) + "\n")
     ok([x[1] for x in life.due(f, t(7, 20), set())] == ["Rest test"], "the same routine rings on its rest day, and the book still does not")
 import importlib
 alarm = importlib.import_module("alarm")

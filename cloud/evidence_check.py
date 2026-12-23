@@ -326,10 +326,22 @@ def item_private(repo, ref, api=gh_api):
         life = gh_read(repo, "data/life.jsonl", api)
         if port is None or board is None or life is None: return None
         if life:
+            of, ever = {}, False      # what each of his own items belongs to; a dropped item is gone
             for ln in life.split("\n"):
                 try: o = json.loads(ln)
                 except (ValueError, RecursionError): continue
-                if isinstance(o, dict) and o.get("op") == "set" and o.get("id") == ref and ref[:7] != "thread:": return False
+                if not isinstance(o, dict) or not isinstance(o.get("id"), str): continue
+                if o.get("op") == "drop": of.pop(o["id"], None)
+                elif o.get("op") == "set":
+                    of[o["id"]] = o["of"] if "of" in o else of.get(o["id"], "")
+                    ever = ever or o["id"] == ref
+            if ever and ref[:7] != "thread:":
+                at = of.get(ref, "")      # the same rule as gamePrivateIt() in gameui.js: public only when all it belongs to is his own items
+                for _ in range(50):
+                    if at in ("", None): return False
+                    if not isinstance(at, str) or at not in of: return True
+                    at = of[at]
+                return True
         try: pj, bj = json.loads(port), json.loads(board)
         except (ValueError, RecursionError): return None      # a half-written file: wait, never refuse
         if life.strip() and not any(_parses(ln) for ln in life.split("\n") if ln.strip()): return None

@@ -141,19 +141,20 @@ function flyTick(){
   if(!FLY.at) return;
   var now = performance.now(), dt = FLY.last ? Math.min(.1, (now - FLY.last) / 1000) : .016; FLY.last = now;
   FLY.cam += (FLY.to - FLY.cam) * (skyStill.matches ? 1 : 1 - Math.exp(-dt * 5)); if(Math.abs(FLY.to - FLY.cam) < .002) FLY.cam = FLY.to;
-  var over;      // the upper edge of the card in hand
+  var over, few = FLY.el.length < 7, top = null;      // over: the upper edge of the card in hand; a short road keeps every card whole and apart; top: the edge of the farthest card
   FLY.pos = [];
   FLY.el.forEach(function(e, i){
     var d = i - FLY.cam, s = e.style;
     if(d <= -.75 || d >= 3.6){ if(s.display !== "none") s.display = "none"; return; }
     if(s.display) s.display = "";
-    var z = flySize(i), q = flyAt(d, flySide(i, d)), k = Math.max(.72, Math.min(1.12, .42 + .58 * q.f)), o = d < 0 ? 1 + d * 1.33 : d > 2.4 ? (3.6 - d) / 1.2 : 1, hw = z[0] * k / 2;
-    if(i !== FLY.to && d > 0){ if(over == null) over = flyAt(0, 0).y - flyTall() * .5 - 8; var free = over - z[1] * k * .5 - (d - 1) * z[1] * k * .56; q.y += Math.min(0, free - q.y) * Math.min(1, d); }
+    var z = flySize(i), q = flyAt(d, flySide(i, d)), k = Math.max(.72, Math.min(1.12, .42 + .58 * q.f)), o = d < 0 ? 1 + d * 1.33 : few ? (d > 3.1 ? (3.6 - d) / .5 : 1) : d > 2.4 ? (3.6 - d) / 1.2 : 1, hw = z[0] * k / 2;
+    if(i !== FLY.to && d > 0){ if(over == null) over = flyAt(0, 0).y - flyTall() * .5 - 8; var free = over - z[1] * k * .5 - (d - 1) * z[1] * k * (few ? 1.22 : .56); q.y += Math.min(0, free - q.y) * Math.min(1, d); }
     q.x = Math.max(hw + 6, Math.min(sLay.W - hw - 6, q.x)); FLY.pos[i] = q;
+    if(few && i !== FLY.to && d > 0) top = Math.min(top == null ? 1e9 : top, q.y - z[1] * k * .5);
     s.opacity = Math.max(0, o).toFixed(2); s.zIndex = 50 - Math.round(d * 4); s.pointerEvents = o < .35 ? "none" : "";
     s.transform = "translate(" + q.x.toFixed(1) + "px," + q.y.toFixed(1) + "px) translate(-50%,-50%) scale(" + k.toFixed(3) + ")";
   });
-  flyRoad();
+  FLY.top = top; flyRoad();
 }
 function flyRoad(){
   var c = $("sRoad"), W = c.clientWidth, H = c.clientHeight, dpr = Math.min(1.5, window.devicePixelRatio || 1), look = document.documentElement.dataset.theme; if(!W) return;
@@ -185,9 +186,11 @@ function flyRoad(){
       }
     }
     /* the stop itself: a diamond on its own arm */
-    var at = FLY.pos[i], o = flyAt(d, 0), z = at || flyAt(d, flySide(i, d)); if(at) o.y = at.y; w = 4 + 11 * z.f; g.globalAlpha = Math.min(1, .35 + z.f) * (d < 0 ? Math.max(0, 1 + d) : 1);
-    if(Math.abs(d) > .5){ g.strokeStyle = s.done ? gold : cold; g.lineWidth = 1; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(z.x, z.y); g.stroke(); }
-    if(at && d < 3) continue;                                             // its card stands there
+    var at = FLY.pos[i], o = flyAt(d, 0), z = at || flyAt(d, flySide(i, d)); if(at) o.y = at.y; w = 4 + 11 * z.f; var top = n < 7 && FLY.top != null && d > 0 && !(at && FLY.el[i].style.display !== "none");      // on a short road the last stop stands on the road above the cards, never on one
+    if(top) z = {x:o.x, y:Math.min(z.y, FLY.top - w - 4), f:z.f};
+    g.globalAlpha = Math.min(1, .35 + z.f) * (d < 0 ? Math.max(0, 1 + d) : 1);
+    if(Math.abs(d) > .5 && !top){ g.strokeStyle = s.done ? gold : cold; g.lineWidth = 1; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(z.x, z.y); g.stroke(); }
+    if(at && (d < 3 || n < 7)) continue;                                             // its card stands there
     g.beginPath(); g.moveTo(z.x, z.y - w); g.lineTo(z.x + w * .7, z.y); g.lineTo(z.x, z.y + w); g.lineTo(z.x - w * .7, z.y); g.closePath();
     g.fillStyle = s.done ? gold : s.c; g.fill(); g.strokeStyle = gold; g.lineWidth = 1; g.stroke();
   }

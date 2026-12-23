@@ -11,7 +11,7 @@
      {op:"log",  id, day, v, min?, at}    one reading of a measure; for a book, the page reached (the latest line wins) and
                                           the minutes spent reading, 1 to 600
          a book is kind "book": {of, pages 1 to 5000, url (https), by}; any item may also carry of (the id of the thing it
-         belongs to: it is then shown inside that) and url (a link it opens), and a routine may carry rest (the first day it counts again)
+         belongs to: it is then shown inside that) and url (a link it opens), and a routine may carry rest (its rests, as [first day off, first day it counts again])
      {op:"drop", id, at}                  removed
      {op:"map",  id, area, at}            a project shown under another area; "hide" hides it, "" puts it back
      {op:"conf", v:{lat, lng, place, goal, began}, at}
@@ -66,7 +66,7 @@ function lifeClean(o){
   if(has("of")){ r.of = str(o.of, 120); if(r.of === "__proto__" || r.of === "constructor" || r.of === "prototype") r.of = ""; }
   if(has("url")) r.url = linkClean(o.url);
   if(has("pages")) r.pages = typeof o.pages === "number" && o.pages === Math.floor(o.pages) && o.pages >= 1 && o.pages <= 5000 ? o.pages : 0;
-  if(has("rest")) r.rest = isDay(o.rest) ? o.rest : "";
+  if(has("rest")) r.rest = Array.isArray(o.rest) ? o.rest.filter(function(p){ return Array.isArray(p) && p.length === 2 && isDay(p[0]) && isDay(p[1]) && p[0] < p[1]; }).slice(-40) : [];
   if(has("area")) r.area = isArea(o.area) ? o.area : "own";
   if(has("kind")) r.kind = o.kind === "aim" || o.kind === "measure" || o.kind === "event" || o.kind === "book" ? o.kind : "routine";
   var whole = function(l, a, b){ return Array.isArray(l) ? l.filter(function(d){ return d === Math.floor(d) && d >= a && d <= b; }) : []; };
@@ -187,11 +187,17 @@ function specWord(spec){
 }
 
 /* ---------- a routine's days ---------- */
+/* The rest a routine is in, or goes into tomorrow: [first day off, first day it counts again], or null. */
+function restNow(it, today){ return (it.rest || []).filter(function(p){ return p[1] > today; }).pop() || null; }
+/* Its rests with a new one until a day. A day already ticked stays as it is: the rest starts on the next one. */
+function restAdd(it, today, until, ticked, next){ var from = ticked ? next : today; return from < until ? (it.rest || []).filter(function(p){ return p[1] <= today; }).concat([[from, until]]) : null; }
+/* Its rests when it is back today: the days it did rest stay rested, so none of them becomes a missed day. */
+function restEnd(it, today){ return (it.rest || []).map(function(p){ return p[1] > today ? [p[0], today] : p; }).filter(function(p){ return p[0] < p[1]; }); }
 function dayBack(n){ var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; }
 function dueOn(it, dt){
   if(it.kind === "event") return !!it.date && isoDay(dt) === it.date;
   if(it.kind !== "routine") return false;
-  if(it.rest && isoDay(dt) < it.rest) return false;      // resting: not due, so not missed and not reminded; rest is the first day it counts again
+  if((it.rest || []).length){ var rd = isoDay(dt); if(it.rest.some(function(p){ return p[0] <= rd && rd < p[1]; })) return false; }      // resting: not due, so not missed and not reminded; the days before and after count as ever
   var h = (it.hd || []).length || (it.hm || []).length || it.fast ? hijri(dt) : null;
   if(it.fast && h && noFast(h)) return false;
   return (it.days || []).indexOf(dt.getDay()) >= 0 || (!!h && ((it.hd || []).indexOf(h.d) >= 0 || (it.hm || []).indexOf(h.m) >= 0));

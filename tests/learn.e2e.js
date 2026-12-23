@@ -147,7 +147,9 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(/Decision needed/.test(await page.textContent(".sheet.on .sh-t")), V + "the title says a decision is needed");
     await page.click("[data-ask]"); await settle(800);
     ok(answers().some(a => a.q === "so-noq" && a.a === "Ask for the question") && !answers().some(a => a.q === "so-noq" && a.a !== "Ask for the question"), V + "the ask button sends exactly 'Ask for the question'");
-    ok(/Asked for the question, waiting for the project/.test(await sheetTxt()) && !/Sent: /.test(await sheetTxt()) && await page.locator("[data-ask]").count() === 0, V + "it does not look decided: 'Asked for the question, waiting for the project'");
+    ok(/Asked for the question .+, waiting for the project/.test(await sheetTxt()) && !/Sent: /.test(await sheetTxt()) && await page.locator("[data-ask]").count() === 0, V + "it does not look decided: 'Asked for the question, waiting for the project'");
+    const again = await page.evaluate(() => { const q = Object.keys(QASKED)[0], was = QASKED[q], now = qAsked(q); QASKED[q] = new Date(Date.now() - 25 * 3600000).toISOString(); const later = qAsked(q); QASKED[q] = was; return [now, later]; });
+    ok(eq(again, [true, false]), V + "after a day he may ask again");
     await page.evaluate(() => closeSheet()); await page.goto(base + "#you"); await settle();
     ok(await page.locator('.drow[data-d="so-noq"]').count() === 1, V + "the card stays in the list after asking");
     await page.evaluate(() => { const n = BRIEF.needs.find(z => z.q === "so-noq"); n.text = "Which dataset do we freeze?"; n.options = ["A: Dataset one", "B: Dataset two", "Reject"]; n.rec = "B"; n.detail = { why: "Fewer gaps." }; plDraw(); });
@@ -281,10 +283,18 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
       const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100), goal: document.getElementById("sGoal").textContent, hub: document.getElementById("sKite").classList.contains("on") ? document.querySelector(".s-hubt").textContent : null }; });
     const tot = +(/(\d+)%/.exec(await page.textContent(".s-card .lp-total b")) || [])[1], fact = await page.textContent(".s-card .s-facts");
     ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && pc.goal === pc.n + "%" && (pc.hub === null || pc.hub === pc.n + "%") && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot + ", star centre " + pc.goal);
+    const two = await page.evaluate(() => { const g = s => (/(\d+)%/.exec(s) || [])[1], c = document.querySelector(".s-card"), n = starModel(plModel()).know.items.find(z => z.id === "t-cert1"); return [g(n.path.word), g(lpSteps(n)[0].sub), g(c.querySelector(".lp").textContent.split("Practice")[0].split("You are here")[0].replace(/^.*of the books/, ""))]; });
+    ok(two[0] && two[0] === two[1] && two[0] === two[2], V + "the books have one percent in the word, on the road and at the station (" + two + ")");
     ok(/of the books/.test(await page.textContent(".s-card .lp-total")), V + "the word beside the total says which percent it is");
     // one road: the path's own stations, the current one in front with its action; the old lines are gone
     const road = await page.$$eval(".f-card", cs => cs.map(c => ({ t: c.querySelector("b").textContent, on: c.classList.contains("on"), go: !!c.querySelector(".f-go"), gt: (c.querySelector(".f-go") || {}).textContent })));
     ok(eq(road.map(r => r.t), ["Books", "Practice", "Requirements", "Exam", "Passed"]) && road.filter(r => r.on).length === 1 && /Books/.test(road.filter(r => r.on)[0].t) && /Open the book/.test(road[0].gt), V + "the scene road shows Books, Practice, Requirements, Exam, Passed, with the current one in front and 'Open the book' on it");
+    // every station of a short road can be read: no card covers another, none is faint, and the far diamond stands above them
+    await settle(1500);
+    const seen = await page.evaluate(() => { const r = [...document.querySelectorAll(".f-card")].filter(c => c.style.display !== "none").map(c => { const b = c.getBoundingClientRect(); return { t: c.querySelector("b").textContent, l: b.left, r: b.right, a: b.top, z: b.bottom, o: +getComputedStyle(c).opacity }; });
+      const hit = []; r.forEach((p, i) => r.slice(i + 1).forEach(q => { if (p.l < q.r - 1 && q.l < p.r - 1 && p.a < q.z - 1 && q.a < p.z - 1) hit.push(p.t + "/" + q.t); }));
+      const s = SKY.now, star = document.getElementById("sFly").getBoundingClientRect().top + s.cy + s.s * sRadii()[1]; return { n: r.length, hit, faint: r.filter(c => c.o < .9).map(c => c.t), over: Math.min(...r.map(c => c.a)) - star }; });
+    ok(seen.n === 4 && !seen.hit.length && !seen.faint.length && seen.over > 0, V + "the four nearest stations are whole and apart, under the star (" + JSON.stringify(seen) + ")");
     ok(await page.locator(".s-card .f-bar").count() === 0 && await page.locator(".s-card .s-track").count() === 0 && !/Your moves|steps,/.test(await page.textContent(".s-card")), V + "the panel hides the old lines: no step count, no 'Your moves', no stage track");
     ok(await page.evaluate(() => { const c = document.querySelector(".s-card"), l = c.querySelector(".lp"), h = c.querySelector("h1"); return !!l && c.querySelector(".lp-total") && l.getBoundingClientRect().top - h.getBoundingClientRect().bottom < 120; }), V + "the path comes first, right under the title and the total");
     await page.goto(base + "#t/cert1"); await settle(700);
@@ -297,6 +307,8 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await settle(500);
     let ids2 = await page.evaluate(() => starModel(plModel()).know.items.map(n => n.id));
     ok(ids2.includes("par") && !ids2.includes("kid"), V + "a book of a plain item is inside it");
+    const prv = await page.evaluate(() => { const g = o => gamePrivateIt(Object.assign({ id: "zz" }, o)); LS.items.deep = { id: "deep", of: "p-hidden" }; const r = [g({}), g({ of: "par" }), g({ of: "p-hidden" }), g({ of: "deep" }), g({ of: "t-cert1" })]; delete LS.items.deep; return r; });
+    ok(eq(prv, [false, false, true, true, true]), V + "an item that belongs to a project, near or far, is private for proof; one of his own is not (" + prv + ")");
     await page.evaluate(() => lifeWrite({ op: "drop", id: "par" })); await settle(500);
     ids2 = await page.evaluate(() => starModel(plModel()).know.items.map(n => n.id));
     ok(!ids2.includes("par") && ids2.includes("kid"), V + "when the parent is gone, the book shows on its own again");
@@ -337,11 +349,16 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(await page.inputValue("#lfN") === "Save a set amount" && await page.inputValue("#lfK") === "measure", V + "a starter chosen there fills the sheet");
     await page.evaluate(() => closeSheet());
     await page.goto(base + "#star/health/Morning%20walk/walk"); await settle(800);
+    await page.evaluate(() => { for (let i = 1; i <= 6; i++) lifeWrite({ op: "done", id: "walk", day: dayOffset(-i) }); }); await settle(900);
+    const count = () => page.evaluate(() => { const d = []; for (let i = 6; i >= 1; i--) d.push(dueOn(LS.items.walk, new Date(dayOffset(-i) + "T12:00:00"))); const n = gameNodes(starModel(plModel())).find(x => x.ref === "walk"); return { d, ticks: Object.keys(n.done).filter(k => n.dueFn(k)).length, pct: starModel(plModel()).health.items.find(x => x.id === "walk").pct }; });
+    const before = await count();
     await page.click('[data-lprest="walk"]'); await settle(300);
     await page.click('[data-lprestq="14"]'); await page.click("[data-lprestgo]"); await settle(900);
     const rs = lastOf("data/life.jsonl", l => l.id === "walk" && l.rest);
-    ok(rs && rs.rest === day(14), V + "Rest until writes the rest day");
+    ok(rs && eq(rs.rest, [[day(0), day(14)]]), V + "Rest until writes the rest day");
     ok(/Resting until/.test(await page.textContent(".s-card")) && await page.locator('.s-card [data-lifetick="walk"]').count() === 0, V + "the card says Resting until and offers no tick");
+    const during = await count();
+    ok(before.ticks === 6 && during.ticks === 6 && during.d.every(Boolean) && during.pct >= before.pct, V + "a rest keeps every earlier tick and never lowers the share (" + JSON.stringify([before, during]) + ")");
     await page.goto(base + "#today"); await settle(700);
     ok(await page.locator('[data-lifetick="walk"]').count() === 0, V + "a resting routine is not in Today");
     const gdue = await page.evaluate(() => gameNodes(starModel(plModel())).find(n => n.ref === "walk").dueFn(localDay()));
@@ -349,7 +366,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.goto(base + "#star/health/Morning%20walk/walk"); await settle(600);
     await page.click('[data-lpresume="walk"]'); await settle(900);
     const rv = lastOf("data/life.jsonl", l => l.id === "walk" && "rest" in l);
-    ok(rv && rv.rest === "" && !/Resting until/.test(await page.textContent(".s-card")), V + "one tap resumes");
+    ok(rv && eq(rv.rest, []) && !/Resting until/.test(await page.textContent(".s-card")), V + "one tap resumes");
     await page.click("[data-lifeedit]"); await settle(300);
     ok(await page.locator("#lfP").isHidden() && await page.locator("#lfD").isHidden(), V + "the sheet for a routine hides the book and event fields");
     await page.selectOption("#lfK", "book");

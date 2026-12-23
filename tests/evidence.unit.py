@@ -313,6 +313,15 @@ hh, tr, ck, code = photo({PH: JPG + b"x" * (3 * 1024 * 1024)}, name="f5"); ok(no
 hh, tr, ck, code = photo({PH: {"sha": "b1", "type": "symlink", "size": 9, "content": "eA=="}}, name="f6"); ok(not calls and len(ck) == 1 and not ck[0]["ok"], "a link in place of the file is refused")
 for f in ("data/life.jsonl", "desktop/portfolio.json", "data/board.json"):
     hh, tr, ck, code = photo({PH: JPG}, down=[f], name="g" + f[-9:-6]); ok(not calls and not ck and tr == (0, 0), "when %s cannot be read now the proof waits: not checked, not refused as private" % f)
+# ---- an item that belongs to something: public only when all it belongs to is his own items (gamePrivateIt in gameui.js)
+def itp(ref, *ops): return ev.item_private("o/r", ref, Hub(files={"data/life.jsonl": "\n".join(json.dumps(dict({"op": "set"}, **o)) for o in ops) + "\n"}).api)
+OWN, PAR = {"id": "a", "n": "A"}, {"id": "p", "n": "P"}
+ok(itp("a", OWN) is False and itp("a", dict(OWN, of="")) is False, "his own item is public for proof")
+ok(itp("a", dict(OWN, of="p"), PAR) is False, "and so is one that belongs to another of his own")
+ok(itp("a", dict(OWN, of="t-x")) is True and itp("a", dict(OWN, of="p"), dict(PAR, of="t-x")) is True, "one that belongs to a project, near or far, is private")
+ok(itp("a", dict(OWN, of="p"), PAR, {"op": "drop", "id": "p"}) is True, "one whose parent is gone is private")
+ok(itp("a", dict(OWN, of="t-x"), {"id": "a", "of": ""}) is False and itp("a", dict(OWN, of="t-x"), {"id": "a", "n": "B"}) is True, "the last word on what it belongs to counts, and an edit of its name does not clear it")
+ok(itp("a", dict(OWN, of="p"), dict(PAR, of="a")) is True and itp("a", dict(OWN, of=5)) is True, "a circle and a value that is no name are private")
 # ---- round six: the rule's gaps, the first bytes, the size of the list, a file that does not parse
 AR = {"plain": "\u0628\u0631\u0627\u0621\u0629", "article": "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "plural": "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "dual": "\u0628\u0631\u0627\u0621\u062a\u0627\u0646",
       "vowels": "\u0628\u064e\u0631\u064e\u0627\u0621\u064e\u0629", "stretched": "\u0628\u0640\u0640\u0631\u0627\u0621\u0629", "misspelt": "\u0628\u0631\u0627\u0647", "hamza": "\u0628\u0631\u0627\u0626\u0629"}

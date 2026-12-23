@@ -131,7 +131,7 @@ function plModel(){
   ((BRIEF && BRIEF.needs) || []).forEach(function(n){
     if(ANS[n.q] || answers[n.q] || n.kind === "info") return;
     seen[n.q] = 1;
-    var go = n.kind === "signoff", text = n.text, opts = n.options || [], det = n.detail || {}, rec = n.rec, pid = n.pid || byName(n.project);
+    var go = n.kind === "signoff", text = n.text, no = Array.isArray(n.options) ? n.options : [], opts = no, det = n.detail || {}, rec = n.rec, pid = n.pid || byName(n.project);
     /* The same card can arrive twice, in the brief and on the board. The brief's copy wins unless it holds only Approve and Reject
        and the board's copy has real options: then the question, options and why come from the board, the rest from the brief.
        A recommendation is known only from the brief's rec or an explicit rec on the board's copy, never from the order of the options. */
@@ -147,7 +147,7 @@ function plModel(){
       }
     }
     D.push({q:n.q, via:"brief", kind:go ? "go" : "question", pid:pid, project:(pid && pname[pid]) || n.project || "",
-            text:go ? stripSign(text) : text, options:opts, rec:n.partial === true && !(opts !== (n.options || [])) ? null : rec, detail:det, partial:n.partial === true});
+            text:go ? stripSign(text) : text, options:opts, rec:n.partial === true && opts === no ? null : rec, detail:det, partial:n.partial === true});
   });
   qLeft().forEach(function(q){
     if(seen[q.id] || ANS[q.id]) return;
@@ -850,7 +850,7 @@ function sendOwn(d, text, more){
   return true;
 }
 function doAct(d, a){
-  if((d.kind === "question" || d.kind === "go") && a === ASK_Q){ askForQuestion(d); decisionSheet(d); return; }
+  if((d.kind === "question" || d.kind === "go") && isAskOpt(a)){ askForQuestion(d); decisionSheet(d); return; }
   if(d.kind === "question" || d.kind === "go"){ SENT[d.q] = {a:a, at:new Date().toISOString(), d:snapOf(d)}; put("planner.sent", SENT); }
   if(d.via === "brief") answerLine(d.q, a);
   else if(d.via === "q") answerQ(d.ref, a);
@@ -906,7 +906,7 @@ function optGap(opts){
   return "";
 }
 function decState(d){
-  var go = d.kind === "go", opts = (d.options || []).map(String), real = realOpts(opts), why = [], partialOnly = false;
+  var go = d.kind === "go", opts = (Array.isArray(d.options) ? d.options : []).map(String), real = realOpts(opts), why = [], partialOnly = false;
   if(go){
     var gap = optGap(opts);
     if(qMissing(d.text)) why.push("the question");
@@ -921,9 +921,10 @@ function decState(d){
 /* The one line under the question that says where the project stands, from the portfolio row only. A private row gives its
    name, phase, progress and window, and nothing else. */
 function ctxPrivate(d){
-  if(!d.pid) return false;
+  if(d.kind !== "go" && !d.pid) return false;
   var x = plModel().projects.filter(function(z){ return z.id === d.pid; })[0];
-  return !!x && !!x.p && (isPrivate(x) || gamePrivateX(x));
+  if(!x || !x.p) return d.kind === "go";      // a decision whose project is not known shows no evidence
+  return isPrivate(x) || gamePrivateX(x);
 }
 function decCtx(d){
   if(!d.pid) return "";
@@ -946,7 +947,7 @@ function decOptsHtml(d, st){
   if(!st.complete){
     out = st.real.map(function(o, i){ return optBtn(o, i, false, null); });
     var ao = st.opts.filter(isAskOpt)[0];
-    if(ao && !QASKED[d.q]) out.push('<button class="btn pri askagain" data-a="' + esc(ao) + '">' + esc(ASK_Q) + '</button>');
+    if(ao && !qAsked(d.q)) out.push('<button class="btn pri askagain" data-a="' + esc(ao) + '">' + esc(ASK_Q) + '</button>');
     if(st.opts.some(function(o){ return o.trim() === "Reject"; })) out.push(optBtn("Reject", -1, false, "None of these"));
   } else {
     var items = st.opts.map(function(o, i){ return {o:o, i:i}; }), rest = [], rj = [];
@@ -969,6 +970,8 @@ function optBtn(o, k, lit, shown){
 /* Asking for the question is not an answer: it writes its line and leaves the card undecided, so that the whole card, when it
    arrives under the same id, is not hidden by anything stored here. */
 var QASKED = getAs("planner.qasked", {});
+/* Asked within the last day. After that he may ask again. */
+function qAsked(q){ return !!QASKED[q] && Date.now() - Date.parse(QASKED[q]) < 86400000; }
 function askForQuestion(d){
   var at = new Date().toISOString();
   QASKED[d.q] = at; put("planner.qasked", QASKED);
@@ -978,10 +981,10 @@ function askForQuestion(d){
 function decisionSheet(d){
   var t = d.detail || {}, kv = [];
   function add(k, v){ if(v) kv.push('<dt>' + k + '</dt><dd>' + v + '</dd>'); }
-  if(t.what && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
+  if(Array.isArray(t.what) && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
   add("Project", esc(d.project));
   if(t.raised) add("Asked", esc(stamp(t.raised)) + " \u00b7 " + esc(ago(t.raised)));
-  if(t.since && t.since.length) add("Since then", t.since.map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
+  if(Array.isArray(t.since) && t.since.length) add("Since then", t.since.map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
       '<br><span class="dsub">The project moved after this was asked. If you already settled it in the session, this card is still the official answer.</span>');
   if(d.kind === "question" || d.kind === "go"){ add("If yes", esc(t.yes)); add("If no", esc(t.no)); }
   add("Undo?", esc(t.undo));
@@ -992,7 +995,7 @@ function decisionSheet(d){
   if(asks){
     btn = decOptsHtml(d, st) + '<button data-close class="later">Later</button>';
     if(!st.complete) lead = '<p class="miss" role="status" data-miss="1">' + (st.partialOnly ? "The project sent only part of this card." : "Not all of this card arrived: " + esc(st.missing.join(", ")) + " missing.") + '</p>' +
-      (QASKED[d.q] ? '<p class="asked" role="status" data-asked="1">Asked for the question, waiting for the project.</p>' : st.opts.some(isAskOpt) ? "" : '<button class="btn pri askagain" data-ask="' + esc(d.q) + '">Ask for the question</button>');
+      (qAsked(d.q) ? '<p class="asked" role="status" data-asked="1">Asked for the question ' + esc(ago(QASKED[d.q])) + ', waiting for the project.</p>' : st.opts.some(isAskOpt) ? "" : '<button class="btn pri askagain" data-ask="' + esc(d.q) + '">Ask for the question</button>');
     else if(st.opts.length && st.ri < 0) lead = '<p class="norec" data-norec="1">' + (d.rec != null && d.rec !== "" ? "The recommendation could not be matched to an option." : "No recommendation was sent.") + '</p>';
   } else btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join("") + '<button data-close class="later">Later</button>';
   var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">\u00b7 ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";
