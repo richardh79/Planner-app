@@ -1,20 +1,21 @@
 /* Planner service worker.
    Shell is cached so the app opens instantly and works with no signal.
    Data is never cached here; it lives in localStorage, written by core.js. */
-var CACHE = "planner-v66";
+var CACHE = "planner-v67";
 var SHELL = [
   "./planner.html",
-  "./planner.css?v=12",
-  "./star.css?v=5",
-  "./planner.js?v=24",
-  "./life.js?v=4",
+  "./planner.css?v=13",
+  "./star.css?v=6",
+  "./planner.js?v=25",
+  "./life.js?v=5",
   "./game.js?v=4",
   "./sky.js?v=4",
   "./flight.js?v=3",
-  "./star.js?v=8",
-  "./gameui.js?v=4",
+  "./path.js?v=1",
+  "./star.js?v=9",
+  "./gameui.js?v=5",
   "./pm.js?v=2",
-  "./core.js?v=34",
+  "./core.js?v=35",
   "./manifest.webmanifest",
   "./desktop.webmanifest",
   "./star-192.png",
@@ -66,8 +67,11 @@ self.addEventListener("fetch", function(e){
 self.addEventListener("push", function(e){
   var d={};
   try{ d = e.data ? e.data.json() : {}; }catch(err){ d = {title:"Planner", body: e.data ? e.data.text() : ""}; }
+  /* A decision names its project: when the sender gives one and the words do not already hold it, it goes in front of the body. */
+  var body = String(d.body || ""), pj = typeof d.project === "string" ? d.project.slice(0, 80) : "";
+  if(pj && String(d.title || "").indexOf(pj) < 0 && body.indexOf(pj) < 0) body = body ? pj + ": " + body : pj;
   e.waitUntil(self.registration.showNotification(d.title || "Planner", {
-    body: d.body || "", tag: d.tag || "planner", renotify: true,
+    body: body, tag: d.tag || "planner", renotify: true,
     icon: "star-192.png", badge: "star-192.png", data: {url: d.url || "./"}
   }));
 });

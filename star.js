@@ -41,17 +41,23 @@ function starModel(M){
     if(!g){ g = a.by[group] = {n:group, items:[]}; a.groups.push(g); }
     g.items.push(node);
   }
+  var pids = Object.create(null);      // the projects and threads that have a place in the star: what an item can belong to
   M.projects.forEach(function(x){
     var s = recOf(x).status;
     if(s === "parked" || s === "dropped" || (x.th && (dropped[x.th.id] || /^dropped/i.test(x.th.tag || "")))) return;
     if(LS.map[x.id] === "hide") return;
+    pids[x.id] = 1;
     var area = starArea(x), dom = starDom(x), pct = pctOf(x);
     var g = area === "work" ? (DOM_GROUP[dom] || "Admin") : /\b(conference|congress)/i.test(x.name) ? "Conferences" : dom === "certs" ? "Certifications" : dom === "people" ? "People" : (domName(dom) || "Projects");
     put1(area, g, {id:x.id, n:x.name, x:x, pct:pct, gold:starGold(x), rest:/^parked/i.test((x.th && x.th.tag) || ""),
       next:(x.p && x.p.next) || (x.th && x.th.next) || "", word:x.th ? stageName(x.th) : (stageOf(x) ? stageOf(x).label : phaseOf(x))});
   });
+  /* An item that belongs to something that exists is shown inside it, not as a crystal of its own and not counted twice. A thing
+     that belongs to a thing that itself belongs to another stands alone, and so does one whose parent is gone. */
+  var kids = learnKids(pids);
   Object.keys(LS.items).forEach(function(k){
     var it = LS.items[k], p = lifePct(it);
+    if(kids.of[it.id]) return;
     put1(it.area, it.group || it.n, {id:it.id, n:it.n, it:it, pct:p, gold:it.kind === "aim" && p === 100, next:it.next || "",
       word:it.kind === "aim" ? (it.st || [])[it.stage || 0] || "" : it.kind === "measure" ? "Target " + (it.target != null ? it.target + " " + (it.unit || "") : "not set") : whenWord(it)});
   });
@@ -65,12 +71,16 @@ function starModel(M){
     });
     if(d.k === "work"){ var ord = Object.keys(GROUP_C); a.groups.sort(function(p, q){ return ord.indexOf(p.n) - ord.indexOf(q.n); }); }
     a.items = [].concat.apply([], a.groups.map(function(g){ return g.items; }));
+    a.items.forEach(function(n){ learnNode(n, kids.by[n.id] || [], d.k); });      // a path gives its crystal its own share and word
+    a.groups.forEach(function(g){ g.pct = mean(g.items); });
     a.pct = mean(a.items);
   });
   return A;
 }
 function mean(l){ l = l.filter(function(n){ return n.pct != null; }); return l.length ? Math.round(l.reduce(function(s, n){ return s + n.pct; }, 0) / l.length) : null; }
 function whenWord(it){
+  if(it.kind === "book") return it.pages ? "Page " + bookPage(it) + " of " + it.pages : "Pages not set";
+  if(it.kind === "routine" && it.rest && it.rest > localDay()) return "Resting until " + fmtS(it.rest);
   var d = it.days || [], days = d.length === 7 ? "Every day" : d.map(function(i){ return DAYS[i]; }).join(", ");
   if(it.kind === "event") days = it.date ? DAYS[new Date(it.date + "T12:00:00").getDay()] + " " + fmtS(it.date) : "No date";
   else if(d.length < 7) days = [days, (it.hd || []).length ? "Hijri " + it.hd.join(", ") : "", (it.hm || []).map(function(m){ return HMONTHS[m - 1]; }).join(", ")].filter(Boolean).join(" · ");
@@ -115,7 +125,7 @@ function vStar(M){
     sGestures($("sStage"));
   }
   var W = $("sStage").clientWidth, Hh = $("sStage").clientHeight, over = Math.round($("sTop").getBoundingClientRect().top);
-  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, lifeNow(n.it).iso), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length, GAME.rev, GAME.ok]);
+  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, lifeNow(n.it).iso), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length, GAME.rev, GAME.ok, lifeLog.length, (lpTimer() || {}).id || "", getRaw("pl.away"), A["know"].items.map(function(n){ return n.path ? [n.path.here, n.path.word] : 0; })]);
   if(sig === sSig) return;
   /* a reading being typed is not wiped by a redraw of the same place */
   var typing = document.activeElement; if(!fresh && typing && /^(lfRead|flyTell)$/.test(typing.id) && typing.value && sPanel.at === route()) return;
@@ -360,8 +370,8 @@ function sToday(){
   var up = L.filter(function(t){ return !t.done && (t.tail || t.from == null || t.from > now || now < (t.to != null ? t.to : t.from + 20)); }).slice(0, 2);
   return (up.length ? "" : '<p class="note s-allok">Everything for today is behind you.</p>') + L.map(function(t){
     var live = t.from != null && t.from <= now && now < (t.to != null ? t.to : t.from + 20);
-    return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
-      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (t.night ? t.night + " · " : "") + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
+    return '<div class="s-day' + (lpBackHtml(t.it) ? " has-back" : "") + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
+      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + lpOpenHtml(t.it, "lp-sm") + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (t.night ? t.night + " · " : "") + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span>' + lpBackHtml(t.it) + '</div>';
   }).join("") + ahead;
 }
 function sPanel(A, p, M){
@@ -384,6 +394,7 @@ function sPanel(A, p, M){
       (!p.g && start.length ? '<h4>Ready to start</h4>' + start.map(function(n){ return sRow(n, "first step"); }).join("") : "") +
       (!p.g && src.items.some(function(n){ return n.it; }) ? '<h4>Routines and aims</h4>' + src.items.filter(function(n){ return n.it; }).map(function(n){ return sRow(n); }).join("") : "") +
       (p.g ? src.items.map(function(n, i){ return sRow(n, String(i + 1)); }).join("") : "") +
+      (!p.g && !src.items.length ? lpStartersHtml(p.a) : "") +
       '<button class="btn" style="margin-top:10px" data-lifeadd="' + p.a.k + '">Add to ' + esc(p.a.s) + '</button></div>';
   }
   var foc = P.contains(document.activeElement) && document.activeElement, tick = foc && foc.getAttribute("data-lifetick");
@@ -402,6 +413,8 @@ function sCard(n, a, fly){
     var x = n.x, t = x.th, ix = t ? stageIx(t) : -1, dt = x.p && x.p.rec && x.p.rec.dates && x.p.rec.dates.due;
     if(t && (t.st || []).length) h += track(t.st, ix, function(i){ return 'data-stage="' + esc(t.id) + ":" + i + '"'; });
     else if(n.word) h += '<p class="stage">' + esc(n.word) + '</p>';
+    if(n.path && n.path.n && n.path.word && t && (t.st || []).length) h += '<p class="stage any">' + esc(n.path.word) + '</p>';
+    h += learnHtml(n);
     if(n.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(n.next) + '</span></div>';
     var f = [["Progress", n.pct == null ? "Not set" : n.pct + "%"]];
     if(dt) f.push(["Due", fmtS(dt)]);
@@ -413,7 +426,9 @@ function sCard(n, a, fly){
       '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>' + flyTell(x) + gameItemHtml(n, a);
   } else {
     var it = n.it, iso = lifeNow(it).iso;
+    if(it.url) h += '<div class="btns lp-top">' + lpOpenHtml(it, "pri") + '</div>' + lpBackHtml(it);
     if(it.kind === "aim") h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
+    else if(it.kind === "book") h += lpRowBook((pathBuild([it], {}, localDay()).books[0]), lpTimer());
     else if(it.kind === "measure"){
       var L = LS.logs[it.id] || [], last = L[L.length - 1];
       h += '<div class="s-facts"><div><small>Latest</small><b>' + (last ? esc(last.v) + " " + esc(it.unit || "") : "None yet") + '</b></div><div><small>Target</small><b>' + (it.target != null ? esc(it.target) + " " + esc(it.unit || "") : "Not set") + '</b></div></div>' +
@@ -423,21 +438,25 @@ function sCard(n, a, fly){
       h += '<p class="stage">' + esc(whenWord(it)) + (due && from != null ? " · today " + hm(from) + (to != null ? "–" + hm(to) : "") : "") + '</p>' +
         (it.kind === "event" ? "" : '<div class="s-week">' + weekOf(it).map(function(d){ return '<div class="' + (d.done ? "done" : d.due && !d.today ? "miss" : d.due ? "open" : "") + '"><i></i>' + DAYS[d.day].charAt(0) + '</div>'; }).join("") + '</div>') +
         (it.remind && (alarmOf(it.al) || []).length ? '<p class="note">Reminders: ' + esc(it.al) + '</p>' : "") +
-        (it.kind === "event" && !due ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '" data-lifeday="' + esc(iso) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
+        (it.kind === "event" && !due || (it.kind === "routine" && it.rest && it.rest > localDay()) ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '" data-lifeday="' + esc(iso) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
     }
     if(it.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(it.next) + '</span></div>';
+    h += lpRestHtml(it) + learnHtml(n);
     h += '<div class="btns" style="margin-top:12px"><button class="btn" data-lifeedit="' + esc(it.id) + '">Edit</button></div>' + gameItemHtml(n, a);
   }
   return h + '</div>';
 }
 
 /* ---------- adding and editing ---------- */
-function lifeSheet(area, id){
-  var it = (id && LS.items[id]) || {area:area || "own", kind:"routine", days:[0,1,2,3,4,5,6]}, k = it.kind;
+function lifeSheet(area, id, pre){
+  var it = (id && LS.items[id]) || {area:area || "own", kind:"routine", days:[0,1,2,3,4,5,6]}, k;
+  if(!id && pre){ it = {area:it.area, kind:"routine", days:[0,1,2,3,4,5,6]}; Object.keys(pre).forEach(function(q){ it[q] = pre[q]; }); if(pre.kind && pre.kind !== "routine" && !pre.days) it.days = []; }
+  k = it.kind;
+  var parents = lifeParents(id);
   var opt = function(v, w, cur){ return '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + esc(w) + '</option>'; };
-  openSheet('<div class="sh-k">' + (id ? "Edit" : "Add to your life") + '</div><div class="f"><label>Name</label><input id="lfN" dir="auto" value="' + esc(it.n || "") + '"></div>' +
+  openSheet('<div class="sh-k">' + (id ? "Edit" : k === "book" ? "Add a book" : "Add to your life") + '</div><div class="f"><label>Name</label><input id="lfN" dir="auto" value="' + esc(it.n || "") + '"></div>' +
     '<div class="f"><label>Area</label><select id="lfA">' + LIFE_AREAS.map(function(a){ return opt(a.k, a.n, it.area); }).join("") + '</select></div>' +
-    '<div class="f"><label>What it is</label><select id="lfK">' + opt("routine", "A routine on certain days", k) + opt("aim", "An aim with stages", k) + opt("measure", "A number to move", k) + opt("event", "One date, such as an exam", k) + '</select></div>' +
+    '<div class="f"><label>What it is</label><select id="lfK">' + opt("routine", "A routine on certain days", k) + opt("aim", "An aim with stages", k) + opt("measure", "A number to move", k) + opt("event", "One date, such as an exam", k) + opt("book", "A book to read", k) + '</select></div>' +
     '<div data-lk="routine"><div class="f"><label>Days</label><div class="s-days">' + DAYS.map(function(d, i){ return '<label><input type="checkbox" value="' + i + '"' + ((it.days || []).indexOf(i) >= 0 ? " checked" : "") + '><span>' + d + '</span></label>'; }).join("") + '</div></div>' +
     '<details class="s-hij"' + ((it.hd || []).length || (it.hm || []).length || it.fast ? " open" : "") + '><summary>Hijri days</summary><div class="f"><label>Days of the Hijri month</label><input id="lfHd" value="' + esc((it.hd || []).join(", ")) + '" placeholder="1, 15"></div>' +
     '<div class="f"><label>Whole Hijri months</label><div class="s-mon">' + HMONTHS.map(function(m, i){ return '<label><input type="checkbox" value="' + (i + 1) + '"' + ((it.hm || []).indexOf(i + 1) >= 0 ? " checked" : "") + '><span>' + m + '</span></label>'; }).join("") + '</div></div>' +
@@ -445,13 +464,23 @@ function lifeSheet(area, id){
     '<div data-lk="event"><div class="f"><label>Date</label><input id="lfD" type="date" value="' + esc(it.date || "") + '"></div></div><div data-lk="routine event">' +
     '<div class="s-two"><div class="f"><label>From</label><input id="lfS" value="' + esc(it.start || "") + '" placeholder="11 pm or asr"></div><div class="f"><label>To</label><input id="lfE" value="' + esc(it.end || "") + '" placeholder="7:30 am or asr+30"></div></div>' +
     '<label class="s-chk"><input id="lfR" type="checkbox"' + (it.remind ? " checked" : "") + '> Remind me</label><div class="f"><label>When to remind (empty: at the start)</label><input id="lfAl" value="' + esc(it.al || "") + '" placeholder="start-45, eve 22:00"></div></div>' +
+    '<div data-lk="book"><div class="s-two"><div class="f"><label for="lfP">Pages</label><input id="lfP" type="number" min="1" max="5000" inputmode="numeric" value="' + esc(it.pages || "") + '" placeholder="320"></div><div class="f"><label for="lfBy">Author (optional)</label><input id="lfBy" dir="auto" value="' + esc(it.by || "") + '" placeholder="A. Writer"></div></div></div>' +
     '<div data-lk="aim"><div class="f"><label>Stages, separated by commas</label><input id="lfSt" dir="auto" value="' + esc((it.st || ["Not started", "Planned", "Under way", "Done"]).join(", ")) + '"></div></div>' +
     '<div data-lk="measure"><div class="s-two"><div class="f"><label>Target</label><input id="lfT" type="number" step="0.1" value="' + esc(it.target == null ? "" : it.target) + '"></div><div class="f"><label>Unit</label><input id="lfU" value="' + esc(it.unit || "") + '" placeholder="kg"></div></div></div>' +
+    '<div data-lk="routine aim event book"><div class="f"><label for="lfL">Link it opens (optional, https)</label><input id="lfL" type="url" inputmode="url" autocomplete="off" value="' + esc(it.url || "") + '" placeholder="https://example.com/my-book"></div></div>' +
+    '<div class="f"><label for="lfOf">Belongs to (optional)</label><select id="lfOf"><option value="">Nothing: on its own</option>' + parents.map(function(q){ return '<option value="' + esc(q[0]) + '"' + (q[0] === it.of ? " selected" : "") + '>' + esc(q[1]) + '</option>'; }).join("") + '</select></div>' +
     '<div class="f"><label>Group (optional)</label><input id="lfG" dir="auto" value="' + esc(it.group || "") + '"></div><div class="f"><label>Next step (optional)</label><input id="lfX" dir="auto" value="' + esc(it.next || "") + '"></div>' +
     '<div class="btns"><button class="btn pri" data-lifesave="' + esc(id || "") + '">Save</button>' + (id ? '<button class="btn warnb" data-lifedrop="' + esc(id) + '">Remove</button>' : "") + '</div>');
   lifeKind();
 }
-function lifeKind(){ var k = $("lfK").value; [].forEach.call(document.querySelectorAll("#sheet [data-lk]"), function(e){ e.style.display = e.getAttribute("data-lk").split(" ").indexOf(k) >= 0 ? "" : "none"; }); }
+/* What an item can belong to: every thing on the star except the item itself. [id, name] */
+function lifeParents(self){
+  var A = starModel(plModel()), out = [];
+  LIFE_AREAS.forEach(function(a){ A[a.k].items.forEach(function(n){ if(n.id !== self && out.length < 300) out.push([n.id, a.s + ": " + n.n]); }); });
+  return out;
+}
+var LF_HINT = {routine:"Walk after dinner", aim:"Finish the course", measure:"Practice test", event:"Exam day", book:"The title of the book"};
+function lifeKind(){ var k = $("lfK").value; if($("lfN")) $("lfN").placeholder = LF_HINT[k] || ""; [].forEach.call(document.querySelectorAll("#sheet [data-lk]"), function(e){ e.style.display = e.getAttribute("data-lk").split(" ").indexOf(k) >= 0 ? "" : "none"; }); }
 /* What is wrong stays written beside the field until it is put right: a passing message hides behind the phone keyboard. */
 function lfBad(id, msg){
   [].forEach.call(document.querySelectorAll("#sheet .f-bad"), function(e){ e.remove(); });
@@ -464,6 +493,15 @@ function lfBad(id, msg){
 function lifeSave(id){
   var n = $("lfN").value.trim(), k = $("lfK").value; if(!n){ lfBad("lfN", "Give it a name."); return; }
   var o = {op:"set", id:id || slug(n) + "-" + Date.now().toString(36).slice(-5), n:n, area:$("lfA").value, kind:k, group:$("lfG").value.trim(), next:$("lfX").value.trim()};
+  var old = (id && LS.items[id]) || {}, lk = $("lfL") && k !== "measure" ? $("lfL").value.trim() : "", of = $("lfOf").value;
+  if(lk && !linkClean(lk)){ lfBad("lfL", "A link starts with https:// and has no spaces."); return; }
+  if(lk || old.url) o.url = lk ? linkClean(lk) : "";
+  if(of || old.of) o.of = of === o.id ? "" : of;
+  if(k === "book"){
+    var pgs = Math.floor(+$("lfP").value);
+    if(!(pgs >= 1 && pgs <= 5000)){ lfBad("lfP", "Pages are a whole number from 1 to 5000."); return; }
+    o.pages = pgs; o.by = $("lfBy").value.trim();
+  }
   if(k === "routine" || k === "event"){
     if(k === "routine"){
       var picked = function(sel){ return [].map.call(document.querySelectorAll("#sheet " + sel + " input:checked"), function(c){ return +c.value; }); };

@@ -30,7 +30,7 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
 
 const SURF = ["bg", "panel", "panel2"];
 const TEXT = ["ink", "dim", "faint", "accent", "good", "warn", "bad", "idle", "off"];
-const FILLS = ["accent", "good", "warn", "bad", "research", "patents", "teaching", "products", "people", "certs", "conf",
+const FILLS = ["rec", "accent", "good", "warn", "bad", "research", "patents", "teaching", "products", "people", "certs", "conf",
   "money", "neutral", "c1", "c2", "c3", "hot"];
 const TINTS = ["tint-accent", "tint-good", "tint-warn", "tint-bad", "tint-money"];
 const pairs = [];
