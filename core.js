@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-23.4";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-23.5";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -313,7 +313,12 @@ function pullTicks(){
 
 function pullAnswers(){
   return gh("/contents/data/answers.jsonl",{soft404:true}).then(function(r){
-    answers={}; readLines(r).forEach(function(o){ if(!o.q) return; if(o.a==="Undo") delete answers[o.q]; else answers[o.q]=o; });      // a later "Undo" line reverses the earlier answer; nothing is edited
+    answers={};
+    /* a later "Undo" line reverses the earlier answer of a project step (an id that starts "task-"); nothing is edited. What is queued and not yet sent
+       is applied after the file, in order, so that a reload without a signal shows the same state. */
+    var apply=function(o){ if(!o||!o.q) return; if(o.a==="Undo" && /^task-/.test(String(o.q))) delete answers[o.q]; else answers[o.q]=o; };
+    readLines(r).forEach(apply);
+    queue.forEach(function(q){ if(q.kind==="answer"){ try{ apply(JSON.parse(q.line)); }catch(e){} } });
   });
 }
 

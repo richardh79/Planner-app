@@ -137,10 +137,35 @@ def plan(path, day, tz=3):
     return sorted(out)
 
 
+def carried(path, at):
+    """Reminders of the evening before that were never sent because the run came after midnight: [(key, name, text)].
+    Only a thing that has not started yet; the key is the one the evening plan gave it, so it is sent once and not twice."""
+    day, tz, now = at.date(), at.utcoffset().total_seconds() / 3600, at.hour * 60 + at.minute
+    items, conf, done = load(path)
+    try: pt = prayer_times(day, float(conf["lat"]), float(conf["lng"]), tz)
+    except (KeyError, TypeError, ValueError, OverflowError): pt = {}
+    out = []
+    for it in items.values():
+        try:
+            if not it.get("remind") or not due_on(it, day) or (it["id"], day.isoformat()) in done: continue
+            start = spec_min(it.get("start"), pt)
+            if start is None or not now < start: continue
+            for a in [x.strip().lower() for x in re.split("[,\u060c]", str(it.get("al") or "")) if x.strip()] or ["start"]:
+                if re.match(r"eve\s+", a): continue
+                ref = dict(pt); ref["start"] = start
+                m = spec_min(a, ref)
+                if m is not None and -1440 < m < 0:
+                    out.append(("%s#%s#%s" % (it["id"], day.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + "%02d:%02d" % (start // 60 % 24, start % 60)).strip()))
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError): continue
+    return out
+
+
 def due(path, at, sent):
     """[(key, name, text)] to send now. sent holds the keys already sent; at is an aware local datetime."""
     now = at.hour * 60 + at.minute
-    return [(k, n, t) for m, k, n, t in plan(path, at.date(), at.utcoffset().total_seconds() / 3600) if k not in sent and -LATE <= m - now <= AHEAD]
+    out = [(k, n, t) for m, k, n, t in plan(path, at.date(), at.utcoffset().total_seconds() / 3600) if k not in sent and -LATE <= m - now <= AHEAD]
+    have = set(k for k, n, t in out)
+    return out + [(k, n, t.replace("Tomorrow", "Today")) for k, n, t in carried(path, at) if k not in sent and k not in have]
 
 
 def ring(data, key, name, text):

@@ -64,7 +64,7 @@ function flyToday(M){
   var td = localDay(), now = nowMin(), done = [], soon = [], late = [], jobs = [], col = function(pid){
     var x = pid && M.projects.filter(function(z){ return z.id === pid; })[0]; return areaC(x ? starArea(x) : "work"); };
   lifeToday().forEach(function(t){
-    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '"', label:"Done"};
+    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : (t.night ? t.night + " · " : "") + hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '"', label:"Done"};
     (t.done ? done : t.from == null || t.from > now ? late : soon).push(s);
   });
   Object.keys(todos).forEach(function(k){ var d = todos[k]; if(d.done && d.text && !d.dropped && d.at && isoDay(new Date(d.at)) === td){ var s = flyTodo(d); s.c = areaC("work"); done.push(s); } });

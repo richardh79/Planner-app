@@ -252,6 +252,10 @@ for label, rw, t2 in [("no record", {k: v for k, v in row.items() if k != "rec"}
     ok(ev.private_row(rw, t2, PJ["projects"], dm) is True, "private: " + label)
 for nm in ("\u0628\u0631\u0627\u0621\u0629 \u0627\u062e\u062a\u0631\u0627\u0639", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0621\u0647", "\u0627\u0644\u0628\u0631\u0627\u0621\u0647 \u0627\u0644\u062c\u062f\u064a\u062f\u0629"):
     ok(ev.private_row(dict(row, name=nm), th, PJ["projects"], dm) is True and ev.private_row(row, dict(th, n=nm), PJ["projects"], dm) is True, "private: the Arabic word for a patent in the name or the thread title (%s)" % nm.encode("unicode_escape").decode()[:24])
+for nm in ("\u0628\u0631\u0627\u0629", "\u0628\u0631\u0623\u0629", "\u0628\u0631\u0625\u0629", "\u0628\u0631\u0627\u0621\u0627\u062a", "\u0628\u0631\u0627\u0627\u062a", "\u0628\u200d\u0631\u0627\u0621\u0629", "\u0628\u200b\u0631\u0627\u0629", "\ufe8f\ufeae\ufe8d\ufe80\ufe94"):
+    ok(ev.patent_in(nm) and ev.private_row(dict(row, name=nm), th, PJ["projects"], dm) is True, "private: the patent word without the hamza, on the alef, plural, with a hidden joiner or in presentation forms (%s)" % nm.encode("unicode_escape").decode()[:24])
+for nm in ("\u0628\u0631\u0627\u0647\u064a\u0646", "\u0628\u0631\u0627\u0639\u0629", "\u0628\u0631\u0627\u0645\u062c"):
+    ok(not ev.patent_in(nm) and ev.private_row(dict(row, name=nm), th, PJ["projects"], dm) is False, "stays public: an unrelated word that starts alike (%s)" % nm.encode("unicode_escape").decode())
 ok(ev.private_row(dict(row, name="\u0648\u0631\u0642\u0629 \u0628\u062d\u062b"), th, PJ["projects"], dm) is False, "an Arabic name without it stays public")
 ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "type": "patent"}], dm) is True, "private: another row for the same thread is a patent")
 ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "private": True}], dm) is True, "private: another (dormant) row for the same thread is private")

@@ -20,11 +20,12 @@ Everything inside a proof is data from outside and is never trusted:
     tries (a try is counted only when the question is really put; a repository that cannot be reached costs nothing), and at most 20 calls are made in a day (the count is kept in --state, by default ~/.planner-evidence-check.json);
   - a send marked private is never given to the command line: it is skipped, the app counts it at once;
   - the job name is fenced in the question as data, and a line that breaks the rules of the file is dropped, never the run.
+A lock left by a run that died is taken over after one hour: so never start a run closer than an hour to the last one.
 The check line itself is not signed: whoever can write to the data repository can write one. That access is the trust
 boundary; a signature would need a secret on the phone, which the app does not keep.
 This file is public and holds nothing of the owner's: no routine, place, goal or proof.
 """
-import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata
 
 MAX_RUN, TIMEOUT, MAX_BYTES = 10, 180, 3 * 1024 * 1024
 KEEP_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
@@ -251,11 +252,14 @@ def save_state(path, s):
 TYPES = frozenset(["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"])      # exact, after trim and lower case
 BAR_RE = re.compile(r"patent|private")
 # The Arabic word for a patent (براءة), its plural and dual, with or without vowel marks or a stretched letter, and the common misspelling.
-PAT_RE = re.compile("patent|\u0628\u0631\u0627[\u0621\u0626]|\u0628\u0631\u0627\u0647(?![\u0621-\u064a])", re.I)
-MARKS_RE = re.compile("[\u064b-\u065f\u0670\u0640]")
+PAT_RE = re.compile("patent|\u0628\u0631\u0627[\u0621\u0626\u0624\u0629]|\u0628\u0631\u0627\u0627(?=\u062a)|\u0628\u0631\u0627\u0647(?![\u0621-\u064a])", re.I)
+MARKS_RE = re.compile("[\u064b-\u065f\u0670\u0640\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+ALEF_RE = re.compile("[\u0622\u0623\u0625\u0671]")
 
 
-def patent_in(s): return bool(PAT_RE.search(MARKS_RE.sub("", str(s))))
+def patent_in(s):
+    s = unicodedata.normalize("NFKC", str(s))
+    return bool(PAT_RE.search(ALEF_RE.sub("\u0627", MARKS_RE.sub("", s))))
 
 
 def private_row(p, th, rows, domains):

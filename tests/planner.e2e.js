@@ -348,6 +348,12 @@ async function openWith(ctx, noHandler) {
       ok(await page.locator(".f-card.on [data-flydone]").count() === 1 && await page.locator(".f-card.on [data-flyundo]").count() === 0, vp.name + ": the step is open again and offers Done");
       await page.evaluate(() => { ANS = {}; put("brief.answered", ANS); return pullAnswers().then(() => { sSig = ""; plDraw(); }); }); await page.waitForTimeout(900);
       ok(await page.evaluate(() => !answers["task-cccc3333-ten"]) && await page.locator("#sFly [data-flydone='task-cccc3333-ten']").count() === 1 && await page.locator("#sFly [data-flyundo]").count() === 0, vp.name + ": read again from the file (Done, then Undo) the step is still open");
+      { const rr = await page.evaluate(async () => { var q0 = queue, L = o => ({ kind: "answer", line: JSON.stringify(o) });
+          queue = [L({ q: "task-zq-1", a: "Done", at: "x" })]; await pullAnswers(); var a = !!answers["task-zq-1"];
+          queue = [L({ q: "task-zq-1", a: "Done", at: "x" }), L({ q: "task-zq-1", a: "Undo", at: "y" })]; await pullAnswers(); var b = !!answers["task-zq-1"];
+          queue = [L({ q: "plain-zq", a: "Done", at: "x" }), L({ q: "plain-zq", a: "Undo", at: "y" })]; await pullAnswers(); var c = !!answers["plain-zq"];
+          queue = q0; await pullAnswers(); return [a, b, c].join(); });
+        ok(rr === "true,false,true", vp.name + ": an answer or Undo waiting to be sent is applied on reload (" + rr + "), and Undo is honoured only for a step of a project"); }
       await page.click(".f-card.on [data-flydone]"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
       /* the road's cards take the keyboard: one stop for Tab, the arrow keys move along the road and the focus goes with them */
       ok(await page.locator("#sFly .f-card[tabindex='0']").count() === 1 && await page.locator("#sFly .f-card.on[tabindex='0']").count() === 1, vp.name + ": one card of the road is a stop of the Tab key, the current one");
@@ -444,7 +450,9 @@ async function openWith(ctx, noHandler) {
       const last = re => { const l = files["data/life.jsonl"].trim().split("\n").filter(s => re.test(s)); return l.length ? JSON.parse(l[l.length - 1]) : {}; };
       await page.goto(base + "#today"); await page.waitForTimeout(400);
       ok(/Your day/.test(await txt("#main")) && await page.locator('.day [data-lifetick="walk"], .early [data-lifetick="walk"]').count() === 1, vp.name + ": Today shows the routine on the line of the day");
-      { const n0 = files["data/life.jsonl"].length; await page.evaluate(() => document.querySelectorAll(".early").forEach(e => { e.open = true; })); await page.dblclick('[data-lifetick="walk"]'); await page.waitForTimeout(700); const nw = files["data/life.jsonl"].slice(n0).trim().split("\n"); ok(nw.length === 1 && /"walk"/.test(nw[0]), vp.name + ": a double tap on Today marks one routine once (" + nw.length + ")"); }
+      { const n0 = files["data/life.jsonl"].length; await page.evaluate(() => document.querySelectorAll(".early").forEach(e => { e.open = true; })); await page.dblclick('[data-lifetick="walk"]'); await page.waitForTimeout(700); const nw = files["data/life.jsonl"].slice(n0).trim().split("\n"); ok(nw.length === 1 && /"walk"/.test(nw[0]), vp.name + ": a double tap on Today marks one routine once (" + nw.length + ")"); 
+        const tt = await page.evaluate(() => { const b = document.querySelector("[data-lifetick]"); if(!b) return "none"; $("toast").textContent = ""; sTickAt = Date.now(); b.click(); return $("toast").textContent; });
+        ok(/Counted once/.test(tt), vp.name + ": the tap that is not counted says so in a toast (" + tt + ")"); }
       {
         const r = await page.evaluate(() => {
           const keep = [LS, nowMin], at = new Date().toISOString(), all = [0, 1, 2, 3, 4, 5, 6], out = {};
@@ -749,16 +757,18 @@ async function openWith(ctx, noHandler) {
       const f = (n, tn) => gamePrivateX({ p: { name: n, type: "paper", health: "g", rec: {} }, th: Object.assign({}, th, { n: tn }) });
       const r = [f("\u0628\u0631\u0627\u0621\u0629", "T"), f("x", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629"), f("\u0628\u0631\u0627\u0621\u0647", "T"), f("x", "\u0627\u0644\u0628\u0631\u0627\u0621\u0647"), f("\u0648\u0631\u0642\u0629", "T")]; PORT = keep; return r.join(); });
     ok(ar === "true,true,true,true,false", G("the Arabic word for a patent in a name or a thread title makes it private (" + ar + ")"));
-    const AR = ["\u0628\u0631\u0627\u0621\u0629", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "\u0628\u0631\u0627\u0621\u062a\u0627\u0646", "\u0628\u064e\u0631\u064e\u0627\u0621\u064e\u0629", "\u0628\u0640\u0640\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0647", "\u0628\u0631\u0627\u0626\u0629"];
-    const k1 = await page.evaluate(ar => { const keep = PORT, th = { id: "t", n: "T", dom: "research" }, self = { id: "z", type: "paper", health: "g", rec: {}, thread: "t" }, res = {};
+    const AR = ["\u0628\u0631\u0627\u0621\u0629", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "\u0628\u0631\u0627\u0621\u062a\u0627\u0646", "\u0628\u064e\u0631\u064e\u0627\u0621\u064e\u0629", "\u0628\u0640\u0640\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0647", "\u0628\u0631\u0627\u0626\u0629",
+      "\u0628\u0631\u0627\u0629", "\u0628\u0631\u0623\u0629", "\u0628\u0631\u0625\u0629", "\u0628\u0631\u0627\u0621\u0627\u062a", "\u0628\u0631\u0627\u0627\u062a", "\u0628\u200d\u0631\u0627\u0621\u0629", "\u0628\u200b\u0631\u0627\u0629", "\ufe8f\ufeae\ufe8d\ufe80\ufe94"];
+    const KEEP = ["\u0628\u0631\u0627\u0647\u064a\u0646", "\u0628\u0631\u0627\u0639\u0629", "\u0628\u0631\u0627\u0645\u062c", "\u0628\u0631\u0627\u0647\u064a\u0646 \u0627\u0644\u0646\u0638\u0631\u064a\u0629"];
+    const k1 = await page.evaluate(([ar, KEEP]) => { const keep = PORT, th = { id: "t", n: "T", dom: "research" }, self = { id: "z", type: "paper", health: "g", rec: {}, thread: "t" }, res = {};
       const x = (name, extra, thr) => ({ p: Object.assign({ name: name, type: "paper", health: "green", rec: {}, thread: "t" }, extra || {}), th: thr === undefined ? th : thr });
       PORT = { projects: [self], dormant: [] };
-      res.ar = ar.map(n => gamePrivateX(x(n))).join(); res.other = gamePrivateX(x("\u0628\u0631\u0627\u0647\u064a\u0646 \u0627\u0644\u0646\u0638\u0631\u064a\u0629"));
+      res.ar = ar.map(n => gamePrivateX(x(n))).join(); res.other = gamePrivateX(x("\u0628\u0631\u0627\u0647\u064a\u0646 \u0627\u0644\u0646\u0638\u0631\u064a\u0629")); res.keep = KEEP.map(n => gamePrivateX(x(n))).join();
       res.missing = gamePrivateX(x("A", {}, null));
       res.sib = ["review", "student", "hr", "patent", 5].map(t => { PORT = { projects: [self, { id: "q", thread: "t", type: t }], dormant: [] }; return gamePrivateX(x("A")); }).join();
       res.sibok = ["", null, "paper", " Teaching "].map(t => { PORT = { projects: [self, { id: "q", thread: "t", type: t }], dormant: [] }; return gamePrivateX(x("A")); }).join();
-      PORT = keep; return res; }, AR);
-    ok(k1.ar === "true,true,true,true,true,true,true,true" && k1.other === false, G("K1: the Arabic word for a patent in its forms (plural, dual, vowel marks, a stretched letter, the common misspelling) is private; an unrelated word is not (" + k1.ar + "," + k1.other + ")"));
+      PORT = keep; return res; }, [AR, KEEP]);
+    ok(k1.ar === "true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true" && k1.keep === "false,false,false,false" && k1.other === false, G("K1: the Arabic word for a patent in its forms (plural, dual, vowel marks, a stretched letter, the common misspelling) is private; an unrelated word is not (" + k1.ar + "," + k1.other + ")"));
     ok(k1.missing === true, G("K1: a row that names a thread the board does not hold is private"));
     ok(k1.sib === "true,true,true,true,true" && k1.sibok === "false,false,false,false", G("K1: a sibling row for the thread whose type is given and not on the list makes it private; no type or an allowed one changes nothing (" + k1.sib + " | " + k1.sibok + ")"));
     j1.res.forEach(r => ok(r[1] === false && r[2] === true, G("J1: " + r[0] + ": the old rule said public, the new one says private")));
@@ -789,6 +799,8 @@ async function openWith(ctx, noHandler) {
     /* K5: an offline phone keeps working on the saved copy, and says so until the fresh list arrives */
     await page.evaluate(r => { GAME.portFresh = false; gameProofSheet(r); }, tref); await page.waitForTimeout(300);
     ok(await page.evaluate(() => gamePortState()) === "saved" && /saved on this phone/.test(await page.textContent("#sheet")) && await page.locator(".g4 button").count() === 4, G("K5: a saved copy of the projects keeps the phone usable and the sheet says it is the saved copy"));
+    { const m = await page.evaluate(() => { GP.kind = "photo"; GP.blob = { b64: "AAAA", ext: "jpg" }; gameSend(); return $("gpMsg").textContent; });
+      ok(/saved copy.*fresh list/.test(m) && !/evidence\//.test(Object.keys(files).join()), G("from the saved copy a photo or file waits for the fresh list and nothing is uploaded")); }
     await page.evaluate(() => closeSheet());
     await page.evaluate(() => plLoad()); await page.waitForTimeout(1500);
     await page.evaluate(r => gameProofSheet(r), tref); await page.waitForTimeout(300);

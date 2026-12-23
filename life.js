@@ -213,25 +213,32 @@ function lifePct(it){
   weekOf(it).forEach(function(d){ if(d.due && (!d.today || d.done)){ due++; if(d.done) done++; } });
   return due ? Math.round(done / due * 100) : null;
 }
-/* The day a routine belongs to right now. One that runs past midnight (23:00 to 07:30) belongs, after midnight and until it ends,
-   to the day it began: Today, the tick and the streak all use this one day. Returns {iso, dt, tail}. */
+/* Prayer times are worked out once for a day and a place, not again for every routine on every draw. */
+var LIFE_PT = {k:"", v:null};
+function lifeTimes(dt){ var c = LS.conf, k = isoDay(dt) + "|" + c.lat + "|" + c.lng; if(LIFE_PT.k !== k) LIFE_PT = {k:k, v:timesOn(dt)}; return LIFE_PT.v; }
+/* The night a routine that runs past midnight (23:00 to 07:30) means right now. Until 12:00 (or until its end, when that is later) it
+   is still the night that began yesterday, if that night was due and the routine already existed: waking at 08:00 and ticking
+   credits last night, never tonight. From then on it means tonight. Today, the tick, the week and the game all use the one day
+   this gives. Returns {iso, dt, tail, over}: tail is yesterday's night, over says it runs past midnight at all. */
 function lifeNow(it, now){
   now = now || new Date();
-  if(it && it.kind === "routine"){
-    var pt = timesOn(now), from = specMin(it.start, pt), end = specMin(it.end, pt);
-    if(from != null && end != null && end < from && now.getHours() * 60 + now.getMinutes() < end){
-      var y = new Date(now); y.setHours(12, 0, 0, 0); y.setDate(y.getDate() - 1);
-      if(dueOn(it, y)) return {iso:isoDay(y), dt:y, tail:true};
-    }
-  }
-  return {iso:isoDay(now), dt:now, tail:false};
+  var plain = {iso:isoDay(now), dt:now, tail:false, over:false};
+  if(!it || it.kind !== "routine" || !it.start || !it.end) return plain;      // no start or end: nothing to work out
+  var pt = lifeTimes(now), from = specMin(it.start, pt), end = specMin(it.end, pt);
+  if(from == null || end == null || end >= from) return plain;
+  plain.over = true;
+  if(now.getHours() * 60 + now.getMinutes() >= Math.max(720, end)) return plain;
+  var y = new Date(now); y.setHours(12, 0, 0, 0); y.setDate(y.getDate() - 1);
+  if(!dueOn(it, y) || (it.made && isoDay(y) < isoDay(new Date(it.made)))) return plain;
+  return {iso:isoDay(y), dt:y, tail:true, over:true};
 }
 /* What today holds, in order of time. */
 function lifeToday(){
-  var now = new Date(), pt = timesOn(now);
+  var now = new Date(), pt = lifeTimes(now);
   return Object.keys(LS.items).map(function(k){ return {it:LS.items[k], ln:lifeNow(LS.items[k], now)}; }).filter(function(o){ return dueOn(o.it, o.ln.dt); }).map(function(o){
     var it = o.it, from = specMin(it.start, pt), end = specMin(it.end, pt), over = from != null && end != null && end < from;
-    if(o.ln.tail) return {it:it, from:from - 1440, to:end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, tail:true};      // yesterday's, still running
-    return {it:it, from:from, to:over ? end + 1440 : end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso};      // one that runs past midnight ends tomorrow
+    var night = over ? (o.ln.tail ? "last night" : "tonight") : "";
+    if(o.ln.tail) return {it:it, from:from - 1440, to:end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, tail:true, night:night};      // yesterday's night, shown until noon
+    return {it:it, from:from, to:over ? end + 1440 : end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, night:night};      // one that runs past midnight ends tomorrow
   }).sort(function(a, b){ return (a.from == null ? 1e4 : a.from) - (b.from == null ? 1e4 : b.from); });
 }

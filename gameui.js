@@ -42,8 +42,14 @@ function gamePortState(){ return PORT && PORT.projects ? (GAME.portFresh ? "ok" 
 /* "ok": read in this session. "saved": only the copy kept on this phone, used so that an offline phone still works; the sheet says so,
    and the PC's check reads the current files and refuses what has become private since. */
 /* The Arabic word for a patent (براءة), its plural and dual, with or without vowel marks or a stretched letter, and the common misspelling. */
-var GAME_PAT = /patent|\u0628\u0631\u0627[\u0621\u0626]|\u0628\u0631\u0627\u0647(?![\u0621-\u064a])/i;
-function gamePatentIn(s){ return GAME_PAT.test(String(s).replace(/[\u064B-\u065F\u0670\u0640]/g, "")); }
+/* The patent word in Arabic, in every common spelling: with or without the hamza, the hamza on the alef, the plural, a hidden joiner inside the word,
+   and the presentation forms (folded by NFKC). A word that only starts the same way (such as the plural of "proof") stays public. */
+var GAME_PAT = /patent|\u0628\u0631\u0627[\u0621\u0626\u0624\u0629]|\u0628\u0631\u0627\u0627(?=\u062a)|\u0628\u0631\u0627\u0647(?![\u0621-\u064a])/i;
+function gamePatentIn(s){
+  s = String(s); try{ s = s.normalize("NFKC"); }catch(e){}
+  s = s.replace(/[\u064B-\u065F\u0670\u0640\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "").replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627");
+  return GAME_PAT.test(s);
+}
 var GAME_TYPES = ["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"];      // an exact match, after trim and lower case: any other type is private
 function gamePrivateX(x){
   try{
@@ -409,6 +415,7 @@ function gameSend(){
   if(GP.priv){ line.priv = true; line.text = "Kept private."; }
   else if(k === "photo" || k === "file"){
     if(!GP.blob){ gameMsg(k === "photo" ? "Choose a photo first." : "Choose a PDF first.", true); return; }
+    if(gamePortState() === "saved"){ gameMsg("Your projects are shown from the saved copy. A photo or file waits until the fresh list has loaded; a note can be sent now.", true); return; }
     if(navigator.onLine === false){ gameMsg("There is no connection. Keep this open and send it again when it is back.", true); return; }
     line.path = "evidence/" + line.day.slice(0, 4) + "/" + line.id + "." + GP.blob.ext;
   } else if(k === "link"){

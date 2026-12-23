@@ -115,7 +115,7 @@ function vStar(M){
     sGestures($("sStage"));
   }
   var W = $("sStage").clientWidth, Hh = $("sStage").clientHeight, over = Math.round($("sTop").getBoundingClientRect().top);
-  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, localDay()), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length, GAME.rev, GAME.ok]);
+  var sig = JSON.stringify([route(), sZoom, W, Hh, over, document.documentElement.dataset.theme, localDay(), Math.floor(nowMin() / 5), LS.conf, LIFE_AREAS.map(function(a){ return A[a.k].items.map(function(n){ return [n.id, n.n, n.pct, n.gold, n.word, n.next, n.x ? [(n.x.dec || []).length, n.x.th && [n.x.th.who, doDate(n.x.th)]] : 0, n.it ? [lifeDone(n.it, lifeNow(n.it).iso), n.it] : 0]; }); }), p.day, p.fly, runningNow(M.projects).length, GAME.rev, GAME.ok]);
   if(sig === sSig) return;
   /* a reading being typed is not wiped by a redraw of the same place */
   var typing = document.activeElement; if(!fresh && typing && /^(lfRead|flyTell)$/.test(typing.id) && typing.value && sPanel.at === route()) return;
@@ -357,11 +357,11 @@ function sToday(){
   if(ahead) ahead = '<h4>Coming up</h4>' + ahead;
   if(!L.length) return '<p class="note">Routines you add in any area show here with their times.</p>' + ahead;
   var next = L.filter(function(t){ return !t.done && t.from != null && t.from > now; })[0];
-  var up = L.filter(function(t){ return !t.done && (t.from == null || t.from > now || now < (t.to != null ? t.to : t.from + 20)); }).slice(0, 2);
+  var up = L.filter(function(t){ return !t.done && (t.tail || t.from == null || t.from > now || now < (t.to != null ? t.to : t.from + 20)); }).slice(0, 2);
   return (up.length ? "" : '<p class="note s-allok">Everything for today is behind you.</p>') + L.map(function(t){
     var live = t.from != null && t.from <= now && now < (t.to != null ? t.to : t.from + 20);
     return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
-      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
+      '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (t.night ? t.night + " · " : "") + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
   }).join("") + ahead;
 }
 function sPanel(A, p, M){
@@ -495,11 +495,11 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-sz]"))){ sSetZoom(sZoom + +x.getAttribute("data-sz")); return; }
   if((x = t.closest("[data-lifetick]"))){
     /* the list moves up after a tick: a second tap of the same double tap must not mark the one that took its place */
-    if(Date.now() - sTickAt < 700) return;
+    if(Date.now() - sTickAt < 700){ plToast("Counted once. Tap again to tick the next one."); return; }
     /* the next routine slides into the place of the one just ticked: a tap soon after, on a different routine in that same place, is the same tap */
     var rc = x.getBoundingClientRect(), tk = x.getAttribute("data-lifetick") + "|" + (x.getAttribute("data-lifeday") || "");
     if(sTickLast && Date.now() - sTickLast.at < 1800 && sTickLast.k !== tk){
-      var ov = Math.min(rc.bottom, sTickLast.b) - Math.max(rc.top, sTickLast.t); if(ov > Math.min(rc.height, sTickLast.b - sTickLast.t) * .5) return;
+      var ov = Math.min(rc.bottom, sTickLast.b) - Math.max(rc.top, sTickLast.t); if(ov > Math.min(rc.height, sTickLast.b - sTickLast.t) * .5){ plToast("Counted once. Tap again to tick the next one."); return; }
     }
     sTickLast = {at:Date.now(), k:tk, t:rc.top, b:rc.bottom};
     sTickAt = Date.now(); if(route() === "today") vToday.keep[x.getAttribute("data-lifetick")] = 1;

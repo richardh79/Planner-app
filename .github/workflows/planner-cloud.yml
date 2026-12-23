@@ -52,11 +52,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install the packages (no secrets in this step)
+        if: steps.gate.outputs.go == '1'
+        run: |
+          pip install --quiet "cryptography==51.0.1" "cffi==2.0.0" "pycparser==2.23" > /dev/null 2>&1
+
       - name: Run the jobs
         if: steps.gate.outputs.go == '1'
         env:
           GH_TOKEN: ${{ secrets.PLANNER_TOKEN }}
           CLOUD_LINK_TOKEN: ${{ secrets.CLOUD_LINK_TOKEN }}
         run: |
-          pip install --quiet "cryptography==51.0.1" > /dev/null 2>&1
           python3 cloud/run.py --data d

@@ -9,7 +9,7 @@ function world(nowStr) {
   const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const c = { Date: D, console, getAs: (k, d) => d, isoDay: iso, localDay: () => iso(new D()), plCap: s => s, getRaw: () => "", put: () => {}, JSON, Math, Object, String, Array, isNaN, parseInt, parseFloat };
   vm.createContext(c);
-  vm.runInContext(src("life.js") + "\n" + src("core.js").match(/function hm\(t\)\{[^\n]*\n/)[0], c);
+  vm.runInContext(src("life.js") + "\n" + src("game.js") + "\n" + src("core.js").match(/function hm\(t\)\{[^\n]*\n/)[0], c);
   return c;
 }
 const set = (o) => JSON.stringify(Object.assign({ op: "set", area: "health", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], at: "2026-12-01T08:00:00.000Z" }, o));
@@ -32,9 +32,46 @@ ok(w[5].iso === "2026-12-22" && w[5].done && w[5].today, "the week counts that t
 c = at("2026-12-23T02:00:00");
 w = c.weekOf(c.LS.items.sl);
 ok(w[5].iso === "2026-12-22" && !w[5].done && w[5].today === true, "an overnight routine still running is not counted as missed");
-c = at("2026-12-23T08:00:00");
-n = c.lifeNow(c.LS.items.sl);
-ok(n.iso === "2026-12-23" && !n.tail, "after it ends the day is today's again");
+// Until 12:00 the routine still means last night (if due); from 12:00 it means tonight.
+const dayOf = (s, ex) => { const c = at(s, ex); const o = c.lifeNow(c.LS.items.sl); return {c, o, row: c.lifeToday().filter(x => x.it.id === "sl")[0]}; };
+for (const h of ["07:00", "08:00", "11:59"]) { const r = dayOf("2026-12-23T" + h + ":00");
+  ok(r.o.iso === "2026-12-22" && r.o.tail && r.row.night === "last night" && r.row.day === "2026-12-22", h + " still means last night (" + r.o.iso + ", " + r.row.night + ")"); }
+for (const h of ["12:00", "23:30"]) { const r = dayOf("2026-12-23T" + h + ":00");
+  ok(r.o.iso === "2026-12-23" && !r.o.tail && r.row.night === "tonight" && r.row.day === "2026-12-23", h + " means tonight (" + r.o.iso + ", " + r.row.night + ")"); }
+ok(dayOf("2026-12-23T08:00:00").c.lifeNow(dayOf("2026-12-23T08:00:00").c.LS.items.rd).iso === "2026-12-23", "a routine that stays in one day has no night label and is today's");
+ok(dayOf("2026-12-23T08:00:00").c.lifeToday().filter(x => x.it.id === "rd")[0].night === "", "and no night word");
+// A routine whose end is after noon (invented: 22:00 to 13:00) means that night until its end.
+c = at("2026-12-23T12:30:00"); c.LS.items.sl.start = "22:00"; c.LS.items.sl.end = "13:00";
+ok(c.lifeNow(c.LS.items.sl).tail === true && c.lifeNow(c.LS.items.sl).iso === "2026-12-22", "end after 12:00: still last night at 12:30");
+c = at("2026-12-23T13:00:00"); c.LS.items.sl.start = "22:00"; c.LS.items.sl.end = "13:00";
+ok(c.lifeNow(c.LS.items.sl).tail === false, "and tonight from its end");
+// Not due last night, or added today.
+c = at("2026-12-23T08:00:00"); c.LS.items.sl.days = [3];
+ok(c.lifeNow(c.LS.items.sl).tail === false && c.lifeToday().filter(x => x.it.id === "sl")[0].day === "2026-12-23", "a night that was not due is not offered");
+c = at("2026-12-23T08:00:00"); c.LS.items.sl.made = "2026-12-23T01:00:00";
+ok(c.lifeNow(c.LS.items.sl).tail === false, "a routine added today has no last night");
+// A tick at 08:00 credits last night and nothing else; Today, the week, the streak and Undo agree.
+c = at("2026-12-23T08:00:00"); let it = c.LS.items.sl;
+let day = c.lifeNow(it).iso; c.LS.done.sl = { [day]: 1 };
+ok(c.lifeDone(it, "2026-12-22") && !c.lifeDone(it, "2026-12-23"), "an 08:00 tick is last night's");
+ok(c.lifeToday().filter(x => x.it.id === "sl")[0].done === true, "Today shows it done");
+w = c.weekOf(it); ok(w[5].iso === "2026-12-22" && w[5].done && w[6].iso === "2026-12-23" && !w[6].done, "the week has last night done and tonight not yet");
+const strk = c.lifeStreak ? c.lifeStreak(it) : null; if (strk !== null) ok(strk >= 1, "the streak counts it");
+delete c.LS.done.sl[day];
+ok(!c.lifeDone(it, "2026-12-22") && c.lifeToday().filter(x => x.it.id === "sl")[0].done === false && !c.weekOf(it)[5].done, "Undo at 08:00 takes the same day back");
+// The same tick at 12:00 is tonight's: it does not touch last night.
+c = at("2026-12-23T12:00:00"); c.LS.done.sl = { "2026-12-22": 1 };
+ok(c.lifeToday().filter(x => x.it.id === "sl")[0].done === false && c.weekOf(c.LS.items.sl)[5].done && !c.weekOf(c.LS.items.sl)[6].done, "at 12:00 last night stays done and tonight is open");
+// Week and month edges: Monday 08:00 means Sunday night; the first of a month means the last of the one before.
+c = at("2026-12-21T08:00:00"); ok(c.lifeNow(c.LS.items.sl).iso === "2026-12-20" && c.weekOf(c.LS.items.sl)[5].iso === "2026-12-20", "Monday morning: Sunday night, still in the week");
+c = at("2027-01-01T08:00:00"); ok(c.lifeNow(c.LS.items.sl).iso === "2026-12-31", "the first of the month: the last of the month before");
+// The game counts the same day: the first and last days of the ring.
+const nd = (c, last) => ({ ref: "sl", made: "2026-12-01", sched: "x", dueFn: iso => c.dueOn(c.LS.items.sl, new c.Date(iso + "T12:00:00")), done: c.LS.done.sl });
+c = at("2026-12-23T08:00:00"); c.LS.done.sl = { "2026-12-22": 1 };
+let Dd = c.gDueDays(nd(c), { start: "2025-12-23", end: "2026-12-23" });
+ok(Dd.set["2026-12-22"] === 1 && Dd.list[Dd.list.length - 1] === "2026-12-22" && nd(c).done["2026-12-22"], "last day of the ring: the 08:00 tick counts for last night, which is in the ring");
+Dd = c.gDueDays(nd(c), { start: "2026-12-23", end: "2027-12-23" });
+ok(Dd.set["2026-12-22"] === undefined && Dd.list[0] === "2026-12-23", "first day of the ring: last night is before it and counts for nothing, without an error");
 c = at("2026-12-23T23:30:00");
 t = c.lifeToday().filter(x => x.it.id === "sl");
 ok(t[0].day === "2026-12-23" && t[0].from === 1380 && t[0].to === 1890, "at 23:30 the new night's routine is today's, ending tomorrow");
