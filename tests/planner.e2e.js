@@ -403,9 +403,9 @@ async function openWith(ctx, noHandler) {
       await page.goto(base + "#star/work/Papers"); await page.waitForSelector("#sFront .s-col", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700);
       for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await until("#star/work"); await page.waitForTimeout(600);
       ok(await hash() === "#star/work", vp.name + ": one long trackpad swipe goes back one level only (" + await hash() + ")");
-      /* a slow draw in the middle of one swipe: the events were made together, the page gets round to half of them 350 ms later; it is still one swipe */
+      /* a slow draw in the middle of one swipe: the events were made together, the page gets round to the rest 900 ms later, past the 700 ms rest after a step; it is still one swipe */
       await page.goto(base + "#star/work/Papers"); await page.waitForSelector("#sFront .s-col", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700);
-      await page.evaluate(() => { const st = document.getElementById("sStage"), evs = Array.from({ length: 25 }, () => new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true })); for (let i = 0; i < 10; i++) st.dispatchEvent(evs[i]); const t = Date.now(); while (Date.now() - t < 350) {} for (let i = 10; i < 25; i++) st.dispatchEvent(evs[i]); });
+      await page.evaluate(() => { const st = document.getElementById("sStage"), evs = Array.from({ length: 25 }, () => new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true })); for (let i = 0; i < 10; i++) st.dispatchEvent(evs[i]); const t = Date.now(); while (Date.now() - t < 900) {} for (let i = 10; i < 25; i++) st.dispatchEvent(evs[i]); });
       await until("#star/work"); await page.waitForTimeout(700);
       ok(await hash() === "#star/work", vp.name + ": a long swipe with a slow draw in the middle is still one swipe: one level up (" + await hash() + ")");
       await page.keyboard.press("ArrowRight"); await until("#star/know"); ok(await hash() === "#star/know", vp.name + ": the right arrow goes to the area beside it (" + await hash() + ")");

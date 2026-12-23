@@ -542,16 +542,17 @@ function sStep(out){
 }
 function sGestures(st){
   var d0 = 0, dist = function(t){ return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
-  /* The gap is read from each event's own time stamp, not from when the page got round to it: a slow draw in the middle of a swipe
-     must not make one long swipe look like two. */
+  /* A stream ends when a timer finds the page free and quiet, not by comparing times: during a slow draw the browser merges the
+     waiting events under the newest time, so one long swipe would look like two. A waiting event is handled before a due timer. */
   /* One swipe is one stream of wheel events, and a trackpad keeps sending them for a second. Inside an area a stream
      goes up one level only; on the star it moves one year for each notch's worth of travel. */
-  var last = 0, sum = 0, spent = false;
+  var quiet = 0, sum = 0, spent = false, fresh = function(){ sum = 0; spent = false; };
   st.addEventListener("wheel", function(e){
     e.preventDefault();
-    var now = e.timeStamp || Date.now(), px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
-    if(now - last > 220 || px * sum < 0){ sum = 0; spent = false; }
-    last = now; sum += px;
+    var px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    clearTimeout(quiet); quiet = setTimeout(fresh, 220);
+    if(px * sum < 0) fresh();
+    sum += px;
     if(spent || Math.abs(sum) < (sWas && sWas.a ? 60 : 90)) return;
     spent = !!(sWas && sWas.a); sStep(sum > 0); sum = 0;
   }, {passive:false});
