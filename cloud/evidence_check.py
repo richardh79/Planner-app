@@ -10,14 +10,14 @@ answer becomes one {op:"check", id, ok, why, at, by:"pc"} line, written through 
 check and writes nothing, not even a call to the command line.
 
 Everything inside a proof is data from outside and is never trusted:
-  - the file is copied into a new empty folder and that folder is where the command runs; it may read that one file
+  - a photo or file is read from the repository, never from a checkout that may be behind, and put into a new empty folder; that folder is where the command runs; it may read that one file
     and nothing else: no shell, no network, no project settings, no hooks, no other tools;
   - a link is not opened: the words given with it are judged, and the reason says so;
   - the answer must be exactly {"ok": true|false, "why": "..."}; anything else writes nothing and the send waits for
     the next run;
-  - paths in the data are confined to evidence/<year>/<id>.jpg|pdf inside DIR; a link in the way is refused;
+  - paths in the data are confined to evidence/<year>/<id>.jpg|pdf in the repository; anything there but a plain file is refused;
   - at most --max (10) sends per run, one run at a time (a lock), each call has a time limit, a send is set aside after 3
-    tries, and at most 20 calls are made in a day (the count is kept in --state, by default ~/.planner-evidence-check.json);
+    tries (a try is counted only when the question is really put; a repository that cannot be reached costs nothing), and at most 20 calls are made in a day (the count is kept in --state, by default ~/.planner-evidence-check.json);
   - a send marked private is never given to the command line: it is skipped, the app counts it at once;
   - the job name is fenced in the question as data, and a line that breaks the rules of the file is dropped, never the run.
 The check line itself is not signed: whoever can write to the data repository can write one. That access is the trust
@@ -33,6 +33,7 @@ AUTH_ENV = []      # sign-in variables to pass on: none unless named with --env 
 TRIES, DAILY = 3, 20
 PRIVATE_NOW = "This item is private now, so the proof was not read. Send it again as private."
 ASIDE = "The check could not read this proof after %d tries. Send it again." % TRIES      # the app shows a line that starts "The check could not read this proof" as "Could not be read"
+GONE = "The check could not read this proof: its file is missing or too large. Send it again."
 CLI_MODEL = None      # set by --model; none by default, so the command line chooses
 AREAS = ("work", "know", "faith", "health", "family", "comm", "wealth", "own")
 KINDS = ("photo", "file", "link", "note")
@@ -96,18 +97,6 @@ def parse_log(text):
     return [sends[i] for i in order], checked
 
 
-def safe_path(data, rel):
-    """The file a path names, only when it is a plain file inside DIR/evidence and no link leads out of it."""
-    root = os.path.realpath(os.path.join(data, "evidence"))
-    full = os.path.join(data, *rel.split("/"))
-    if not PATH_RE.match(rel): return None
-    for p in (full, os.path.dirname(full)):
-        if os.path.islink(p): return None
-    real = os.path.realpath(full)
-    if os.path.commonpath([root, real]) != root or not os.path.isfile(real) or os.path.getsize(real) > MAX_BYTES: return None
-    return real
-
-
 def one_line(t, n):
     t = str(t).encode("utf-8", "replace").decode("utf-8")      # a lone surrogate half becomes a mark, never an error later
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", t)).strip()[:n]
@@ -165,15 +154,14 @@ def run_cli(prompt, work, timeout, claude="claude"):
     return r.stdout if r.returncode == 0 else None
 
 
-def check_one(send, data, runner, timeout=TIMEOUT):
-    """One send to one answer, or None when it cannot be judged now. The proof is copied into a new empty folder."""
+def check_one(send, raw, runner, timeout=TIMEOUT):
+    """One send to one answer, or None when it cannot be judged now. `raw` is the photo or file; it is put into a new empty folder."""
     work = tempfile.mkdtemp(prefix="proofcheck-")
     try:
         if send["kind"] in ("photo", "file"):
-            src = safe_path(data, send["path"])
-            if not src: return None
+            if not raw: return None
             fname = "proof." + send["path"].rsplit(".", 1)[1]
-            shutil.copyfile(src, os.path.join(work, fname))
+            with open(os.path.join(work, fname), "wb") as f: f.write(raw)
         else:
             fname = "proof.txt"
             body = send["text"] if send["kind"] == "note" else "A link was given with this proof: %s\nThe link was not opened.\nThe note given with it: %s\n" % (send["url"], send["text"])
@@ -284,29 +272,44 @@ def private_row(p, th, rows, domains):
     except Exception: return True
 
 
+def gh_bytes(repo, path, api=gh_api, limit=MAX_BYTES):
+    """(bytes, "ok"), (None, "gone") when the repository answers that there is no such plain file or that it is over the limit, or
+    (None, "later") when it could not be read now. GitHub leaves out the content of a file over 1 MB: that one is read as a blob."""
+    try:
+        code, out, err = api(["repos/%s/contents/%s" % (repo, path)])
+        if code != 0: return None, "gone" if "HTTP 404" in str(err) else "later"
+        j = json.loads(out)
+        if isinstance(j, list) or (isinstance(j, dict) and j.get("type", "file") != "file"): return None, "gone"
+        if not re.fullmatch(r"[0-9A-Za-z]{1,64}", j["sha"]): return None, "later"
+        if (j.get("size") or 0) > limit: return None, "gone"
+        if j.get("size") and not j.get("content"):
+            code, out, err = api(["repos/%s/git/blobs/%s" % (repo, j["sha"])])
+            if code != 0: return None, "later"
+            j = json.loads(out)
+        raw = base64.b64decode(j["content"])
+        return (raw, "ok") if len(raw) <= limit else (None, "gone")
+    except Exception: return None, "later"
+
+
 def gh_read(repo, path, api=gh_api):
     """A file's text read through gh, or None when it cannot be read whole."""
-    code, out, err = api(["repos/%s/contents/%s" % (repo, path)])
-    if code != 0: return None
-    try: j = json.loads(out)
-    except (ValueError, RecursionError): return None
-    if not isinstance(j, dict) or not isinstance(j.get("content"), str) or not j.get("sha") or (j.get("size") and not j["content"]): return None
-    try: return base64.b64decode(j["content"]).decode("utf-8", "replace")
-    except ValueError: return None
+    raw, how = gh_bytes(repo, path, api, 20 * 1024 * 1024)
+    return raw.decode("utf-8", "replace") if how == "ok" else None
 
 
 def item_private(repo, ref, api=gh_api):
-    """Read now from the repository: is the item this proof names private? Unknown, unreadable or missing means private."""
+    """Read now from the repository: is the item this proof names private? Unknown or missing means private. None means one of the files
+    could not be read, so nothing is known: the send is neither checked nor refused, it waits."""
     try:
         if ref == "win": return False
         port = gh_read(repo, "desktop/portfolio.json", api); board = gh_read(repo, "data/board.json", api)
         life = gh_read(repo, "data/life.jsonl", api)
-        if life is not None:
+        if port is None or board is None or life is None: return None
+        if life:
             for ln in life.split("\n"):
                 try: o = json.loads(ln)
                 except (ValueError, RecursionError): continue
                 if isinstance(o, dict) and o.get("op") == "set" and o.get("id") == ref and ref[:7] != "thread:": return False
-        if port is None or board is None: return True
         pj, bj = json.loads(port), json.loads(board)
         rows = [p for p in (pj.get("projects") or []) if isinstance(p, dict)]
         rows_all = rows + [d for d in (pj.get("dormant") or []) if isinstance(d, dict)]
@@ -388,10 +391,17 @@ def main(argv=None, runner=run_cli, api=gh_api, out=print):
             out("%s: set aside after %d tries (%s)" % (s["id"], TRIES, res))
         for s in aside: give_up(s)
         for s in todo:
-            if item_private(repo, s["ref"], api): refuse(s, PRIVATE_NOW); continue      # read again just before the question is built
+            hidden = item_private(repo, s["ref"], api)      # read again just before the question is built
+            if hidden is None: out("%s: the repository could not be read; it waits for the next run" % s["id"]); bad += 1; continue
+            if hidden: refuse(s, PRIVATE_NOW); continue
+            raw = None
+            if s["kind"] in ("photo", "file"):      # from the repository, and before a try is counted
+                raw, how = gh_bytes(repo, s["path"], api)
+                if how == "gone" or raw == b"": refuse(s, GONE); continue
+                if how != "ok": out("%s: its file could not be read now; it waits for the next run" % s["id"]); bad += 1; continue
             state["calls"] += 1; state["tries"][s["id"]] = state["tries"].get(s["id"], 0) + 1
             if not save_state(a.state, state): out("The state file could not be written, so no further call was made."); return 4
-            try: ans = check_one(s, data, lambda p, w, t: runner(p, w, t), a.timeout)
+            try: ans = check_one(s, raw, lambda p, w, t: runner(p, w, t), a.timeout)
             except Exception as e: ans = None; out("%s: %s" % (s["id"], type(e).__name__))
             if not ans:
                 out("%s: no usable answer; it waits for the next run" % s["id"]); bad += 1
