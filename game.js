@@ -133,7 +133,7 @@ function evByRef(S){
      {ref, area, name, kind:"pack", passed, total, next, note}
      {ref, area, name, kind:"stage"|"measure", frac (0..1 or null), step, note}
      {ref, area, name, kind:"event", date, doneNow, done:{day:1}, dueFn}
-     {ref, area, name, kind:"routine", made:"YYYY-MM-DD", done:{day:1}, dueFn(iso)}
+     {ref, area, name, kind:"routine", made:"YYYY-MM-DD", done:{day:1}, dueFn(iso), now:"YYYY-MM-DD", when:"today|tonight|for last night"}
    note: only a note may be sent for it (a private project). A share is 0..1, or null while there is nothing to count. */
 function gNodeShare(nd, ring, today, full, proof){
   var ok = proof ? proof.ok.filter(function(s){ return s.day >= ring.start && s.day < ring.end; }) : [], has = ok.length > 0, w = full || has ? 1 : .5, o = {share:null, acts:[], half:false, due:0};
@@ -168,7 +168,8 @@ function gNodeShare(nd, ring, today, full, proof){
   if(!total) return o;
   o.share = Math.min(1, sum / total); o.half = Object.keys(half).length > 0; o.tick = w / total;
   if(o.half){ var wk2 = Object.keys(half).sort().pop(); o.acts.push({g:half[wk2] * .5 / total, t:"Add proof for " + nd.name, proof:true}); }
-  if(D.set[today] && !done[today]) o.acts.push({g:w / total, t:"Tick " + nd.name + " today"});
+  var cur = nd.now || today;      // the day a tick made now is written to: for a night, yesterday until noon
+  if(D.set[cur] && !done[cur]) o.acts.push({g:w / total, t:"Tick " + nd.name + " " + (nd.when || "today")});
   return o;
 }
 /* The due days of a routine or event in this ring, from the day it was added (or its earliest tick) to the ring's end.

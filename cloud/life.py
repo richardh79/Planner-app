@@ -137,9 +137,10 @@ def plan(path, day, tz=3):
     return sorted(out)
 
 
-def carried(path, at):
+def carried(path, at, pc=None):
     """Reminders of the evening before that were never sent because the run came after midnight: [(key, name, text)].
-    Only a thing that has not started yet; the key is the one the evening plan gave it, so it is sent once and not twice."""
+    Only a thing that has not started yet; the key is the one the evening plan gave it, so it is sent once and not twice.
+    pc is the last time the PC was heard from: what fell before that, the PC rang itself."""
     day, tz, now = at.date(), at.utcoffset().total_seconds() / 3600, at.hour * 60 + at.minute
     items, conf, done = load(path)
     try: pt = prayer_times(day, float(conf["lat"]), float(conf["lng"]), tz)
@@ -155,17 +156,18 @@ def carried(path, at):
                 ref = dict(pt); ref["start"] = start
                 m = spec_min(a, ref)
                 if m is not None and -1440 < m < 0:
+                    if pc is not None and pc >= at.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(minutes=m): continue
                     out.append(("%s#%s#%s" % (it["id"], day.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + "%02d:%02d" % (start // 60 % 24, start % 60)).strip()))
         except (TypeError, ValueError, KeyError, AttributeError, OverflowError): continue
     return out
 
 
-def due(path, at, sent):
-    """[(key, name, text)] to send now. sent holds the keys already sent; at is an aware local datetime."""
+def due(path, at, sent, pc=None):
+    """[(key, name, text)] to send now. sent holds the keys already sent; at is an aware local datetime; pc as in carried()."""
     now = at.hour * 60 + at.minute
     out = [(k, n, t) for m, k, n, t in plan(path, at.date(), at.utcoffset().total_seconds() / 3600) if k not in sent and -LATE <= m - now <= AHEAD]
     have = set(k for k, n, t in out)
-    return out + [(k, n, t.replace("Tomorrow", "Today")) for k, n, t in carried(path, at) if k not in sent and k not in have]
+    return out + [(k, n, t.replace("Tomorrow", "Today")) for k, n, t in carried(path, at, pc) if k not in sent and k not in have]
 
 
 def ring(data, key, name, text):

@@ -117,7 +117,7 @@ function gameNodes(A){
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = th && (th.st || []).length > 1 ? 1 / (th.st.length - 1) : 0; }
       } else {
         var it = n.it;
-        if(it.kind === "routine"){ nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.sched = JSON.stringify([it.days, it.hd, it.hm, it.fast]); nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
+        if(it.kind === "routine"){ var ln = lifeNow(it); nd.now = ln.iso; nd.when = !ln.over ? "today" : ln.tail ? "for last night" : "tonight"; nd.kind = "routine"; nd.made = it.made ? isoDay(new Date(it.made)) : ""; nd.done = LS.done[it.id] || {}; nd.sched = JSON.stringify([it.days, it.hd, it.hm, it.fast]); nd.dueFn = function(iso){ return dueOn(it, new Date(iso + "T12:00:00")); }; }
         else if(it.kind === "event"){ nd.kind = "event"; nd.date = it.date || ""; nd.doneNow = lifePct(it) === 100; nd.done = LS.done[it.id] || {}; nd.sched = "event " + (it.date || ""); nd.dueFn = function(iso){ return iso === it.date; }; }
         else if(it.kind === "measure"){ nd.kind = "measure"; nd.frac = n.pct == null ? null : n.pct / 100; }
         else { nd.kind = "stage"; nd.frac = n.pct == null ? null : n.pct / 100; nd.step = (it.st || []).length > 1 ? 1 / (it.st.length - 1) : 0; }
@@ -130,7 +130,7 @@ function gameNodes(A){
 /* Worked out once for each change in the data: the key is what the rules read. */
 function gameOf(A){
   var nodes = gameNodes(A), today = localDay(), last = lifeLog.length ? lifeLog[lifeLog.length - 1].at : "";
-  var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.priv, n.made]; })]);
+  var key = JSON.stringify([GAME.rev, GAME.ok, today, lifeLog.length, last, LS.conf.began || "", nodes.map(function(n){ return [n.ref, n.area, n.kind, n.passed, n.total, n.frac, n.doneNow, n.priv, n.made, n.now, n.when]; })]);
   if(GAME.key === key && GAME.G) return GAME.G;
   var names = {}; LIFE_AREAS.forEach(function(d){ names[d.k] = d.s; });
   GAME.G = gameCompute({ok:GAME.ok, ring:gameRing(gameBegan(LS.conf.began, lifeLog, today), today), today:today, nodes:nodes, ev:GAME.EVS, ranks:GAME.RK, names:names});

@@ -78,4 +78,14 @@ ok(t[0].day === "2026-12-23" && t[0].from === 1380 && t[0].to === 1890, "at 23:3
 c = at("2026-12-23T02:00:00");
 const only = c.LS.items.sl; only.days = [3]; // Wednesday only: yesterday (Tuesday) was not a day of it
 ok(c.lifeNow(only).tail === false, "when yesterday was not one of its days there is no tail");
+// One that ends at 00:00 exactly (invented: 22:00 to 00:00) is an evening: open for a late tick until 03:00, not until noon.
+const eve = s => { const c = at(s); const i = c.LS.items.sl; i.start = "22:00"; i.end = "00:00"; return { n: c.lifeNow(i), row: c.lifeToday().filter(x => x.it.id === "sl")[0] }; };
+for (const [h, tail, d] of [["00:10", true, "2026-12-22"], ["02:59", true, "2026-12-22"], ["03:00", false, "2026-12-23"], ["08:00", false, "2026-12-23"], ["22:30", false, "2026-12-23"]]) { const r = eve("2026-12-23T" + h + ":00");
+  ok(r.n.tail === tail && r.n.iso === d && r.row.day === d, "ends at 00:00: at " + h + " it is " + d); }
+ok(eve("2026-12-23T22:30:00").row.to === 1440, "and at 22:30 it runs until midnight");
+// The game's advice names the day a tick would be written to.
+const tip = (s, done) => { const c = at(s), i = c.LS.items.sl, l = c.lifeNow(i); return c.gNodeShare({ ref: "sl", name: "Sleep", kind: "routine", made: "2026-12-10", done: done || {}, sched: "y", dueFn: iso => c.dueOn(i, new c.Date(iso + "T12:00:00")), now: l.iso, when: l.tail ? "for last night" : "tonight" }, { start: "2026-12-10", end: "2027-12-10" }, s.slice(0, 10), true, null).acts.map(a => a.t).join(); };
+ok(tip("2026-12-23T08:00:00") === "Tick Sleep for last night", "at 08:00 the advice is about last night");
+ok(tip("2026-12-23T08:00:00", { "2026-12-22": 1 }) === "", "and is gone once last night is ticked");
+ok(tip("2026-12-23T22:00:00", { "2026-12-22": 1 }) === "Tick Sleep tonight", "at 22:00 it is about tonight");
 console.log(fails ? fails + " FAILED" : "all passed"); process.exit(fails ? 1 : 0);

@@ -218,7 +218,7 @@ var LIFE_PT = {k:"", v:null};
 function lifeTimes(dt){ var c = LS.conf, k = isoDay(dt) + "|" + c.lat + "|" + c.lng; if(LIFE_PT.k !== k) LIFE_PT = {k:k, v:timesOn(dt)}; return LIFE_PT.v; }
 /* The night a routine that runs past midnight (23:00 to 07:30) means right now. Until 12:00 (or until its end, when that is later) it
    is still the night that began yesterday, if that night was due and the routine already existed: waking at 08:00 and ticking
-   credits last night, never tonight. From then on it means tonight. Today, the tick, the week and the game all use the one day
+   credits last night, never tonight. From then on it means tonight. One that ends at 00:00 exactly is an evening, not a night: it stays open for a late tick until 03:00. Today, the tick, the week and the game all use the one day
    this gives. Returns {iso, dt, tail, over}: tail is yesterday's night, over says it runs past midnight at all. */
 function lifeNow(it, now){
   now = now || new Date();
@@ -227,7 +227,7 @@ function lifeNow(it, now){
   var pt = lifeTimes(now), from = specMin(it.start, pt), end = specMin(it.end, pt);
   if(from == null || end == null || end >= from) return plain;
   plain.over = true;
-  if(now.getHours() * 60 + now.getMinutes() >= Math.max(720, end)) return plain;
+  if(now.getHours() * 60 + now.getMinutes() >= (end === 0 ? 180 : Math.max(720, end))) return plain;
   var y = new Date(now); y.setHours(12, 0, 0, 0); y.setDate(y.getDate() - 1);
   if(!dueOn(it, y) || (it.made && isoDay(y) < isoDay(new Date(it.made)))) return plain;
   return {iso:isoDay(y), dt:y, tail:true, over:true};

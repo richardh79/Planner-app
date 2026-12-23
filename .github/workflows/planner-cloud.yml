@@ -39,6 +39,16 @@ jobs:
         with:
           sparse-checkout: cloud
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: steps.gate.outputs.go == '1'
+        with:
+          python-version: "3.12"
+
+      - name: Install the packages (no secrets in this step, and before the private data is here)
+        if: steps.gate.outputs.go == '1'
+        run: |
+          pip install --quiet "cryptography==51.0.1" "cffi==2.0.0" "pycparser==2.23" > /dev/null 2>&1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.gate.outputs.go == '1'
         with:
@@ -46,16 +56,6 @@ jobs:
           token: ${{ secrets.PLANNER_TOKEN }}
           path: d
           fetch-depth: 1
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: steps.gate.outputs.go == '1'
-        with:
-          python-version: "3.12"
-
-      - name: Install the packages (no secrets in this step)
-        if: steps.gate.outputs.go == '1'
-        run: |
-          pip install --quiet "cryptography==51.0.1" "cffi==2.0.0" "pycparser==2.23" > /dev/null 2>&1
 
       - name: Run the jobs
         if: steps.gate.outputs.go == '1'

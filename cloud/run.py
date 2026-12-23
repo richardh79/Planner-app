@@ -200,8 +200,9 @@ def main():
     try:                                              # first, because these are tied to a time
         sent = {l.get("key") for l in state(data)[-200:] if l.get("kind") == "life"}
         n = 0
-        pc_off = stale_minutes(pc_time(data), at) is not None
-        for key, name, text in life.due(os.path.join(data, "data", "life.jsonl"), at, sent) if pc_off else []:
+        heard = pc_time(data)
+        pc_off = stale_minutes(heard, at) is not None
+        for key, name, text in life.due(os.path.join(data, "data", "life.jsonl"), at, sent, heard) if pc_off else []:
             try: ok = a.dry or life.ring(data, key, name, text)
             except Exception: ok = False                 # not said in the log: it would show that something was due
             if ok:
