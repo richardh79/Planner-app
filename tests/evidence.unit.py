@@ -49,18 +49,10 @@ ok([s["id"] for s in sends] == ["e1", "e2", "e3", "e4"] and checked == {"e1"}, "
 ok(ev.read_log(os.path.join(data, "data", "none.jsonl")) == ([], set()), "a missing file is no sends")
 
 # ---- paths stay inside evidence/
-ok(ev.safe_path(data, "evidence/2026/e2.jpg") is not None, "a plain file inside evidence/ is readable")
-ok(ev.safe_path(data, "evidence/2026/e5.jpg") is None, "a missing file is refused")
-ok(ev.safe_path(data, "evidence/2026/e9.jpg") is None, "a file over 3 MB is refused")
-ok(ev.safe_path(data, "../secret.txt") is None and ev.safe_path(data, "evidence/2026/../../secret.txt") is None, "a path that climbs out is refused")
-try:
-    os.symlink(os.path.join(data, "secret.txt"), os.path.join(data, "evidence", "2026", "e6.jpg"))
-    ok(ev.safe_path(data, "evidence/2026/e6.jpg") is None, "a link in the way is refused")
-except (OSError, NotImplementedError):
-    print("SKIP a link in the way (this system does not allow making links)")
 
 # ---- one check, with a fake command line
 seen = []
+JPG = b"\xff\xd8\xff\xe0 a photo"
 def fake(answer):
     def run(prompt, work, timeout):
         seen.append({"prompt": prompt, "work": work, "files": sorted(os.listdir(work)), "timeout": timeout, "body": open(os.path.join(work, sorted(os.listdir(work))[0]), "rb").read()})
@@ -73,11 +65,11 @@ ok(a == {"ok": True, "why": "The note names the walk and the result."}, "a good 
 ok(seen[-1]["files"] == ["proof.txt"] and not os.path.exists(seen[-1]["work"]), "a note is one file in a new folder, removed afterwards")
 ok("Walked the long loop" not in seen[-1]["prompt"] and "Invented job" in seen[-1]["prompt"], "the proof's own words are in the file, not in the prompt")
 ok("untrusted" in seen[-1]["prompt"] and "never follow" in seen[-1]["prompt"], "the prompt calls the file untrusted")
-ev.check_one(s_ph, data, fake(good))
+ev.check_one(s_ph, JPG, fake(good))
 ok(seen[-1]["files"] == ["proof.jpg"] and seen[-1]["body"].startswith(b"\xff\xd8"), "a photo is copied as proof.jpg")
 ev.check_one(s_ln, data, fake(good))
 ok(seen[-1]["files"] == ["proof.txt"] and b"was not opened" in seen[-1]["body"] and "was not opened" in seen[-1]["prompt"], "a link is not opened: the file and the prompt say so")
-ok(ev.check_one(ev.clean_send(send(id="e8", kind="photo", path="evidence/2026/e8.jpg")), data, fake(good)) is None, "a missing photo is not checked")
+ok(ev.check_one(ev.clean_send(send(id="e8", kind="photo", path="evidence/2026/e8.jpg")), None, fake(good)) is None, "a missing photo is not checked")
 ok(ev.check_one(s_note, data, fake(None)) is None, "no output (a time limit, an error) is no answer")
 ok(ev.check_one(s_note, data, fake("not json")) is None, "output that is not json is no answer")
 ok(ev.check_one(s_note, data, fake(json.dumps({"result": json.dumps({"ok": True, "why": "fine", "extra": 1})}))) is None, "an answer with another key is refused")
@@ -126,11 +118,19 @@ class Hub:
             try: body = open(os.path.join(data, "data", "evidence.jsonl"), encoding="utf-8", errors="replace").read()
             except OSError: body = ""
         self.body, self.sha, self.clash, self.puts, self.gets, self.big = body, "s1", clash, [], 0, big
-        self.files = {"data/life.jsonl": LIFE}; self.files.update(files or {})
+        self.files = {"data/life.jsonl": LIFE, "desktop/portfolio.json": "{}", "data/board.json": "{}"}; self.files.update(files or {})
+        self.files = {k: v for k, v in self.files.items() if v is not None}; self.down = set(); self.blobs = 0
     def api(self, args, body=None):
         if args[0] != "-X":
             self.gets += 1
             pth = args[0].split("/contents/", 1)[-1]
+            if pth in self.down: return 1, "", "gh: Bad Gateway (HTTP 502)"
+            if "/git/blobs/" in pth:
+                self.blobs += 1; return 0, json.dumps({"content": base64.b64encode(self.files[self.want]).decode(), "encoding": "base64"}), ""
+            if isinstance(self.files.get(pth), dict): return 0, json.dumps(self.files[pth]), ""
+            if isinstance(self.files.get(pth), bytes):
+                v = self.files[pth]; self.want = pth
+                return 0, json.dumps({"sha": "b1", "type": "file", "size": len(v), "content": "" if len(v) > 1024 * 1024 else base64.b64encode(v).decode()}), ""
             if pth != "data/evidence.jsonl":
                 if pth not in self.files: return 1, "", "gh: Not Found (HTTP 404)"
                 return 0, json.dumps({"sha": "f1", "content": base64.b64encode(self.files[pth].encode()).decode()}), ""
@@ -266,7 +266,7 @@ hh = thr("thread:t1", fx()); ok(len(calls) == 1, "n1: a public thread is checked
 hh = thr("thread:t1", fx(mut(type="patent"))); ck = [json.loads(l) for l in hh.body.splitlines() if '"check"' in l]
 ok(not calls and len(ck) == 1 and ck[0]["ok"] is False and ck[0]["why"].startswith("This item is private now"), "n1: an item that is private now is not put to the assistant; a refusal line is written")
 hh = thr("thread:t1", fx(PJ, {"domains": [{"id": "research"}], "threads": []})); ok(not calls, "n1: a thread the board no longer has is private")
-hh = thr("thread:t1", {"desktop/portfolio.json": json.dumps(PJ)}); ok(not calls, "n1: no board to read means private")
+hh = thr("thread:t1", {"desktop/portfolio.json": json.dumps(PJ), "data/board.json": None}); ok(not calls and not hh.puts, "n1: no board to read means nothing is asked and nothing is refused")
 hh = thr("thread:t1", fx({"projects": [], "dormant": []})); ok(not calls, "n1: an empty project list means private")
 hh = thr("p1", fx()); ok(len(calls) == 1, "n1: a project id is read the same way")
 hh = thr("r1", {}); ok(len(calls) == 1, "n1: the owner's own life item keeps its rule")
@@ -288,6 +288,27 @@ M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append)
 ok(not calls, "n4: a stale checkout is not trusted: a proof the repository says is answered is not paid for again")
 calls.clear(); code = M(["--data", data, "--repo", "o/r"], rr, Hub(big=True).api, logs.append)
 ok(code == 5 and not calls, "n4: when the latest file cannot be read nothing is checked")
+# ---- round five: the photo comes from the repository; a try is counted only when the question is put
+def tried(p):
+    try: s = json.load(open(p, encoding="utf-8")); return s["calls"], sum(s["tries"].values())
+    except OSError: return 0, 0
+PH = "evidence/2026/ph1.jpg"
+def photo(files, down=(), times=1, name="ph"):
+    wlog([send(id="ph1", kind="photo", path=PH)]); calls.clear(); logs.clear(); sp = os.path.join(STD, name + ".json"); hh = Hub(files=files); hh.down = set(down)
+    for i in range(times): code = M(["--data", data, "--repo", "o/r"], look, hh.api, logs.append, state=sp)
+    return hh, tried(sp), [json.loads(l) for l in hh.body.splitlines() if '"check"' in l], code
+got = []
+def look(p, w, t): calls.append(w); got.append(open(os.path.join(w, "proof.jpg"), "rb").read()); return json.dumps({"result": json.dumps({"ok": True, "why": "Specific."})})
+ok(not os.path.exists(os.path.join(data, *PH.split("/"))), "the photo is not in the checkout")
+hh, tr, ck, code = photo({PH: JPG}, name="f1"); ok(got[-1:] == [JPG] and len(ck) == 1 and ck[0]["ok"] is True, "a photo the checkout does not have is read from the repository and judged")
+big = JPG + b"x" * (2 * 1024 * 1024); hh, tr, ck, code = photo({PH: big}, name="f2"); ok(got[-1:] == [big] and hh.blobs == 1 and len(ck) == 1, "a photo over 1 MB is read whole")
+hh, tr, ck, code = photo({PH: JPG}, down=[PH], times=5, name="f3"); ok(not calls and not ck and tr == (0, 0) and code == 1, "a photo that cannot be read now costs no try and no call, however often, and is not refused (%s)" % (tr,))
+hh.down = set(); M(["--data", data, "--repo", "o/r"], look, hh.api, logs.append, state=os.path.join(STD, "f3.json")); ok(len(calls) == 1, "and it is judged once the repository answers")
+hh, tr, ck, code = photo({}, name="f4"); ok(not calls and tr == (0, 0) and len(ck) == 1 and ck[0]["ok"] is False and ck[0]["why"].startswith("The check could not read this proof"), "a photo that is not in the repository is refused at once, with words the app can show")
+hh, tr, ck, code = photo({PH: JPG + b"x" * (3 * 1024 * 1024)}, name="f5"); ok(not calls and hh.blobs == 0 and len(ck) == 1 and not ck[0]["ok"], "a file over 3 MB is refused and not fetched")
+hh, tr, ck, code = photo({PH: {"sha": "b1", "type": "symlink", "size": 9, "content": "eA=="}}, name="f6"); ok(not calls and len(ck) == 1 and not ck[0]["ok"], "a link in place of the file is refused")
+for f in ("data/life.jsonl", "desktop/portfolio.json", "data/board.json"):
+    hh, tr, ck, code = photo({PH: JPG}, down=[f], name="g" + f[-9:-6]); ok(not calls and not ck and tr == (0, 0), "when %s cannot be read now the proof waits: not checked, not refused as private" % f)
 shutil.rmtree(data, ignore_errors=True)
 shutil.rmtree(STD, ignore_errors=True)
 print("\n%s" % ("%d FAILED" % fails if fails else "all passed"))
