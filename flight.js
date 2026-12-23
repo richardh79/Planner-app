@@ -229,6 +229,7 @@ document.addEventListener("submit", function(e){
    because another job has taken that place by then. */
 document.addEventListener("click", function(ev){
   var b = ev.target.closest && FLY.at && ev.target.closest(".f-card .f-go,.f-row .btn"); if(!b) return;
+  if(b.matches("[data-flyundo]")) return;      // taking something back is quiet: no burst, and no wait after the tap it undoes
   if(Date.now() - flyTell.at < 700){ ev.stopPropagation(); ev.preventDefault(); return; }
   flyTell.at = Date.now(); if(b.matches("[data-d],[data-flyask]")) return;
   var r = b.getBoundingClientRect(); skyBurst(r.left + r.width / 2, r.top + r.height / 2, skyRgb("#f2c14e")); sBuzz();
