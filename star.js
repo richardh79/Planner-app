@@ -8,7 +8,7 @@
 
 var SR = [1.45, 1.38, 1.33, 1.30, 1.27, 1.25, 1.23, 1.21, 1.2, 1.19];      // ring growth
 var sZoom = Math.max(1, Math.min(10, +getRaw("pl.syears") || 1)), sWas = null, sSig = "", sCool = 0;
-var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sRose = 0, sSettle = 0, sTickAt = 0;
+var sLay = {W:0, H:0, y:0, side:false}, sFoc = {i:null, today:true}, sSheet = {at:null, open:false}, sLock = 0, sDragged = 0, sRose = 0, sSettle = 0, sTickAt = 0, sTickLast = null;
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -360,7 +360,7 @@ function sToday(){
   var up = L.filter(function(t){ return !t.done && (t.from == null || t.from > now || now < (t.to != null ? t.to : t.from + 20)); }).slice(0, 2);
   return (up.length ? "" : '<p class="note s-allok">Everything for today is behind you.</p>') + L.map(function(t){
     var live = t.from != null && t.from <= now && now < (t.to != null ? t.to : t.from + 20);
-    return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
+    return '<div class="s-day' + (t.done ? " done" : "") + (t === next ? " s-nx" : "") + (live ? " live" : "") + (up.indexOf(t) >= 0 ? " s-up" : "") + '"><button class="s-tick" data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.it.n) + ' done">' + (t.done ? "✓" : "") + '</button>' +
       '<a class="any" dir="auto" href="' + sHash(t.it.area, t.it.group || t.it.n, t.it.id) + '">' + esc(t.it.n) + '</a>' + (t.done && gameNeeds(t.it.id) ? '<button class="g-q" data-gproof="' + esc(t.it.id) + '">Add proof</button>' : "") + '<span>' + (live ? "now" : t.from != null ? hm(t.from) + (t.to != null ? "–" + hm(t.end) : "") : "today") + '</span></div>';
   }).join("") + ahead;
 }
@@ -412,18 +412,18 @@ function sCard(n, a, fly){
       '<div class="f"><label>Area</label><select data-lifemap="' + esc(x.id) + '">' + LIFE_AREAS.map(function(z){ return '<option value="' + z.k + '"' + (z.k === a.k ? " selected" : "") + '>' + esc(z.n) + '</option>'; }).join("") + '<option value="hide">Hide for now</option></select></div>' +
       '<div class="btns"><a class="btn pri" href="#' + (x.path ? "t/" + encodeURIComponent(t.id) : "p/" + encodeURIComponent(x.id)) + '">Open the full page</a></div>' + flyTell(x) + gameItemHtml(n, a);
   } else {
-    var it = n.it, iso = localDay();
+    var it = n.it, iso = lifeNow(it).iso;
     if(it.kind === "aim") h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
     else if(it.kind === "measure"){
       var L = LS.logs[it.id] || [], last = L[L.length - 1];
       h += '<div class="s-facts"><div><small>Latest</small><b>' + (last ? esc(last.v) + " " + esc(it.unit || "") : "None yet") + '</b></div><div><small>Target</small><b>' + (it.target != null ? esc(it.target) + " " + esc(it.unit || "") : "Not set") + '</b></div></div>' +
         '<div class="f"><label>New reading' + (it.unit ? " (" + esc(it.unit) + ")" : "") + '</label><input id="lfRead" type="number" step="0.1" inputmode="decimal"></div><button class="btn pri" data-lifelog="' + esc(it.id) + '">Save reading</button>';
     } else {
-      var pt = timesOn(new Date()), from = specMin(it.start, pt), to = specMin(it.end, pt), due = dueOn(it, new Date());
+      var pt = timesOn(new Date()), from = specMin(it.start, pt), to = specMin(it.end, pt), due = dueOn(it, lifeNow(it).dt);
       h += '<p class="stage">' + esc(whenWord(it)) + (due && from != null ? " · today " + hm(from) + (to != null ? "–" + hm(to) : "") : "") + '</p>' +
         (it.kind === "event" ? "" : '<div class="s-week">' + weekOf(it).map(function(d){ return '<div class="' + (d.done ? "done" : d.due && !d.today ? "miss" : d.due ? "open" : "") + '"><i></i>' + DAYS[d.day].charAt(0) + '</div>'; }).join("") + '</div>') +
         (it.remind && (alarmOf(it.al) || []).length ? '<p class="note">Reminders: ' + esc(it.al) + '</p>' : "") +
-        (it.kind === "event" && !due ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
+        (it.kind === "event" && !due ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '" data-lifeday="' + esc(iso) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
     }
     if(it.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(it.next) + '</span></div>';
     h += '<div class="btns" style="margin-top:12px"><button class="btn" data-lifeedit="' + esc(it.id) + '">Edit</button></div>' + gameItemHtml(n, a);
@@ -496,8 +496,15 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-lifetick]"))){
     /* the list moves up after a tick: a second tap of the same double tap must not mark the one that took its place */
     if(Date.now() - sTickAt < 700) return;
+    /* the next routine slides into the place of the one just ticked: a tap soon after, on a different routine in that same place, is the same tap */
+    var rc = x.getBoundingClientRect(), tk = x.getAttribute("data-lifetick") + "|" + (x.getAttribute("data-lifeday") || "");
+    if(sTickLast && Date.now() - sTickLast.at < 1800 && sTickLast.k !== tk){
+      var ov = Math.min(rc.bottom, sTickLast.b) - Math.max(rc.top, sTickLast.t); if(ov > Math.min(rc.height, sTickLast.b - sTickLast.t) * .5) return;
+    }
+    sTickLast = {at:Date.now(), k:tk, t:rc.top, b:rc.bottom};
     sTickAt = Date.now(); if(route() === "today") vToday.keep[x.getAttribute("data-lifetick")] = 1;
-    var id = x.getAttribute("data-lifetick"), it = LS.items[id]; if(it && !lifeDone(it, localDay()) && $("sStage")){ sBuzz(); skyCheer(sIx(it.area)); } if(it && !lifeDone(it, localDay()) && gameProofable(id)) UI.link = {ref:id, label:"Add proof"}; if(it) lifeWrite({op:"done", id:id, day:localDay(), undo:lifeDone(it, localDay()) || undefined}, "Saved."); return; }
+    var id = x.getAttribute("data-lifetick"), it = LS.items[id], day = x.getAttribute("data-lifeday") || (it ? lifeNow(it).iso : localDay());      // the day it belongs to, as the button showed it
+    if(it && !lifeDone(it, day) && $("sStage")){ sBuzz(); skyCheer(sIx(it.area)); } if(it && !lifeDone(it, day) && gameProofable(id)) UI.link = {ref:id, label:"Add proof"}; if(it) lifeWrite({op:"done", id:id, day:day, undo:lifeDone(it, day) || undefined}, "Saved."); return; }
   if((x = t.closest("[data-lifestage]"))){ var s = x.getAttribute("data-lifestage").split(":"); lifeWrite({op:"set", id:s[0], stage:+s[1]}, "Stage saved."); return; }
   if((x = t.closest("[data-lifelog]"))){ var v = parseFloat($("lfRead").value); if(isNaN(v)){ $("lfRead").focus(); return; } lifeWrite({op:"log", id:x.getAttribute("data-lifelog"), day:localDay(), v:v}, "Reading saved."); return; }
   if((x = t.closest("[data-lifeshow]"))){ lifeWrite({op:"map", id:x.getAttribute("data-lifeshow"), area:""}, "Shown again."); return; }

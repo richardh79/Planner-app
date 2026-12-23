@@ -93,6 +93,34 @@ with tempfile.TemporaryDirectory() as tmp:
     ok(c2.step(t(9, 5, 16)) == 0, "what the cloud job already sent does not ring again")
     write([ev]); os.remove(f); c.step(t(9, 40, 16)); ok(len(c.list) == 2, "the list survives the file being swapped")
     lk = alarm.only_one(os.path.join(tmp, "lock")); ok(lk and alarm.only_one(os.path.join(tmp, "lock")) is None, "one copy at a time"); lk.close()
+# Reminders for something that starts early, and one tag for each reminder
+with tempfile.TemporaryDirectory() as tmp:
+    f2 = os.path.join(tmp, "life.jsonl")
+    def w2(r): open(f2, "w", encoding="utf-8").write("\n".join(map(json.dumps, r)) + "\n")
+    early = {"op": "set", "id": "ea", "n": "Early start", "kind": "event", "date": "2026-12-16", "start": "00:30", "remind": True, "al": "start-60"}
+    w2([early])
+    ok([(m, x) for m, k, n, x in life.plan(f2, D(2026, 12, 15))] == [(1410, "Tomorrow 00:30")], "60 minutes before something at 00:30 rings on the evening before, at 23:30")
+    ok(life.plan(f2, D(2026, 12, 16)) == [], "and not again on the day itself")
+    ok([x[1] for x in life.due(f2, t(23, 25, 15), set())] == ["Early start"], "the cloud's spare sends it in its own window")
+    rt = dict(early, id="rt", start="00:20", al="start-30, start-5, eve 21:00"); w2([rt])
+    ok(sorted(m for m, k, n, x in life.plan(f2, D(2026, 12, 15))) == [1260, 1430] and [m for m, k, n, x in life.plan(f2, D(2026, 12, 16))] == [15], "a few reminders of one early item: the evening one and the one before midnight on the day before, the one after midnight on the day itself")
+    os.makedirs(os.path.join(tmp, "scripts"))
+    open(os.path.join(tmp, "scripts", "push.py"), "w").write('APP = "https://x/"\ndef load_vapid(): return (1, 2)\ndef devices(): return [{"endpoint": "https://e/x", "keys": {"p256dh": "a", "auth": "b"}, "device": "phone"}]\ndef encrypt(b, p, a): return b\ndef vapid_header(e, v, p): return "v"\n')
+    sent = []
+    class Resp:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    real = life.urllib.request.urlopen; life.urllib.request.urlopen = lambda req, timeout=0: (sent.append(json.loads(req.data)), Resp())[1]
+    try:
+        life.ring(tmp, "rt#2026-12-16#start-30", "Early", "x"); life.ring(tmp, "rt#2026-12-16#start-5", "Early", "x"); life.ring(tmp, "rt#2026-12-16#eve 21:00", "Early", "x")
+    finally: life.urllib.request.urlopen = real
+    tags = [m["tag"] for m in sent]
+    ok(len(tags) == 3 and len(set(tags)) == 3 and all(x.startswith("life-") for x in tags), "each reminder of one item has its own tag (%s)" % tags)
+wf = open(os.path.join(HERE, "..", ".github", "workflows", "planner-cloud.yml"), encoding="utf-8").read()
+import re as _re
+pins = _re.findall(r"pip install[^\n]*", wf)
+ok(pins and all(_re.search(r"==\d", p) for p in pins), "every package the cloud job installs is pinned to one version")
 src = open(os.path.join(HERE, "..", "cloud", "run.py"), encoding="utf-8").read()
 ok("if pc_off else []" in src, "the cloud sends reminders only while the PC is quiet")
 ok("%d sent" not in src and "LIFE_SECONDS - (time.monotonic()" in src, "the public log never says how many reminders went out")

@@ -193,10 +193,10 @@ function lifeDone(it, iso){ return !!(LS.done[it.id] || {})[iso]; }
 /* The last seven days, oldest first. A day before he added the routine is not held against him, and today counts
    only once it is ticked. */
 function weekOf(it){
-  var made = it.made ? isoDay(new Date(it.made)) : "", out = [];
+  var made = it.made ? isoDay(new Date(it.made)) : "", out = [], cur = lifeNow(it).iso;      // a routine still running from yesterday is open like today
   for(var n = 6; n >= 0; n--){
     var d = dayBack(n), iso = isoDay(d), ok = lifeDone(it, iso);
-    out.push({iso:iso, day:d.getDay(), due:dueOn(it, d) && (iso >= made || ok), done:ok, today:n === 0});
+    out.push({iso:iso, day:d.getDay(), due:dueOn(it, d) && (iso >= made || ok), done:ok, today:n === 0 || iso === cur});
   }
   return out;
 }
@@ -213,11 +213,25 @@ function lifePct(it){
   weekOf(it).forEach(function(d){ if(d.due && (!d.today || d.done)){ due++; if(d.done) done++; } });
   return due ? Math.round(done / due * 100) : null;
 }
+/* The day a routine belongs to right now. One that runs past midnight (23:00 to 07:30) belongs, after midnight and until it ends,
+   to the day it began: Today, the tick and the streak all use this one day. Returns {iso, dt, tail}. */
+function lifeNow(it, now){
+  now = now || new Date();
+  if(it && it.kind === "routine"){
+    var pt = timesOn(now), from = specMin(it.start, pt), end = specMin(it.end, pt);
+    if(from != null && end != null && end < from && now.getHours() * 60 + now.getMinutes() < end){
+      var y = new Date(now); y.setHours(12, 0, 0, 0); y.setDate(y.getDate() - 1);
+      if(dueOn(it, y)) return {iso:isoDay(y), dt:y, tail:true};
+    }
+  }
+  return {iso:isoDay(now), dt:now, tail:false};
+}
 /* What today holds, in order of time. */
 function lifeToday(){
-  var now = new Date(), pt = timesOn(now), iso = localDay();
-  return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ return dueOn(it, now); }).map(function(it){
-    var from = specMin(it.start, pt), end = specMin(it.end, pt);
-    return {it:it, from:from, to:from != null && end != null && end < from ? end + 1440 : end, end:end, done:lifeDone(it, iso)};      // one that runs past midnight ends tomorrow
+  var now = new Date(), pt = timesOn(now);
+  return Object.keys(LS.items).map(function(k){ return {it:LS.items[k], ln:lifeNow(LS.items[k], now)}; }).filter(function(o){ return dueOn(o.it, o.ln.dt); }).map(function(o){
+    var it = o.it, from = specMin(it.start, pt), end = specMin(it.end, pt), over = from != null && end != null && end < from;
+    if(o.ln.tail) return {it:it, from:from - 1440, to:end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, tail:true};      // yesterday's, still running
+    return {it:it, from:from, to:over ? end + 1440 : end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso};      // one that runs past midnight ends tomorrow
   }).sort(function(a, b){ return (a.from == null ? 1e4 : a.from) - (b.from == null ? 1e4 : b.from); });
 }

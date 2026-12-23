@@ -35,7 +35,7 @@ function flySteps(n){
       s.id = k ? k.id : "p" + i;
       if(k && k.blocks) s.sub = k.blocks + (k.blocks === 1 ? " step waits on it" : " steps wait on it");
       if(k && !s.done && s.who === "you"){
-        if(ANS[q] || answers[q]) s.sent = true;
+        if(ANS[q] || answers[q]){ s.sent = true; if((answers[q] && answers[q].a === "Done") || ANS[q]) s.undo = q; }
         else { s.act = 'data-flydone="' + esc(q) + '"'; s.label = "Done"; }
       }
       if(s.who === "helper" && !s.done){ s.ask = x.id + ":" + s.t; s.askT = x.name + ": please do this step of the plan next.\n\nThe step, copied from the plan:\n> " + s.t.slice(0, 300); }
@@ -64,7 +64,7 @@ function flyToday(M){
   var td = localDay(), now = nowMin(), done = [], soon = [], late = [], jobs = [], col = function(pid){
     var x = pid && M.projects.filter(function(z){ return z.id === pid; })[0]; return areaC(x ? starArea(x) : "work"); };
   lifeToday().forEach(function(t){
-    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '"', label:"Done"};
+    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '"', label:"Done"};
     (t.done ? done : t.from == null || t.from > now ? late : soon).push(s);
   });
   Object.keys(todos).forEach(function(k){ var d = todos[k]; if(d.done && d.text && !d.dropped && d.at && isoDay(new Date(d.at)) === td){ var s = flyTodo(d); s.c = areaC("work"); done.push(s); } });
@@ -112,12 +112,18 @@ function flyShow(p){
   FLY.at = at; FLY.done = st.done; FLY.to = Math.max(0, Math.min(l.length - 1, FLY.to));
   F.innerHTML = l.map(function(s, i){
     var word = s.done ? "Done" : s.sent ? "Sent, the PC records it" : s.quiet ? "Ahead" : s.now ? "In work" : FWHO[s.who], asked = s.ask && flyAsked(s.ask);
-    return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
-      (s.done || s.sent ? "" : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
+    return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" tabindex="' + (i === FLY.to ? 0 : -1) + '" role="group" aria-label="' + esc(word + ": " + s.t) + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
+      (s.sent && s.undo && !s.done ? '<button class="f-go undo" data-flyundo="' + esc(s.undo) + '">Undo</button>' : s.done || s.sent ? "" : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
        s.ask ? '<button class="f-go ask" data-flyask="' + i + '"' + (asked ? " disabled" : "") + '>' + (asked ? "Asked " + esc(ago(asked)) : "Ask for it now") + '</button>' : "") + '</div>'; }).join("");
   FLY.el = [].slice.call(F.children); FLY.last = 0; flyFocus(); skyWake();
 }
-function flyFocus(){ FLY.el.forEach(function(e, i){ e.classList.toggle("on", i === FLY.to); }); FLY.size = []; }
+/* One card is a stop of the Tab key (the one the road is at); the arrow keys move along the road, and the focus goes with them. */
+function flyFocus(){
+  var had = FLY.el.some(function(e){ return e === document.activeElement; });
+  FLY.el.forEach(function(e, i){ e.classList.toggle("on", i === FLY.to); e.tabIndex = i === FLY.to ? 0 : -1; });
+  if(had && FLY.el[FLY.to]) FLY.el[FLY.to].focus({preventScroll:true});
+  FLY.size = [];
+}
 /* A card is measured once for each place he stands, not with every picture. */
 function flySize(i){ var e = FLY.el[i]; return FLY.size[i] || (FLY.size[i] = [e.offsetWidth, e.offsetHeight]); }
 function flyTo(i){ FLY.to = Math.max(0, Math.min(FLY.steps.length - 1, i)); flyFocus(); skyWake(); }
@@ -231,6 +237,11 @@ flyTell.at = 0;
 document.addEventListener("click", function(ev){
   var t = ev.target, x; if(!t.closest || !FLY.at) return;
   if((x = t.closest("[data-flysee]"))){ flyTo(+x.getAttribute("data-flysee")); if(!sLay.side && sSheet.open) sOpenSheet(false); return; }
+  if((x = t.closest("[data-flyundo]"))){
+    var uq = x.getAttribute("data-flyundo"); if(!uq) return;
+    answerLine(uq, "Undo"); delete ANS[uq]; delete answers[uq]; put("brief.answered", ANS);      // a later line that reverses the earlier one
+    UI.afterWrite("Undone. The step is open again."); return;
+  }
   if((x = t.closest("[data-flydone]"))){
     var q = x.getAttribute("data-flydone"); if(ANS[q]) return;
     answerLine(q, "Done"); UI.afterWrite("Marked done. The project's window checks it and records the step."); return;

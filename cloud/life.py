@@ -117,14 +117,22 @@ def plan(path, day, tz=3):
             for a in [x.strip().lower() for x in re.split("[,\u060c]", str(it.get("al") or "")) if x.strip()] or ["start"]:
                 eve = re.match(r"eve\s+", a)
                 on = nxt if eve else day
+                if not eve and due_on(it, nxt) and (it["id"], nxt.isoformat()) not in done:
+                    # "60 minutes before" something that starts before 01:00 falls before midnight: it rings on the evening before
+                    start2 = spec_min(it.get("start"), pt2); ref2 = dict(pt2)
+                    if start2 is not None: ref2["start"] = start2
+                    m2 = spec_min(a, ref2)
+                    if m2 is not None and -1440 < m2 < 0:
+                        h2 = "" if start2 is None else "%02d:%02d" % (start2 // 60 % 24, start2 % 60)
+                        out.append((m2 + 1440, "%s#%s#%s" % (it["id"], nxt.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + h2).strip()))
                 if not due_on(it, on) or (it["id"], on.isoformat()) in done: continue
                 start = spec_min(it.get("start"), pt2 if eve else pt)
                 ref = dict(pt)
                 if start is not None: ref["start"] = start
                 m = spec_min(a[eve.end():] if eve else a, ref)
-                if m is None or not 0 <= m < 1440: continue
                 hhmm = "" if start is None else "%02d:%02d" % (start // 60 % 24, start % 60)
-                out.append((m, "%s#%s#%s" % (it["id"], on.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + hhmm).strip() if eve else hhmm or "Today"))
+                if m is not None and 0 <= m < 1440:
+                    out.append((m, "%s#%s#%s" % (it["id"], on.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + hhmm).strip() if eve else hhmm or "Today"))
         except (TypeError, ValueError, KeyError, AttributeError, OverflowError): continue       # one bad line does not stop the others
     return sorted(out)
 
@@ -144,7 +152,8 @@ def ring(data, key, name, text):
     for d in push.devices():
         if not str(d.get("endpoint")).startswith("https://"): continue
         page = "desktop.html" if d.get("device") == "desktop" else "index.html"
-        msg = {"title": name.replace("\0", " ")[:120], "body": text, "tag": "life-" + key.split("#")[0], "url": push.APP + page + "#star"}
+        # one tag for each reminder: a second reminder of the same item must not replace the first
+        msg = {"title": name.replace("\0", " ")[:120], "body": text, "tag": "life-" + re.sub(r"[^A-Za-z0-9#:+_-]", "_", key)[:120], "url": push.APP + page + "#star"}
         try:
             body = push.encrypt(json.dumps(msg).encode(), d["keys"]["p256dh"], d["keys"]["auth"])
             req = urllib.request.Request(d["endpoint"], data=body, method="POST", headers={

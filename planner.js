@@ -429,7 +429,7 @@ function dayLine(cur, t){
   }).concat(lifeToday().map(function(x){
     var live = !x.done && x.from != null && x.from <= t && t < (x.to != null ? x.to : x.from + 20), past = x.from != null && !live && (x.to != null ? x.to : x.from + 20) <= t;
     return {at:x.from == null ? 1441 : x.from, past:(past || (x.done && !vToday.keep[x.it.id])) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>until ' + hm(x.end) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' +
-      '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button></div>'};
+      '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" data-lifeday="' + esc(x.day) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button></div>'};
   })).sort(function(p, q){ return p.at - q.at; });
   var old = rows.filter(function(r){ return r.past; }), ahead = rows.filter(function(r){ return !r.past; }), join = function(l){ return '<div class="day">' + l.map(function(r){ return r.h; }).join("") + '</div>'; };
   if(!rows.length) return '<p class="empty">Nothing on today.</p>';
