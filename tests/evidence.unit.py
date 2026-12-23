@@ -321,6 +321,8 @@ ok(itp("a", dict(OWN, of="p"), PAR) is False, "and so is one that belongs to ano
 ok(itp("a", dict(OWN, of="t-x")) is True and itp("a", dict(OWN, of="p"), dict(PAR, of="t-x")) is True, "one that belongs to a project, near or far, is private")
 ok(itp("a", dict(OWN, of="p"), PAR, {"op": "drop", "id": "p"}) is True, "one whose parent is gone is private")
 ok(itp("a", dict(OWN, of="t-x"), {"id": "a", "of": ""}) is False and itp("a", dict(OWN, of="t-x"), {"id": "a", "n": "B"}) is True, "the last word on what it belongs to counts, and an edit of its name does not clear it")
+ok(itp("a", OWN, {"id": "a", "of": "t-x"}, {"op": "drop", "id": "a"}) is True, "an item linked to a project and then removed is private")
+ok(itp("a", dict(OWN, of="p"), dict(PAR, of="t-x"), {"op": "drop", "id": "p"}, {"id": "p", "stage": 1}) is True, "a late change to a removed parent does not bring it back as public")
 ok(itp("a", dict(OWN, of="p"), dict(PAR, of="a")) is True and itp("a", dict(OWN, of=5)) is True, "a circle and a value that is no name are private")
 # ---- round six: the rule's gaps, the first bytes, the size of the list, a file that does not parse
 AR = {"plain": "\u0628\u0631\u0627\u0621\u0629", "article": "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "plural": "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "dual": "\u0628\u0631\u0627\u0621\u062a\u0627\u0646",

@@ -921,9 +921,8 @@ function decState(d){
 /* The one line under the question that says where the project stands, from the portfolio row only. A private row gives its
    name, phase, progress and window, and nothing else. */
 function ctxPrivate(d){
-  if(d.kind !== "go" && !d.pid) return false;
   var x = plModel().projects.filter(function(z){ return z.id === d.pid; })[0];
-  if(!x || !x.p) return d.kind === "go";      // a decision whose project is not known shows no evidence
+  if(!x || !x.p) return true;      // a card whose project is not known shows no evidence
   return isPrivate(x) || gamePrivateX(x);
 }
 function decCtx(d){
@@ -984,7 +983,7 @@ function decisionSheet(d){
   if(Array.isArray(t.what) && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
   add("Project", esc(d.project));
   if(t.raised) add("Asked", esc(stamp(t.raised)) + " \u00b7 " + esc(ago(t.raised)));
-  if(Array.isArray(t.since) && t.since.length) add("Since then", t.since.map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
+  if(Array.isArray(t.since) && t.since.length) add("Since then", t.since.filter(function(s){ return s && typeof s === "object"; }).map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
       '<br><span class="dsub">The project moved after this was asked. If you already settled it in the session, this card is still the official answer.</span>');
   if(d.kind === "question" || d.kind === "go"){ add("If yes", esc(t.yes)); add("If no", esc(t.no)); }
   add("Undo?", esc(t.undo));

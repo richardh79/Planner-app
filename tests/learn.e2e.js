@@ -367,6 +367,14 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.click('[data-lpresume="walk"]'); await settle(900);
     const rv = lastOf("data/life.jsonl", l => l.id === "walk" && "rest" in l);
     ok(rv && eq(rv.rest, []) && !/Resting until/.test(await page.textContent(".s-card")), V + "one tap resumes");
+    // ticked today, then rested: the rest starts tomorrow and today's tick can still be undone on the card
+    await page.click('.s-card [data-lifetick="walk"]'); await settle(700);
+    await page.click('[data-lprest="walk"]'); await settle(300); await page.click('[data-lprestq="14"]'); await page.click("[data-lprestgo]"); await settle(900);
+    const ub = page.locator('.s-card [data-lifetick="walk"]'), rt = lastOf("data/life.jsonl", l => l.id === "walk" && "rest" in l);
+    ok(eq(rt.rest, [[day(1), day(14)]]) && await ub.count() === 1 && /tap to undo/.test(await ub.textContent()), V + "a day ticked before the rest keeps its Undo, and the rest starts tomorrow");
+    if(await ub.count()){ await ub.click(); await settle(900); }
+    ok(await page.evaluate(() => !lifeDone(LS.items.walk, localDay())) && await page.locator('.s-card [data-lifetick="walk"]').count() === 0, V + "Undo takes the tick back while it rests");
+    await page.click('[data-lpresume="walk"]'); await settle(900);
     await page.click("[data-lifeedit]"); await settle(300);
     ok(await page.locator("#lfP").isHidden() && await page.locator("#lfD").isHidden(), V + "the sheet for a routine hides the book and event fields");
     await page.selectOption("#lfK", "book");

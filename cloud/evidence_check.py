@@ -333,10 +333,12 @@ def item_private(repo, ref, api=gh_api):
                 if not isinstance(o, dict) or not isinstance(o.get("id"), str): continue
                 if o.get("op") == "drop": of.pop(o["id"], None)
                 elif o.get("op") == "set":
+                    if o["id"] == ref: ever = True
+                    if o["id"] not in of and not (isinstance(o.get("n"), str) and o["n"].strip()): continue      # as in lifeState(): a late change to an item that is gone brings nothing back
                     of[o["id"]] = o["of"] if "of" in o else of.get(o["id"], "")
-                    ever = ever or o["id"] == ref
             if ever and ref[:7] != "thread:":
-                at = of.get(ref, "")      # the same rule as gamePrivateIt() in gameui.js: public only when all it belongs to is his own items
+                if ref not in of: return True      # it is gone: nobody can say what it belonged to
+                at = of[ref]      # the same rule as gamePrivateIt() in gameui.js: public only when all it belongs to is his own items
                 for _ in range(50):
                     if at in ("", None): return False
                     if not isinstance(at, str) or at not in of: return True
