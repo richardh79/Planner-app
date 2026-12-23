@@ -9,7 +9,8 @@ var SKY = {cv:null, gl:null, on:false, t:0, last:0, busy:0, raf:0, each:null, px
   now:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
   to:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
   kt:null, fold:0, foldTo:0, grow:0,
-  st:[0, 0, 0, 0, 0, 0, 0, 0], gold:[0, 0, 0, 0, 0, 0, 0, 0], year:1};
+  st:[0, 0, 0, 0, 0, 0, 0, 0], gold:[0, 0, 0, 0, 0, 0, 0, 0], year:1,
+  col:null, lvl:null, lv:0, lk:"", lkv:null};      // the game: a colour for each crystal, and the rank that colours the space (null: as before)
 var SKY_P = 1700;                                                        // how far the eye is, in screen pixels
 var SKY_LOOK = {
   dark:{b0:"#1a4a5a", b1:"#040d16", edge:"#0d2838", slab:"#133c50", line:"#b8923f", gold:"#f2c14e", eye:"#0a141e", amb:.50, top:1.12, off:.13, glow:.42, tint:.20},
@@ -17,6 +18,40 @@ var SKY_LOOK = {
   mid:{b0:"#e6d6a8", b1:"#b59a5c", edge:"#ead9a9", slab:"#dcc78d", line:"#6b4d1a", gold:"#d99a1c", eye:"#f5e9c8", amb:.64, top:1.0, off:.34, glow:.28, tint:.12}};
 var skyStill = window.matchMedia ? matchMedia("(prefers-reduced-motion:reduce)") : {matches:false};
 function skyRgb(h){ var n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+/* The game paints from copies: SKY_LOOK and the area colours are never changed. A crystal goes from grey to its own colour
+   with its rank; the space goes from a quiet, greyed look (Stone) through the plain one (Crystal) to a golden one (Crown). */
+var SKY_GREY = {dark:"#56636d", light:"#a2abb0", mid:"#a69f8a"}, SKY_RANKMIX = [0, .30, .62, .92, 1];
+var SKY_SPACE = {      // Stone and Crown for the dark scene, as approved; the other themes are worked out from their own look below
+  s0:{b0:"#1b2a33", b1:"#05090d", gold:"#8f7a48", line:"#5d5a4c", slab:"#1b2a33", glow:.12},
+  s4:{b0:"#6a5a2c", b1:"#0c2a35", edge:"#1c4a58", gold:"#ffd566", line:"#ffd778", slab:"#1b6a80", glow:1, off:.3}};
+function skyHex2(v){ return ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); }
+function skyMixHex(a, b, t){ return "#" + skyMix(skyRgb(a), skyRgb(b), t).map(skyHex2).join(""); }
+function skyGrey(h, t){ var c = skyRgb(h), y = .3 * c[0] + .59 * c[1] + .11 * c[2]; return skyMixHex(h, "#" + [y, y, y].map(skyHex2).join(""), t); }
+function skyCrystal(hex, rank){ return skyMix(skyRgb(SKY_GREY[document.documentElement.dataset.theme] || SKY_GREY.dark), skyRgb(hex), SKY_RANKMIX[Math.max(0, Math.min(4, rank))]); }
+function skyEnds(th, B){
+  if(th === "dark" || !SKY_LOOK[th]) return [Object.assign({}, B, SKY_SPACE.s0), Object.assign({}, B, SKY_SPACE.s4)];
+  var s0 = Object.assign({}, B), s4 = Object.assign({}, B);
+  ["b0", "b1", "edge", "slab", "line", "gold"].forEach(function(k){ s0[k] = skyGrey(B[k], .6); });
+  s0.glow = B.glow * .35;
+  s4.b0 = skyMixHex(B.b0, "#ffe08a", .26); s4.line = skyMixHex(B.line, "#f2b834", .5); s4.gold = skyMixHex(B.gold, "#f5b82e", .5); s4.glow = Math.min(1, B.glow * 2.2);
+  return [s0, s4];
+}
+/* The look for this theme at the level the star has reached, 0 (Stone) to 4 (Crown); 2 is the plain look. */
+function skyLookNow(){
+  var th = document.documentElement.dataset.theme, B = SKY_LOOK[th] || SKY_LOOK.dark;
+  if(SKY.lvl == null) return B;
+  var key = th + "|" + SKY.lv.toFixed(3); if(SKY.lk === key) return SKY.lkv;
+  var E = skyEnds(th, B), lo = SKY.lv < 2, a = lo ? E[0] : B, b = lo ? B : E[1], t = lo ? SKY.lv / 2 : (SKY.lv - 2) / 2, o = Object.assign({}, B);
+  Object.keys(b).forEach(function(k){ if(typeof b[k] === "string" && /^#/.test(b[k]) && /^#/.test(a[k])) o[k] = skyMixHex(a[k], b[k], t); else if(typeof b[k] === "number") o[k] = a[k] + (b[k] - a[k]) * t; });
+  SKY.lk = key; SKY.lkv = o; return o;
+}
+/* The game's colours for the crystals and its rank for the space; null for both puts the plain look back. */
+function skyGame(col, lvl){
+  SKY.col = col;
+  if(lvl == null) SKY.lvl = null; else { if(SKY.lvl == null || !skyOk()) SKY.lv = lvl; SKY.lvl = lvl; }
+  skyWake();
+}
+function skyColAt(i){ return SKY.col && SKY.col[i] ? SKY.col[i] : skyRgb(LIFE_AREAS[i].c); }
 
 /* ---------- the shapes ---------- */
 function skyMid(R, q){ var h = R[q + 1] - R[q], a = Math.min(.40, .854 - .146 * R[q] / h - .06); return (R[q] + a * h) / Math.cos(Math.PI / 8); }
@@ -153,7 +188,7 @@ function skyMount(host){
    hub:{x, y, pct, c}}, in the 900 by 900 units that star.js draws the names in. */
 function skyMix(a, b, t){ return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 function skyKiteLoad(){
-  var gl = SKY.gl, k = SKY.kt, L = SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark, V = [], bx = k.base[0], by = k.base[1], hx = k.hub.x, hy = k.hub.y;
+  var gl = SKY.gl, k = SKY.kt, L = skyLookNow(), V = [], bx = k.base[0], by = k.base[1], hx = k.hub.x, hy = k.hub.y;
   var gold = skyRgb(L.gold), edge = skyRgb(L.edge), line = skyRgb(L.line), eye = skyRgb(L.eye), plate = skyMix(edge, skyRgb(k.c), .12), X = [0, 0, 0], col = plate, mat = 1, loc = [450, 450, 900];
   function tri(a, b, c, m){
     var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
@@ -210,7 +245,7 @@ function skyGem(i){ var R = sRadii(), k = Math.min(SKY.year, 10) - 1; return pol
 /* Something is done: its gem flares and throws sparks. */
 function skyCheer(i){
   if(i < 0 || skyStill.matches) return;
-  skyRipple(i); var g = skyGem(i), c = skyAt(g[0], g[1], 20), col = skyRgb(LIFE_AREAS[i].c); SKY.flare = {i:i, t:SKY.t};
+  skyRipple(i); var g = skyGem(i), c = skyAt(g[0], g[1], 20), col = skyColAt(i); SKY.flare = {i:i, t:SKY.t};
   if(SKY.sparks.length > 120) SKY.sparks = [];
   for(var k = 0; k < 34; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 210; SKY.sparks.push({x:c[0], y:c[1], vx:Math.cos(a) * v, vy:Math.sin(a) * v - 60, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
 }
@@ -223,7 +258,7 @@ function skyBurst(x, y, col){
 function skyHalos(gain){
   var out = [], n = SKY.now, k = Math.min(SKY.year, 10) - 1, p, f;
   for(var i = 0; i < 8; i++) if(SKY.st[i] && SKY.intro > .6){
-    f = SKY.flare && SKY.flare.i === i ? Math.exp(-(SKY.t - SKY.flare.t) * 1.5) : 0; var g = skyGem(i), c = skyRgb(LIFE_AREAS[i].c); p = skyAt(g[0], g[1], 14 - k * 13);
+    f = SKY.flare && SKY.flare.i === i ? Math.exp(-(SKY.t - SKY.flare.t) * 1.5) : 0; var g = skyGem(i), c = skyColAt(i); p = skyAt(g[0], g[1], 14 - k * 13);
     out.push(p[0], p[1], (118 + 60 * n.lift[i] + 190 * f) * n.s, gain * ((.13 + .20 * n.lift[i]) * (1 - n.open * .5) + f * .8), c[0], c[1], c[2], 0);
   }
   if(SKY.kt && SKY.fold > .5) SKY.kt.cols.forEach(function(q){ if(q.gold && !q.dim){ p = skyKiteAt((q.cap[0][0] + q.cap[2][0]) / 2, (q.cap[0][1] + q.cap[2][1]) / 2, 24); out.push(p[0], p[1], 150 * SKY.kt.s, gain * SKY.grow * (.42 + .14 * Math.sin(SKY.t * 2.1)), 1, .8, .36, 0); } });
@@ -264,6 +299,7 @@ function skyFrame(ms){
   if(!SKY.held) n.spin += (to.spin - n.spin) * e;
   for(var i = 0; i < 8; i++) n.lift[i] += (to.lift[i] - n.lift[i]) * e;
   for(i = 0; i < 3; i++) n.tint[i] += (to.tint[i] - n.tint[i]) * slow;
+  if(SKY.lvl != null) SKY.lv = skyStill.matches || Math.abs(SKY.lvl - SKY.lv) < .003 ? SKY.lvl : SKY.lv + (SKY.lvl - SKY.lv) * slow * .5;      // the space changes colour over a second or two
   SKY.px += ((skyStill.matches ? 0 : SKY.tx + Math.sin(SKY.t * .31) * .22) - SKY.px) * slow; SKY.py += ((skyStill.matches ? 0 : SKY.ty + Math.cos(SKY.t * .24) * .2) - SKY.py) * slow;
   SKY.fold += (SKY.foldTo - SKY.fold) * (1 - Math.exp(-dt * (SKY.foldTo ? 5.5 : 9))); if(!SKY.foldTo && SKY.fold < .02) SKY.fold = 0;
   SKY.grow = Math.min(1, SKY.grow + dt / 1.5);
@@ -274,7 +310,7 @@ function skyPaint(){
   var gl = SKY.gl, c = SKY.cv, W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1), n = SKY.now;
   if(!W || !H) return;
   if(c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
-  var L = SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark, gold = skyRgb(L.gold);
+  var L = skyLookNow(), dk = (SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark) === SKY_LOOK.dark, gold = skyRgb(L.gold);
   gl.viewport(0, 0, c.width, c.height); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
   function ground(P){
     gl.useProgram(P.p); gl.uniform2f(P.u.uRes, c.width, c.height); gl.uniform2f(P.u.uC, n.cx * dpr, (H - n.cy) * dpr);
@@ -285,7 +321,7 @@ function skyPaint(){
   var T = SKY.tile, u = T.u; ground(T);
   gl.uniform2f(u.uView, W, H); gl.uniform2f(u.uAt, n.cx, n.cy); gl.uniform1f(u.uS, n.s); gl.uniform1f(u.uSpin, n.spin * Math.PI / 180); gl.uniform1f(u.uTilt, skyTilt()); gl.uniform1f(u.uYaw, skyYaw());
   gl.uniform1f(u.uT, SKY.t); gl.uniform1f(u.uRip, SKY.rip); gl.uniform1f(u.uIntro, SKY.intro); gl.uniform1f(u.uZoom, n.zoom); gl.uniform1f(u.uOpen, n.open); gl.uniform1f(u.uYear, SKY.year); gl.uniform1f(u.uP, SKY_P); gl.uniform2f(u.uRipC, SKY.ripC[0], SKY.ripC[1]);
-  gl.uniform3fv(u.uCol, [].concat.apply([], LIFE_AREAS.map(function(a){ return skyRgb(a.c); }))); gl.uniform1fv(u.uSt, SKY.st); gl.uniform1fv(u.uAu, SKY.gold); gl.uniform1fv(u.uLift, n.lift);
+  gl.uniform3fv(u.uCol, [].concat.apply([], LIFE_AREAS.map(function(a, i){ return skyColAt(i); }))); gl.uniform1fv(u.uSt, SKY.st); gl.uniform1fv(u.uAu, SKY.gold); gl.uniform1fv(u.uLift, n.lift);
   gl.uniform3fv(u.uEdge, skyRgb(L.edge)); gl.uniform3fv(u.uSlab, skyRgb(L.slab)); gl.uniform3fv(u.uLine, skyRgb(L.line)); gl.uniform3fv(u.uGoldV, gold); gl.uniform3fv(u.uEye, skyRgb(L.eye)); gl.uniform1f(u.uAmb, L.amb); gl.uniform1f(u.uTop, L.top);
   var sx = -.45 + Math.sin(SKY.t * .23) * .3 + SKY.px * .4, sy = -.55 + SKY.py * .3, sz = .78, sl = Math.hypot(sx, sy, sz); gl.uniform3f(u.uSun, sx / sl, sy / sl, sz / sl); gl.uniform2f(u.uShade, -sx * 16, -sy * 16);
   bind(SKY.bT, [3, 3, 2, 3], 11); gl.drawArrays(gl.TRIANGLES, 0, SKY.n);
@@ -296,9 +332,9 @@ function skyPaint(){
   }
   ground(SKY.back); bind(SKY.bQ, [2], 2); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
-  var D = SKY.dust; gl.useProgram(D.p); gl.uniform2f(D.u.uView, W, H); gl.uniform2f(D.u.uLook, -SKY.px, -SKY.py); gl.uniform2f(D.u.uAt, n.cx, n.cy); gl.uniform1f(D.u.uCR, 96 * n.s); gl.uniform1f(D.u.uT, SKY.t); gl.uniform1f(D.u.uDpr, dpr); gl.uniform3fv(D.u.uDust, L === SKY_LOOK.dark ? [1, .9, .66] : skyRgb(L.gold));
+  var D = SKY.dust; gl.useProgram(D.p); gl.uniform2f(D.u.uView, W, H); gl.uniform2f(D.u.uLook, -SKY.px, -SKY.py); gl.uniform2f(D.u.uAt, n.cx, n.cy); gl.uniform1f(D.u.uCR, 96 * n.s); gl.uniform1f(D.u.uT, SKY.t); gl.uniform1f(D.u.uDpr, dpr); gl.uniform3fv(D.u.uDust, dk ? [1, .9, .66] : skyRgb(L.gold));
   bind(SKY.bD, [4], 4); gl.drawArrays(gl.POINTS, 0, 90);
-  var h = skyHalos(L === SKY_LOOK.dark ? 1 : .3); if(!h.length) return;
+  var h = skyHalos(dk ? 1 : .3); if(!h.length) return;
   gl.useProgram(SKY.halo.p); gl.uniform2f(SKY.halo.u.uView, W, H); gl.uniform1f(SKY.halo.u.uDpr, dpr);
   gl.bindBuffer(gl.ARRAY_BUFFER, SKY.bH); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(h), gl.DYNAMIC_DRAW); bind(SKY.bH, [4, 4], 8); gl.drawArrays(gl.POINTS, 0, h.length / 8);
 }
