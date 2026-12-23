@@ -62,15 +62,21 @@ function lpClock(ms){ var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor
 function lpPill(){
   var t = lpTimer(), el = $("lpPill");
   if(!t){ if(el) el.remove(); return; }
-  if(!el){ el = document.createElement("button"); el.id = "lpPill"; el.className = "lp-pill"; el.setAttribute("data-lpstop", "1"); document.body.appendChild(el); }
+  if(!el){ el = document.createElement("button"); el.id = "lpPill"; el.className = "lp-pill"; el.setAttribute("data-lpstop", "1"); document.body.appendChild(el); lpPlace(); }
   var title = LS.items[t.id].n;
   if(el.getAttribute("data-t") !== t.id + title){
     el.setAttribute("data-t", t.id + title); el.setAttribute("aria-label", "Reading " + title + ". Tap to stop and save the page.");
     el.innerHTML = '<i aria-hidden="true"></i><span data-timer="1"></span><span class="any" dir="auto">' + esc(title) + '</span>';
   }
 }
+/* The pill sits on its own line just under the top bar (the app's, or the star's own), left of everything, and never over a button. */
+function lpPlace(){
+  var el = $("lpPill"); if(!el) return;
+  var b = 0; [document.querySelector(".top"), $("sTop")].forEach(function(e){ if(e){ var r = e.getBoundingClientRect(); if(r.height && r.top < 200 && r.bottom > b) b = r.bottom; } });
+  el.style.top = Math.round(b + 4) + "px";
+}
 function lpTick(){
-  var t = lpTimer(); lpPill();
+  var t = lpTimer(); lpPill(); lpPlace();
   if(!t) return;
   [].forEach.call(document.querySelectorAll("[data-timer]"), function(e){ e.textContent = lpClock(Date.now() - t.at); });
 }
@@ -84,21 +90,21 @@ function lpStart(id){
 function lpPageSheet(id, stop){
   var it = LS.items[id]; if(!it) return;
   var t = stop ? lpTimer() : null, ms = t ? Date.now() - t.at : 0, long = ms > LP_LONG, min = Math.round(ms / 60000), last = bookPage(it);
-  var minBox = '<div class="f"><label for="lpMin">Minutes read (optional)</label><input id="lpMin" type="number" min="1" max="600" inputmode="numeric"></div>';
+  var minBox = '<div class="f"><label for="lpMin">Minutes read (optional)</label><input id="lpMin" type="text" inputmode="numeric" autocomplete="off" dir="ltr"></div>';
   openSheet('<div class="sh-k">' + (stop ? "Stop reading" : "Update the page") + '</div><div class="sh-t any" dir="auto">' + esc(it.n) + '</div>' +
     (stop ? (long ? '<p class="note">This timer ran for more than 4 hours, so that time is not counted. How many minutes did you read?</p>' + minBox :
       '<p class="note">' + (min < 1 ? "Under a minute" : esc(dur(min))) + ' of reading.</p>') : minBox) +
-    '<div class="f"><label for="lpPg">Page reached' + (it.pages ? ' (of ' + it.pages + ')' : '') + '</label><input id="lpPg" type="number" min="0"' + (it.pages ? ' max="' + it.pages + '"' : '') + ' inputmode="numeric" value="' + last + '"></div>' +
+    '<div class="f"><label for="lpPg">Page reached' + (it.pages ? ' (of ' + it.pages + ')' : '') + '</label><input id="lpPg" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' + last + '"></div>' +
     '<div class="lp-q" role="group" aria-label="Add pages"><button class="btn" data-lpq="5">+5</button><button class="btn" data-lpq="10">+10</button><button class="btn" data-lpq="20">+20</button></div>' +
     '<div class="btns"><button class="btn pri" data-lpsave="' + esc(id) + '" data-stop="' + (stop ? 1 : 0) + '">Save</button>' + (stop ? '<button class="btn warnb" data-lpdiscard="1">Discard the timer</button>' : '') + '</div>');
 }
 function lpStopSheet(){ var t = lpTimer(); if(t) lpPageSheet(t.id, true); }
 function lpSavePage(id, stop){
   var it = LS.items[id], pg = $("lpPg"); if(!it || !pg) return;
-  var v = Math.floor(+pg.value);
-  if(pg.value === "" || !isFinite(v) || v < 0){ pg.focus(); return; }
+  var v = Math.floor(+numIn(pg.value));
+  if(!/^\d+$/.test(numIn(pg.value)) || !isFinite(v)){ pg.focus(); return; }
   if(it.pages) v = Math.min(v, it.pages);
-  var o = {op:"log", id:id, day:localDay(), v:v}, t = stop ? lpTimer() : null, m = $("lpMin") ? Math.floor(+$("lpMin").value) : t ? Math.round((Date.now() - t.at) / 60000) : 0;
+  var o = {op:"log", id:id, day:localDay(), v:v}, t = stop ? lpTimer() : null, m = $("lpMin") ? Math.floor(+numIn($("lpMin").value)) : t ? Math.round((Date.now() - t.at) / 60000) : 0;
   if(m >= 1 && m <= 600) o.min = m;
   if(stop) del("pl.timer");
   closeSheet(); lpPill(); lifeWrite(o, "Page saved.");
@@ -165,6 +171,7 @@ function lpRowExam(it, today){
 }
 function lpStation(P, key, title, state, pct, done, body){
   var here = P.here === key;
+  if(done && !here && body.indexOf("lp-row") >= 0) body = '<details class="lp-fold"><summary>Show</summary>' + body + '</details>';      // what is behind him folds away
   return '<li class="lp-st' + (done ? " done" : "") + (here ? " here" : "") + '"' + (here ? ' aria-current="step"' : '') + '><span class="lp-dot" aria-hidden="true"></span><div class="lp-b"><div class="lp-t"><b>' + title + '</b><span class="lp-w">' + esc(state) + '</span>' +
     (pct != null ? '<span class="lp-p">' + pct + '%</span>' : "") + '</div>' + (here ? '<div class="lp-here">You are here</div>' : "") + body + '</div></li>';
 }
@@ -189,12 +196,42 @@ function learnHtml(n){
   var bp = mean(P.books.map(function(b){ return b.pct; })), bAll = P.books.length && P.books.every(function(b){ return b.done; });
   var pAll = P.practice.length && P.practice.every(function(p){ return p.done; }), rAll = P.reqs.length && P.reqs.every(function(r){ return r.done; });
   return '<div class="lp" data-lp="' + esc(id) + '"><h4>Your path' + (P.n && P.word ? ' <small>' + esc(P.word) + '</small>' : '') + '</h4><ol class="lp-road" aria-label="Stations of the path">' +
-    lpStation(P, "books", "Books", !P.books.length ? "None yet" : bAll ? "Done" : "Reading " + bp + "%", P.books.length ? bp : null, bAll || P.passed, books) +
+    lpStation(P, "books", "Books", !P.books.length ? "None yet" : bAll ? "Done" : "Reading", P.books.length ? bp : null, bAll || P.passed, books) +
     lpStation(P, "practice", "Practice", !P.practice.length ? "None yet" : pAll ? "At target" : "Practising", P.practice.length ? mean(P.practice.map(function(p){ return p.pct; })) : null, pAll || P.passed, prac) +
     lpStation(P, "reqs", "Requirements", !P.reqs.length ? "None yet" : rAll ? "Done" : P.P.reqLeft + " left", P.reqs.length ? mean(P.reqs.map(function(r){ return r.done ? 100 : 0; })) : null, rAll || P.passed, reqs) +
     lpStation(P, "exam", "Exam", exWord, null, P.passed, exam) +
     lpStation(P, "passed", "Passed", P.passed ? "Passed" : "Not yet", null, P.passed, passed) +
     '</ol>' + other + '<button class="btn lp-addbtn" data-lpadd="' + esc(id) + '">Add a book or a step</button></div>';
+}
+
+/* How far the whole thing has come: the one percent, said the same wherever it is said. */
+function lpTotal(n){ return n.pct == null ? "" : '<p class="lp-total"><b>' + n.pct + '%</b> of the way' + (n.path && n.path.word ? ' <span>\u00b7 ' + esc(n.path.word) + '</span>' : "") + '</p>'; }
+/* The road in the scene: the path's own stations, the one he is at in front with its main action. */
+function lpSteps(n){
+  var P = n.path, today = localDay(), order = ["books", "practice", "reqs", "exam", "passed"], hi = P.passed ? 5 : order.indexOf(P.here), th = n.x && n.x.th, it = n.it;
+  var lastIx = th ? (th.st || []).length - 1 : it && it.kind === "aim" ? (it.st || []).length - 1 : -1, dd0 = P.examDate ? pathDays(today, P.examDate) : null, tm = lpTimer();
+  var mean = function(l){ return l.length ? Math.round(l.reduce(function(a, v){ return a + v; }, 0) / l.length) : 0; };
+  var subs = {books:P.books.length ? "Reading \u00b7 " + mean(P.books.map(function(b){ return b.pct; })) + "%" : "None yet", practice:P.practice.length ? mean(P.practice.map(function(p){ return p.pct; })) + "% of the target" : "None yet",
+    reqs:P.reqs.length ? (P.P.reqLeft ? P.P.reqLeft + " left" : "Done") : "None yet", exam:P.passed ? "Done" : dd0 == null ? (P.examBooked ? "Booked" : "Not booked") : dd0 < 0 ? "Did you pass?" : dd0 === 0 ? "Today" : "In " + dd0 + " day" + (dd0 === 1 ? "" : "s"), passed:P.passed ? "Passed" : "Not yet"};
+  var titles = {books:"Books", practice:"Practice", reqs:"Requirements", exam:"Exam", passed:"Passed"};
+  var passAct = lastIx >= 1 ? (th ? 'data-stage="' + esc(th.id) + ":" + lastIx + '"' : it ? 'data-lifestage="' + esc(it.id) + ":" + lastIx + '"' : "") : "";
+  return order.map(function(k, i){
+    var s = {id:"lp-" + k, t:titles[k], sub:subs[k], who:"you", done:i < hi, now:i === hi, c:n.c};
+    if(i !== hi) return s;
+    if(k === "books"){
+      var b = P.books.filter(function(z){ return !z.done; })[0];
+      if(tm && b && tm.id === b.it.id){ s.act = 'data-lpstop="1"'; s.label = "Stop reading"; }
+      else if(b && b.it.url){ s.href = b.it.url; s.hid = b.it.id; s.label = "Open the book"; }
+      else if(b){ s.act = 'data-lpstart="' + esc(b.it.id) + '"'; s.label = "Start reading"; }
+      if(b) s.sub += " \u00b7 " + b.it.n;
+    } else if(k === "practice"){ var p = P.practice.filter(function(z){ return !z.done; })[0]; if(p){ s.act = 'data-lpscore="' + esc(p.it.id) + '"'; s.label = "Add a score"; } }
+    else if(k === "reqs"){ var r = P.reqs.filter(function(z){ return !z.done; })[0]; if(r){ s.act = 'data-lifestage="' + esc(r.it.id) + ":" + ((r.it.st || []).length - 1) + '"'; s.label = "Mark done"; s.sub += " \u00b7 " + r.it.n; } }
+    else if(k === "exam"){
+      if(!P.exams.length){ s.act = 'data-lpnew="' + esc(n.id) + ':exam"'; s.label = "Set the exam date"; }
+      else if(dd0 != null && dd0 <= 0 && passAct){ s.act = passAct; s.label = "Mark as passed"; }
+    }
+    return s;
+  });
 }
 
 /* ---------- adding to a path ---------- */
@@ -219,7 +256,7 @@ function lpNew(id, kind){
 }
 function lpScoreSheet(id){
   var it = LS.items[id]; if(!it) return;
-  openSheet('<div class="sh-k">Add a score</div><div class="sh-t any" dir="auto">' + esc(it.n) + '</div><div class="f"><label for="lpSc">Score' + (it.unit ? " (" + esc(it.unit) + ")" : "") + '</label><input id="lpSc" type="number" step="0.1" inputmode="decimal"></div>' +
+  openSheet('<div class="sh-k">Add a score</div><div class="sh-t any" dir="auto">' + esc(it.n) + '</div><div class="f"><label for="lpSc">Score' + (it.unit ? " (" + esc(it.unit) + ")" : "") + '</label><input id="lpSc" type="text" inputmode="decimal" autocomplete="off" dir="ltr"></div>' +
     '<button class="btn pri" data-lpscoresave="' + esc(id) + '">Save</button>');
 }
 
@@ -251,7 +288,7 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-lpupd]"))){ lpPageSheet(x.getAttribute("data-lpupd"), false); return; }
   if((x = t.closest("[data-lpq]"))){
     var pg = $("lpPg"), sv = $("sheet").querySelector("[data-lpsave]"), it0 = sv ? LS.items[sv.getAttribute("data-lpsave")] : null;
-    if(pg){ var v = (Math.floor(+pg.value) || 0) + (+x.getAttribute("data-lpq")); if(it0 && it0.pages) v = Math.min(v, it0.pages); pg.value = v; }
+    if(pg){ var v = (Math.floor(+numIn(pg.value)) || 0) + (+x.getAttribute("data-lpq")); if(it0 && it0.pages) v = Math.min(v, it0.pages); pg.value = v; }
     return;
   }
   if((x = t.closest("[data-lpsave]"))){ lpSavePage(x.getAttribute("data-lpsave"), x.getAttribute("data-stop") === "1"); return; }
@@ -259,7 +296,7 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-lpadd]"))){ lpAddSheet(x.getAttribute("data-lpadd")); return; }
   if((x = t.closest("[data-lpnew]"))){ var pa = x.getAttribute("data-lpnew"), cut = pa.lastIndexOf(":"); lpNew(pa.slice(0, cut), pa.slice(cut + 1)); return; }
   if((x = t.closest("[data-lpscore]"))){ lpScoreSheet(x.getAttribute("data-lpscore")); return; }
-  if((x = t.closest("[data-lpscoresave]"))){ var sv0 = parseFloat($("lpSc").value); if(isNaN(sv0)){ $("lpSc").focus(); return; } var sid = x.getAttribute("data-lpscoresave"); closeSheet(); lifeWrite({op:"log", id:sid, day:localDay(), v:sv0}, "Score saved."); return; }
+  if((x = t.closest("[data-lpscoresave]"))){ var sv0 = /^-?\d+(\.\d+)?$/.test(numIn($("lpSc").value)) ? parseFloat(numIn($("lpSc").value)) : NaN; if(isNaN(sv0)){ $("lpSc").focus(); return; } var sid = x.getAttribute("data-lpscoresave"); closeSheet(); lifeWrite({op:"log", id:sid, day:localDay(), v:sv0}, "Score saved."); return; }
   if((x = t.closest("[data-lplink]"))){ lifeSheet(null, x.getAttribute("data-lplink")); setTimeout(function(){ if($("lfL")) $("lfL").focus(); }, 0); return; }
   if((x = t.closest("[data-awaydone]"))){ lpAwayDone(x.getAttribute("data-awaydone")); return; }
   if((x = t.closest("[data-lpstarter]"))){
@@ -276,3 +313,6 @@ document.addEventListener("click", function(ev){
   }
   if((x = t.closest("[data-lpresume]"))){ lifeWrite({op:"set", id:x.getAttribute("data-lpresume"), rest:""}, "Back on."); return; }
 });
+/* What is typed into a number field becomes Latin digits as it is typed, whatever digits the keyboard gives. */
+document.addEventListener("input", function(e){ var t = e.target; if(t && /^(lpPg|lpMin|lpSc|lfP)$/.test(t.id)){ var v = numIn(t.value); if(v !== t.value) t.value = v; } });
+window.addEventListener("resize", lpPlace);

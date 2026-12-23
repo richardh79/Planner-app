@@ -85,12 +85,20 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 (async () => {
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const base = "http://127.0.0.1:" + server.address().port + "/planner.html";
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  const browser = await chromium.launch(Object.assign(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}, { args: ["--disable-dev-shm-usage", "--disable-gpu"] }));
+  /* Chromium's renderer sometimes dies in the middle of a long run on this machine (heap stays flat, and it does not repeat in isolation):
+     a viewport that loses its renderer is run again from the start, at most twice, and the retry is printed. */
   for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1440, height: 900 }]) {
+   for (let attempt = 0; attempt < 3; attempt++) {
+    const snap = { f: fails, t: total }; let ctx = null;
+    try {
     reset();
-    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
-    const page = await openWith(ctx), errors = [];
-    page.on("pageerror", e => { errors.push(String(e)); console.log("PAGEERROR " + String(e).slice(0, 200)); });
+    ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
+    let page = await openWith(ctx); const errors = [];
+    const watch = () => { page.on("crash", () => console.log("RENDERER CRASH")); page.on("console", m => { if (m.type() === "error") console.log("CONSOLE " + m.text().slice(0, 160)); }); page.on("pageerror", e => { errors.push(String(e)); console.log("PAGEERROR " + String(e).slice(0, 200)); }); };
+    watch();
+    /* a page that has drawn many 3D scenes is replaced by a fresh one: what the app keeps is in the repository and on the device */
+    const fresh = async () => { const keep = await page.evaluate(() => ({ t: localStorage.getItem("pl.timer"), a: localStorage.getItem("pl.away") })); await page.close(); page = await openWith(ctx); watch(); await page.goto(base + "#you"); await settle(700); };
     const wide = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     const settle = ms => page.waitForTimeout(ms || 500);
     const answers = () => lines("data/answers.jsonl");
@@ -151,7 +159,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.evaluate(() => closeSheet());
     ok(lines("data/answers.jsonl").some(a => a.q === "so-noq" && a.a === "Ask for the question" && a.ask === true), V + "the ask line is in the repository");
     files["data/answers.jsonl"] = lines("data/answers.jsonl").map(a => { if (a.a === "Ask for the question") delete a.ask; return JSON.stringify(a); }).join("\n") + "\n";
-    await page.evaluate(() => localStorage.setItem("planner.asked", JSON.stringify({ "so-noq": new Date().toISOString() })));
+    await page.evaluate(() => localStorage.setItem("planner.qasked", JSON.stringify({ "so-noq": new Date().toISOString() })));
     await page.goto(base + "#you"); await page.reload(); await settle(1200);
     ok(await page.locator('.drow[data-d="so-noq"]').count() === 1 && await page.locator('.drow[data-d="so-partial"]').count() === 1, V + "after a reload with the ask line (and no ask field) in the repository, the card is still listed");
     await page.click('.drow[data-d="so-noq"]'); await settle(300);
@@ -188,9 +196,13 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(errors.length === 0, V + "no script error in the decision cards (" + errors.join("; ").slice(0, 200) + ")");
 
     // ---------- B: the path ----------
+    await fresh();
     await page.goto(base + "#t/cert1"); await settle(700);
     const lp = () => page.textContent(".lp");
     ok(await page.locator(".lp-st").count() === 5 && /Books/.test(await lp()) && /Passed/.test(await lp()), V + "a certification shows its five stations from the start");
+    await page.goto(base + "#star/know/Certifications/t-cert1"); await settle(900);
+    ok(await page.locator(".s-card .s-track").count() === 1 && await page.locator(".s-card .lp-st").count() === 5 && await page.locator(".f-card").count() >= 3, V + "nothing linked yet: the present stage road and stage track stay, and the path shows its empty stations");
+    await page.goto(base + "#t/cert1"); await settle(700);
     ok(/You are here/.test(await page.textContent(".lp-st.here")) && /Exam/.test(await page.textContent(".lp-st.here")), V + "empty: you are here at the exam");
     ok(await page.locator('.lp-st [data-lpnew$=":book"]').count() === 1 && /Add a book/.test(await lp()) && /Add a practice score/.test(await lp()) && /Add a requirement/.test(await lp()) && /Set the exam date/.test(await lp()), V + "one button for each empty station");
     ok((await wide()) <= 0, V + "no sideways scroll on the path page");
@@ -202,22 +214,37 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.fill("#lfL", "https://example.com/guide"); await page.click("[data-lifesave]"); await settle(900);
     const bk = lastOf("data/life.jsonl", l => l.kind === "book");
     ok(bk && bk.of === "t-cert1" && bk.pages === 420 && bk.url === "https://example.com/guide" && /study guide/.test(bk.n), V + "the book is saved with its parent, pages and link");
-    ok(/Reading 0%/.test(await lp()) && /page 0 of 420 · 0%/.test(await lp()) && /Reading 0%/.test(await page.textContent(".phead .pill")), V + "the word is the same on the page header and in the path");
+    ok(/Reading · 0% of the books/.test(await lp()) && /page 0 of 420 · 0%/.test(await lp()) && /Reading · 0% of the books/.test(await page.textContent(".phead .pill")), V + "the word is the same on the page header and in the path");
     const open = await page.$eval("a[data-open]", a => ({ h: a.href, t: a.target, r: a.rel, tx: a.textContent }));
     ok(open.h === "https://example.com/guide" && open.t === "_blank" && /noopener/.test(open.r) && /noreferrer/.test(open.r) && /Open the book/.test(open.tx), V + "Open the book is a real link: _blank, noopener noreferrer");
     await page.click("[data-lpstart]"); await settle(300);
     ok(await page.locator("#lpPill").count() === 1 && await page.locator(".lp-run").count() === 1, V + "Start reading shows the running time on the card and as a pill");
     await page.reload(); await settle(900);
     ok(await page.locator("#lpPill").count() === 1 && await page.evaluate(() => !!JSON.parse(localStorage.getItem("pl.timer")).id), V + "the timer survives a reload");
+    // the pill covers nothing: not Back, Add, the bottom bar, a toast, the grip or the add button, on any screen
+    for (const r of ["#star", "#star/know/Certifications/t-cert1", "#today", "#you", "#projects"]) {
+      await page.goto(base + r); await settle(900); await page.evaluate(() => plToast("A toast for the test")); await settle(200);
+      const bad = await page.evaluate(() => {
+        const p = document.getElementById("lpPill"); if (!p) return "nopill"; const a = p.getBoundingClientRect(), hit = [];
+        [".s-top button", ".s-top a", ".s-add", ".s-crumb a", "#nav", ".fab", "#toast", ".s-grip", ".top button", ".top select", ".brand", "#fresh", "#theme", ".back"].forEach(sel => document.querySelectorAll(sel).forEach(e => {
+          const q = e.getBoundingClientRect(), cs = getComputedStyle(e); if (!q.width || !q.height || cs.visibility === "hidden" || cs.display === "none") return;
+          if (q.left < a.right - 1 && q.right > a.left + 1 && q.top < a.bottom - 1 && q.bottom > a.top + 1) hit.push(sel); }));
+        return hit.join(",");
+      });
+      ok(bad === "", V + "the timer pill covers nothing on " + r + (bad ? " (covers " + bad + ")" : ""));
+    }
+    await page.goto(base + "#t/cert1"); await settle(700);
     await page.evaluate(() => { const t = JSON.parse(localStorage.getItem("pl.timer")); t.at = Date.now() - 25 * 60000; localStorage.setItem("pl.timer", JSON.stringify(t)); });
     await page.click("#lpPill"); await settle(300);
     ok(/25m/.test(await sheetTxt()) && Number(await page.inputValue("#lpPg")) === 0, V + "Stop asks for the page, prefilled with the last page, and shows the time");
     for (const q of ["20", "20", "20", "20", "5"]) await page.click('[data-lpq="' + q + '"]');
     ok(await page.inputValue("#lpPg") === "85", V + "+5 and +20 add to the page");
-    await page.fill("#lpPg", "84"); await page.click("[data-lpsave]"); await settle(900);
+    await page.fill("#lpPg", ""); await page.type("#lpPg", "\u0668\u0664");
+    ok(await page.inputValue("#lpPg") === "84" && await page.getAttribute("#lpPg", "type") === "text" && await page.getAttribute("#lpPg", "inputmode") === "numeric", V + "a page typed in Arabic-Indic digits shows Latin digits, in a text field with a numeric keypad");
+    await page.click("[data-lpsave]"); await settle(900);
     const lg = lastOf("data/life.jsonl", l => l.op === "log" && l.id === bk.id);
     ok(lg && lg.v === 84 && lg.min >= 24 && lg.min <= 26, V + "Stop saves the page and the minutes in one line");
-    ok(await page.locator("#lpPill").count() === 0 && /page 84 of 420 · 20%/.test(await lp()) && /Reading 20%/.test(await lp()), V + "the pill is gone and the card says page 84 of 420 · 20%");
+    ok(await page.locator("#lpPill").count() === 0 && /page 84 of 420 · 20%/.test(await lp()) && /Reading · 20% of the books/.test(await lp()), V + "the pill is gone and the card says page 84 of 420 · 20%");
     await page.click("[data-lpstart]"); await page.evaluate(() => { const t = JSON.parse(localStorage.getItem("pl.timer")); t.at = Date.now() - 5 * 3600000; localStorage.setItem("pl.timer", JSON.stringify(t)); });
     await page.click("#lpPill"); await settle(300);
     ok(/more than 4 hours/.test(await sheetTxt()) && await page.locator("#lpMin").count() === 1, V + "a timer left over 4 hours is not counted: it asks for the minutes");
@@ -230,23 +257,39 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.click('[data-lpnew$=":practice"]'); await settle(300); await page.fill("#lfN", "Practice test one"); await page.click("[data-lifesave]"); await settle(900);
     const pr = lastOf("data/life.jsonl", l => l.kind === "measure");
     ok(pr && pr.of === "t-cert1" && pr.target === 80, V + "a practice score is linked and has a target of 80");
-    await page.click("[data-lpscore]"); await settle(300); await page.fill("#lpSc", "40"); await page.click("[data-lpscoresave]"); await settle(900);
-    ok(!!lastOf("data/life.jsonl", l => l.op === "log" && l.v === 40), V + "a score is saved");
+    await page.click("[data-lpscore]"); await settle(300); await page.fill("#lpSc", ""); await page.type("#lpSc", "\u0666\u0665\u066B\u0665"); 
+    ok(await page.inputValue("#lpSc") === "65.5" && await page.getAttribute("#lpSc", "inputmode") === "decimal", V + "a score keeps its decimal and shows Latin digits");
+    await page.click("[data-lpscoresave]"); await settle(900);
+    ok(!!lastOf("data/life.jsonl", l => l.op === "log" && l.v === 65.5), V + "a score is saved");
     await page.click('[data-lpnew$=":req"]'); await settle(300); await page.fill("#lfN", "Submit the identity form"); await page.click("[data-lifesave]"); await settle(900);
     const rq = lastOf("data/life.jsonl", l => l.kind === "aim" && l.of);
     ok(rq && eq(rq.st, ["To do", "Done"]), V + "a requirement is a one-off aim with To do and Done");
     await page.click('[data-lpnew$=":exam"]'); await settle(300); await page.fill("#lfD", day(12)); await page.click("[data-lifesave]"); await settle(900);
     ok(/pages a day finishes them 7 days before the exam\./.test(await lp()) || /Tight: \d+ pages a day/.test(await lp()), V + "with a date and unfinished books, the pace line shows: " + ((/(\d+ pages a day[^.]*\.|Tight: \d+ pages a day)/.exec(await lp()) || [])[1] || ""));
-    ok(/Reading \d+%/.test(await page.textContent(".phead .pill")), V + "the page header word follows the first unfinished station");
+    ok(/Reading · \d+% of the books/.test(await page.textContent(".phead .pill")), V + "the page header word follows the first unfinished station");
     await page.goto(base + "#star/know"); await settle(900);
     const ids = await page.evaluate(() => starModel(plModel()).know.items.map(n => n.id));
     ok(ids.includes("t-cert1") && ids.includes("lang") && !ids.some(i => /study-guide|second-book|practice-test|submit-the|exam/.test(i)), V + "linked items are inside their parent, not crystals of their own (" + ids.join(",") + ")");
     const sh = await page.evaluate(() => { const A = starModel(plModel()), n = A.know.items.find(z => z.id === "t-cert1"); return { pct: n.pct, word: n.word, g: gameNodes(A).filter(x => x.area === "know").map(x => x.name) }; });
-    ok(/Reading \d+%/.test(sh.word) && sh.pct > 0 && sh.pct < 100, V + "the crystal carries the path's word and share (" + sh.word + ", " + sh.pct + "%)");
+    ok(/Reading · \d+% of the books/.test(sh.word) && sh.pct > 0 && sh.pct < 100, V + "the crystal carries the path's word and share (" + sh.word + ", " + sh.pct + "%)");
     ok(!sh.g.some(n => /study guide|Second book|Practice|identity|Exam$/.test(n)) && sh.g.includes("Invented Cloud Certificate"), V + "the game counts the path once, and no book title reaches it");
     await page.goto(base + "#star/know/Certifications/t-cert1"); await settle(900);
     ok(await page.locator(".s-card .lp").count() === 1 && /Reading/.test(await page.textContent(".s-card .lp h4")), V + "the path is drawn on the star card too");
     ok(await page.evaluate(() => { const c = document.querySelector(".s-card"); return c.scrollWidth <= c.clientWidth + 1; }) && (await wide()) <= 0, V + "the star card fits with no sideways scroll");
+    // one percent, said the same everywhere
+    const pc = await page.evaluate(() => { const A = starModel(plModel()), n = A.know.items.find(z => z.id === "t-cert1"), x = plModel().projects.find(z => z.id === "t-cert1");
+      const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100), hub: document.getElementById("sKite").classList.contains("on") ? document.querySelector(".s-hubt").textContent : null }; });
+    const tot = +(/(\d+)%/.exec(await page.textContent(".s-card .lp-total b")) || [])[1], fact = await page.textContent(".s-card .s-facts");
+    ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && (pc.hub === null || pc.hub === pc.n + "%") && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot + ", star centre " + pc.hub);
+    ok(/of the books/.test(await page.textContent(".s-card .lp-total")), V + "the word beside the total says which percent it is");
+    // one road: the path's own stations, the current one in front with its action; the old lines are gone
+    const road = await page.$$eval(".f-card", cs => cs.map(c => ({ t: c.querySelector("b").textContent, on: c.classList.contains("on"), go: !!c.querySelector(".f-go"), gt: (c.querySelector(".f-go") || {}).textContent })));
+    ok(eq(road.map(r => r.t), ["Books", "Practice", "Requirements", "Exam", "Passed"]) && road.filter(r => r.on).length === 1 && /Books/.test(road.filter(r => r.on)[0].t) && /Open the book/.test(road[0].gt), V + "the scene road shows Books, Practice, Requirements, Exam, Passed, with the current one in front and 'Open the book' on it");
+    ok(await page.locator(".s-card .f-bar").count() === 0 && await page.locator(".s-card .s-track").count() === 0 && !/Your moves|steps,/.test(await page.textContent(".s-card")), V + "the panel hides the old lines: no step count, no 'Your moves', no stage track");
+    ok(await page.evaluate(() => { const c = document.querySelector(".s-card"), l = c.querySelector(".lp"), h = c.querySelector("h1"); return !!l && c.querySelector(".lp-total") && l.getBoundingClientRect().top - h.getBoundingClientRect().bottom < 120; }), V + "the path comes first, right under the title and the total");
+    await page.goto(base + "#t/cert1"); await settle(700);
+    ok(await page.locator(".pgrid h3", { hasText: /^Stage$/ }).count() === 0 && await page.locator(".lp-total").count() === 1, V + "on the project page the separate Stage box is gone and the total is there");
+    await page.goto(base + "#star/know/Certifications/t-cert1"); await settle(900);
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "path-" + vp.name + ".png") });
     await page.click('.lp [data-stage$=":3"]'); await settle(900);
     ok(/Passed/.test(await page.textContent(".lp h4")) && await page.evaluate(() => starModel(plModel()).know.items.find(z => z.id === "t-cert1").pct) === 100, V + "Mark as passed: last stage, share 100%, word Passed");
@@ -260,6 +303,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(errors.length === 0, V + "no script error in the path (" + errors.join("; ").slice(0, 200) + ")");
 
     // ---------- C: links ----------
+    await fresh();
     await page.goto(base + "#today"); await settle(700);
     ok(await page.locator('.dl a[data-open="ped"]').count() === 1, V + "a routine with a link shows Open in its Today row");
     const [pop] = await Promise.all([ctx.waitForEvent("page"), page.click('.dl a[data-open="ped"]')]);
@@ -275,6 +319,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(await page.locator('.s-card a[data-open="ped"]').count() === 1, V + "the item's card has Open");
 
     // ---------- D: starters, add sheet, rest ----------
+    await fresh();
     await page.goto(base + "#star/comm"); await settle(800);
     const st = await page.textContent(".lp-starters");
     ok(await page.locator("[data-lpstarter]").count() === 3 && /Visit a relative/.test(st) && /Volunteer/.test(st) && /Call a friend/.test(st), V + "an empty area shows three starters");
@@ -285,6 +330,12 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(!!lastOf("data/life.jsonl", l => l.n === "Visit a relative" && l.area === "comm"), V + "it is saved only on Save");
     await page.goto(base + "#star/comm"); await settle(600);
     ok(await page.locator("[data-lpstarter]").count() === 0, V + "an area with something in it shows no starters");
+    await page.goto(base + "#star/wealth"); await settle(800);
+    await page.getByText("Add the first", { exact: true }).first().click(); await settle(300);
+    ok(await page.locator(".sheet.on .lp-starters [data-lpstarter]").count() === 3 && /Save a set amount/.test(await sheetTxt()), V + "'Add the first' in an empty area opens the add sheet with the same starters");
+    await page.click(".sheet.on [data-lpstarter]"); await settle(300);
+    ok(await page.inputValue("#lfN") === "Save a set amount" && await page.inputValue("#lfK") === "measure", V + "a starter chosen there fills the sheet");
+    await page.evaluate(() => closeSheet());
     await page.goto(base + "#star/health/Morning%20walk/walk"); await settle(800);
     await page.click('[data-lprest="walk"]'); await settle(300);
     await page.click('[data-lprestq="14"]'); await page.click("[data-lprestgo]"); await settle(900);
@@ -304,8 +355,14 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.selectOption("#lfK", "book");
     ok(await page.locator("#lfP").isVisible() && await page.locator("#lfSt").isHidden() && await page.locator("#lfS").isHidden(), V + "choosing 'A book to read' shows only the book fields");
     ok(errors.length === 0, V + "no script error (" + errors.join("; ").slice(0, 200) + ")");
-    await ctx.close();
+    await ctx.close(); break;
+    } catch (e) {
+      if (!/crash/i.test(String(e.message)) || attempt === 2) throw e;
+      console.log("RETRY " + vp.name + ": the renderer crashed (" + String(e.message).split("\n")[0].slice(0, 80) + ")"); fails = snap.f; total = snap.t;
+      try { await ctx.close(); } catch (x) {}
+    }
+   }
   }
   await browser.close(); server.close();
   console.log("\n" + (fails ? fails + " of " + total + " failed" : "all " + total + " passed")); process.exit(fails ? 1 : 0);
-})().catch(e => { console.log("CRASH " + e.stack); process.exit(1); });
+})().catch(e => { console.log("CRASH " + e.stack); try { if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify(files)); } catch (x) {} process.exit(1); });

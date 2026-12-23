@@ -24,6 +24,7 @@ function flyPlan(doc){
 /* The steps of one thing on the star, or null when it has none (a routine, a number, one date). */
 function flySteps(n){
   var l = [];
+  if(n.path && n.path.n) return lpSteps(n);      // with items linked, the road is the path's own stations
   if(n.it){
     if(n.it.kind !== "aim" || (n.it.st || []).length < 2) return null;
     l = n.it.st.slice(1).map(function(s, i){ return {id:"st" + i, t:s, who:"you", done:i + 1 <= (n.it.stage || 0), act:'data-lifestage="' + esc(n.it.id) + ":" + (i + 1) + '"', label:"Reached"}; });
@@ -113,7 +114,7 @@ function flyShow(p){
   F.innerHTML = l.map(function(s, i){
     var word = s.done ? "Done" : s.sent ? "Sent, the PC records it" : s.quiet ? "Ahead" : s.now ? "In work" : FWHO[s.who], asked = s.ask && flyAsked(s.ask);
     return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" tabindex="' + (i === FLY.to ? 0 : -1) + '" role="group" aria-label="' + esc(word + ": " + s.t) + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
-      (s.sent && s.undo && !s.done ? '<button class="f-go undo" data-flyundo="' + esc(s.undo) + '">Undo</button>' : s.done || s.sent ? "" : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
+      (s.sent && s.undo && !s.done ? '<button class="f-go undo" data-flyundo="' + esc(s.undo) + '">Undo</button>' : s.done || s.sent ? "" : s.href ? '<a class="f-go" data-open="' + esc(s.hid) + '" href="' + esc(linkClean(s.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(s.label) + '</a>' : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
        s.ask ? '<button class="f-go ask" data-flyask="' + i + '"' + (asked ? " disabled" : "") + '>' + (asked ? "Asked " + esc(ago(asked)) : "Ask for it now") + '</button>' : "") + '</div>'; }).join("");
   FLY.el = [].slice.call(F.children); FLY.last = 0; flyFocus(); skyWake();
 }
@@ -196,7 +197,7 @@ function flyRoad(){
 /* ---------- the words beside it ---------- */
 function flyRow(s, i){
   return '<div class="f-row' + (s.done ? " done" : "") + '" style="--a:' + s.c + '"><button class="f-see" data-flysee="' + i + '"><span class="any" dir="auto">' + esc(s.t) + '</span>' + (s.sub ? '<small class="any">' + esc(s.sub) + '</small>' : "") + '</button>' +
-    (s.done || !s.act ? '<em>' + (s.done ? "✓" : s.sent ? "sent" : s.now ? "in work" : "") + '</em>' : '<button class="btn" ' + s.act + '>' + s.label + '</button>') + '</div>';
+    (s.done || (!s.act && !s.href) ? '<em>' + (s.done ? "✓" : s.sent ? "sent" : s.now ? "in work" : "") + '</em>' : s.href ? '<a class="btn" data-open="' + esc(s.hid) + '" href="' + esc(linkClean(s.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(s.label) + '</a>' : '<button class="btn" ' + s.act + '>' + s.label + '</button>') + '</div>';
 }
 function flyFold(word, rows){ return rows.length ? '<details class="f-more"><summary>' + word + '</summary>' + rows.join("") + '</details>' : ""; }
 function flyRows(l, f){ return l.map(function(s, i){ return f(s) ? flyRow(s, i) : ""; }).filter(Boolean); }

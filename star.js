@@ -175,7 +175,7 @@ function sSmall(side, W, H){
 }
 
 function sDrawStar(A, p){
-  var inn = !!(p.a || p.next), fl = p.fly && flyStat(p.fly), far = fl ? fl.pct : 0, W = sLay.W, H = sLay.H, R = sRadii(), ix = p.a ? sIx(p.a.k) : -1, side = p.a ? sSide(ix, W) : null, small = inn && (fl || !p.a) ? {r:Math.min(W, H) * (.10 + .10 * far / 100), x:W / 2, y:H * (sLay.side ? .22 : .19)} : p.a ? sSmall(side, W, H) : null;      // on the road the star grows with what is done
+  var inn = !!(p.a || p.next), fl = p.fly && flyStat(p.fly), far = p.i && p.i.path && p.i.path.n ? p.i.pct : fl ? fl.pct : 0, W = sLay.W, H = sLay.H, R = sRadii(), ix = p.a ? sIx(p.a.k) : -1, side = p.a ? sSide(ix, W) : null, small = inn && (fl || !p.a) ? {r:Math.min(W, H) * (.10 + .10 * far / 100), x:W / 2, y:H * (sLay.side ? .22 : .19)} : p.a ? sSmall(side, W, H) : null;      // on the road the star grows with what is done
   var zoom = inn ? 1 : sZoom, fit = small ? small.r : sLay.side ? Math.min(W * .33, H * .37) : Math.min(W * .355, H * .40), k = fit / R[zoom];
   skySet({cx:small ? small.x : W / 2, cy:sLay.y + (small ? small.y : H * .5), s:k, zoom:zoom, open:inn ? 1 : 0, tilt:inn ? 10 : sLay.side ? 24 : 26, year:lifeYear(),
     st:LIFE_AREAS.map(function(d){ var a = A[d.k]; return !a.items.length ? 0 : a.pct == null ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ return A[d.k].items.some(function(n){ return n.gold; }) ? 1 : 0; })});
@@ -344,7 +344,7 @@ function sDrawKite(p, W, H, still, open){
     sv(c, "title", {}, name + ", " + sub); c.sAt = [lx, ly];
   });
   /* the hub: how far this part has come */
-  var hc = fan ? p.g : p.a, val = hc.pct, r0 = 62, C2 = 2 * Math.PI * r0, hb = sv(F, "g", {});
+  var hc = fan ? p.g : p.a, val = p.i && p.i.path && p.i.path.n ? p.i.pct : hc.pct, r0 = 62, C2 = 2 * Math.PI * r0, hb = sv(F, "g", {});
   sv(hb, "circle", {"class":"s-hub", cx:g.H[0], cy:g.H[1], r:r0 + 14}); sv(hb, "circle", {"class":"s-rail", cx:g.H[0], cy:g.H[1], r:r0});
   if(val) sv(hb, "circle", {"class":"s-arc", cx:g.H[0], cy:g.H[1], r:r0, "stroke-dasharray":(C2 * val / 100).toFixed(1) + " " + C2.toFixed(1), transform:"rotate(-90 " + g.H[0] + " " + g.H[1] + ")"}).style.stroke = fan ? p.g.c : "";
   sv(hb, "text", {"class":"s-hubt", x:g.H[0], y:g.H[1] + 11, "text-anchor":"middle", "font-size":34}, val == null ? "–" : val + "%");
@@ -383,7 +383,7 @@ function sPanel(A, p, M){
       (typeof LS.conf.lat === "number" ? "" : '<button class="btn" data-lifeplace="1">Set the place for prayer times</button>') + '<button class="btn s-more" data-sgrip="1">All of today</button></div>' + (gOn ? gameCards(Gm) : "") +
       '<div class="s-areas">' + LIFE_AREAS.map(function(d, i){
         var a = A[d.k], o = a.items.filter(function(n){ return n.pct !== 100 && !n.rest; }).slice(0, 2);
-        return '<a class="s-ac" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Open it to add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
+        return '<a class="s-ac" data-fa="' + i + '" href="' + sHash(d.k) + '" style="--a:' + d.c + '"><b>' + esc(d.s) + '</b><span>' + (a.items.length ? a.items.length + (a.pct != null ? " · " + a.pct + "%" : "") : "empty") + '</span><em>' + (o.length ? o.map(function(n){ return '<u class="any" dir="auto">' + esc(n.n) + '</u>'; }).join("") : '<u>' + (a.items.length ? "All reached" : "Add the first") + '</u>') + '</em><i style="width:' + (a.pct || 0) + '%"></i></a>'; }).join("") + '</div></div>';
   }
   else if(p.i) h = sCard(p.i, p.a, p.fly);
   else {
@@ -405,16 +405,18 @@ function sPanel(A, p, M){
   if(D){ D.addEventListener("scroll", sDeckMoved, {passive:true}); if(!sLay.side){ sLock = Date.now() + 80; if(left) D.scrollLeft = left; else if(!sFoc.today && sFoc.i != null) sDeckTo(sFoc.i + 1 + sNG(), true); } }
 }
 function sCard(n, a, fly){
-  var h = '<div class="box s-card" style="--a:' + n.c + '"><h3>' + esc(a.s) + (n.g !== n.n ? " · " + esc(n.g) : "") + '</h3><h1 class="any" dir="auto">' + esc(n.n) + '</h1>' + (fly ? flyHead(fly, n.x, n.pct) : "");
+  var h = '<div class="box s-card" style="--a:' + n.c + '"><h3>' + esc(a.s) + (n.g !== n.n ? " · " + esc(n.g) : "") + '</h3><h1 class="any" dir="auto">' + esc(n.n) + '</h1>' + (fly && !(n.path && n.path.n) ? flyHead(fly, n.x, n.pct) : "");
+  var linked = !!(n.path && n.path.n);
+  if(linked) h += lpTotal(n) + learnHtml(n);      // the path first, right under the title and the total
   function track(st, ix, attr){
     return '<div class="s-track">' + st.map(function(s, i){ return '<button class="' + (i < ix ? "done" : i === ix ? "now" : "") + '" ' + attr(i) + '>' + esc(s) + '</button>'; }).join("") + '</div><p class="note">Tap a stage to update it.</p>';
   }
   if(n.x){
     var x = n.x, t = x.th, ix = t ? stageIx(t) : -1, dt = x.p && x.p.rec && x.p.rec.dates && x.p.rec.dates.due;
-    if(t && (t.st || []).length) h += track(t.st, ix, function(i){ return 'data-stage="' + esc(t.id) + ":" + i + '"'; });
+    if(linked){}
+    else if(t && (t.st || []).length) h += track(t.st, ix, function(i){ return 'data-stage="' + esc(t.id) + ":" + i + '"'; });
     else if(n.word) h += '<p class="stage">' + esc(n.word) + '</p>';
-    if(n.path && n.path.n && n.path.word && t && (t.st || []).length) h += '<p class="stage any">' + esc(n.path.word) + '</p>';
-    h += learnHtml(n);
+    if(!linked) h += learnHtml(n);
     if(n.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(n.next) + '</span></div>';
     var f = [["Progress", n.pct == null ? "Not set" : n.pct + "%"]];
     if(dt) f.push(["Due", fmtS(dt)]);
@@ -427,7 +429,7 @@ function sCard(n, a, fly){
   } else {
     var it = n.it, iso = lifeNow(it).iso;
     if(it.url) h += '<div class="btns lp-top">' + lpOpenHtml(it, "pri") + '</div>' + lpBackHtml(it);
-    if(it.kind === "aim") h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
+    if(it.kind === "aim" && !linked) h += track(it.st || [], it.stage || 0, function(i){ return 'data-lifestage="' + esc(it.id) + ":" + i + '"'; });
     else if(it.kind === "book") h += lpRowBook((pathBuild([it], {}, localDay()).books[0]), lpTimer());
     else if(it.kind === "measure"){
       var L = LS.logs[it.id] || [], last = L[L.length - 1];
@@ -441,7 +443,7 @@ function sCard(n, a, fly){
         (it.kind === "event" && !due || (it.kind === "routine" && it.rest && it.rest > localDay()) ? "" : '<button class="btn ' + (lifeDone(it, iso) ? "on" : "pri") + '" data-lifetick="' + esc(it.id) + '" data-lifeday="' + esc(iso) + '">' + (lifeDone(it, iso) ? "✓ Done today, tap to undo" : "Mark today done") + '</button>');
     }
     if(it.next) h += '<div class="s-next"><small>Next step</small><span class="any" dir="auto">' + esc(it.next) + '</span></div>';
-    h += lpRestHtml(it) + learnHtml(n);
+    h += lpRestHtml(it) + (linked ? "" : learnHtml(n));
     h += '<div class="btns" style="margin-top:12px"><button class="btn" data-lifeedit="' + esc(it.id) + '">Edit</button></div>' + gameItemHtml(n, a);
   }
   return h + '</div>';
@@ -452,9 +454,9 @@ function lifeSheet(area, id, pre){
   var it = (id && LS.items[id]) || {area:area || "own", kind:"routine", days:[0,1,2,3,4,5,6]}, k;
   if(!id && pre){ it = {area:it.area, kind:"routine", days:[0,1,2,3,4,5,6]}; Object.keys(pre).forEach(function(q){ it[q] = pre[q]; }); if(pre.kind && pre.kind !== "routine" && !pre.days) it.days = []; }
   k = it.kind;
-  var parents = lifeParents(id);
+  var parents = lifeParents(id), emptyArea = !id && !pre && starModel(plModel())[it.area].items.length === 0;      // an empty area offers its starters here too
   var opt = function(v, w, cur){ return '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + esc(w) + '</option>'; };
-  openSheet('<div class="sh-k">' + (id ? "Edit" : k === "book" ? "Add a book" : "Add to your life") + '</div><div class="f"><label>Name</label><input id="lfN" dir="auto" value="' + esc(it.n || "") + '"></div>' +
+  openSheet('<div class="sh-k">' + (id ? "Edit" : k === "book" ? "Add a book" : "Add to your life") + '</div>' + (emptyArea ? lpStartersHtml({k:it.area}) : "") + '<div class="f"><label>Name</label><input id="lfN" dir="auto" value="' + esc(it.n || "") + '"></div>' +
     '<div class="f"><label>Area</label><select id="lfA">' + LIFE_AREAS.map(function(a){ return opt(a.k, a.n, it.area); }).join("") + '</select></div>' +
     '<div class="f"><label>What it is</label><select id="lfK">' + opt("routine", "A routine on certain days", k) + opt("aim", "An aim with stages", k) + opt("measure", "A number to move", k) + opt("event", "One date, such as an exam", k) + opt("book", "A book to read", k) + '</select></div>' +
     '<div data-lk="routine"><div class="f"><label>Days</label><div class="s-days">' + DAYS.map(function(d, i){ return '<label><input type="checkbox" value="' + i + '"' + ((it.days || []).indexOf(i) >= 0 ? " checked" : "") + '><span>' + d + '</span></label>'; }).join("") + '</div></div>' +
@@ -464,7 +466,7 @@ function lifeSheet(area, id, pre){
     '<div data-lk="event"><div class="f"><label>Date</label><input id="lfD" type="date" value="' + esc(it.date || "") + '"></div></div><div data-lk="routine event">' +
     '<div class="s-two"><div class="f"><label>From</label><input id="lfS" value="' + esc(it.start || "") + '" placeholder="11 pm or asr"></div><div class="f"><label>To</label><input id="lfE" value="' + esc(it.end || "") + '" placeholder="7:30 am or asr+30"></div></div>' +
     '<label class="s-chk"><input id="lfR" type="checkbox"' + (it.remind ? " checked" : "") + '> Remind me</label><div class="f"><label>When to remind (empty: at the start)</label><input id="lfAl" value="' + esc(it.al || "") + '" placeholder="start-45, eve 22:00"></div></div>' +
-    '<div data-lk="book"><div class="s-two"><div class="f"><label for="lfP">Pages</label><input id="lfP" type="number" min="1" max="5000" inputmode="numeric" value="' + esc(it.pages || "") + '" placeholder="320"></div><div class="f"><label for="lfBy">Author (optional)</label><input id="lfBy" dir="auto" value="' + esc(it.by || "") + '" placeholder="A. Writer"></div></div></div>' +
+    '<div data-lk="book"><div class="s-two"><div class="f"><label for="lfP">Pages</label><input id="lfP" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' + esc(it.pages || "") + '" placeholder="320"></div><div class="f"><label for="lfBy">Author (optional)</label><input id="lfBy" dir="auto" value="' + esc(it.by || "") + '" placeholder="A. Writer"></div></div></div>' +
     '<div data-lk="aim"><div class="f"><label>Stages, separated by commas</label><input id="lfSt" dir="auto" value="' + esc((it.st || ["Not started", "Planned", "Under way", "Done"]).join(", ")) + '"></div></div>' +
     '<div data-lk="measure"><div class="s-two"><div class="f"><label>Target</label><input id="lfT" type="number" step="0.1" value="' + esc(it.target == null ? "" : it.target) + '"></div><div class="f"><label>Unit</label><input id="lfU" value="' + esc(it.unit || "") + '" placeholder="kg"></div></div></div>' +
     '<div data-lk="routine aim event book"><div class="f"><label for="lfL">Link it opens (optional, https)</label><input id="lfL" type="url" inputmode="url" autocomplete="off" value="' + esc(it.url || "") + '" placeholder="https://example.com/my-book"></div></div>' +
@@ -498,7 +500,7 @@ function lifeSave(id){
   if(lk || old.url) o.url = lk ? linkClean(lk) : "";
   if(of || old.of) o.of = of === o.id ? "" : of;
   if(k === "book"){
-    var pgs = Math.floor(+$("lfP").value);
+    var pgs = /^\d+$/.test(numIn($("lfP").value)) ? Math.floor(+numIn($("lfP").value)) : 0;
     if(!(pgs >= 1 && pgs <= 5000)){ lfBad("lfP", "Pages are a whole number from 1 to 5000."); return; }
     o.pages = pgs; o.by = $("lfBy").value.trim();
   }

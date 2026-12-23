@@ -221,7 +221,10 @@ body.starry{overflow:hidden;overscroll-behavior:none}
 .lp-rest{font-size:14px;margin:10px 0 4px}.lp-top{margin:8px 0}
 .s-day .lp-open.lp-sm,.dl .lp-open.lp-sm{flex:none;min-height:44px;padding:0 12px;font-size:13px;display:inline-flex;align-items:center;padding-top:0;padding-bottom:0}
 .s-day.has-back,.dl.has-back{flex-wrap:wrap}
-.lp-pill{position:fixed;z-index:60;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);max-width:min(86vw,360px);display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:var(--panel);border:2px solid var(--accent);color:var(--ink);font-size:13px;font-weight:700;box-shadow:0 6px 20px -6px var(--shadow)}
+.lp-pill{position:fixed;z-index:6;left:12px;top:56px;max-width:calc(100vw - 24px);display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:var(--panel);border:2px solid var(--accent);color:var(--ink);font-size:13px;font-weight:700;box-shadow:0 6px 20px -6px var(--shadow)}
 .lp-pill .any{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:500}.lp-pill [data-timer]{font-variant-numeric:tabular-nums}
 .lp-page{grid-column:1/-1}
 .asked{margin:0 0 10px;padding:9px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--tint-accent);font-size:14px}
+.lp-total{margin:2px 0 10px;font-size:15px}.lp-total b{font-size:26px;letter-spacing:-.02em}.lp-total span{color:var(--dim);font-size:13px}
+.lp-fold{margin:2px 0 6px}.lp-fold summary{cursor:pointer;color:var(--dim);font-size:13px;min-height:44px;display:flex;align-items:center}
+.f-card.on a.f-go{display:flex;align-items:center;justify-content:center;text-decoration:none;color:#2a1c06;box-sizing:border-box}

@@ -264,7 +264,7 @@ function pathWord(P, today){
   var d = P.examDate ? pathDays(today, P.examDate) : null;
   if(d != null && d < 0) return "Did you pass?";
   if(d === 0) return "Exam today";
-  if(P.booksLeft) return "Reading " + P.bookPct + "%";
+  if(P.booksLeft) return "Reading \u00b7 " + P.bookPct + "% of the books";
   if(P.practiceLeft) return "Practising";
   if(P.reqLeft) return P.reqLeft + " requirement" + (P.reqLeft === 1 ? "" : "s") + " left";
   if(!P.examBooked) return "Book the exam";
@@ -278,6 +278,11 @@ function pathPace(left, exam, today){
   var n = d > 7 ? Math.ceil(left / (d - 7)) : Math.ceil(left / d);
   if(n > 60) return {n:n, tight:true, text:"Tight: " + pg(n)};
   return {n:n, tight:false, text:pg(n) + (d > 7 ? " finishes them 7 days before the exam." : " finishes them by the exam.")};
+}
+/* Digits as people type them: Arabic-Indic and Persian digits become Latin, the Arabic decimal point a dot, spaces and thousand marks go. */
+function numIn(v){
+  return String(v == null ? "" : v).replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06F0-\u06F9]/g, function(c){ return String(c.charCodeAt(0) - 0x6F0); })
+    .replace(/[\u066B\u060C,]/g, ".").replace(/[\u066C\s]/g, "");
 }
 /* The page a book is at: the latest line wins, so a slip can be put right; never past its last page. */
 function bookPage(it){

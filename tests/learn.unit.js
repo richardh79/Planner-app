@@ -24,7 +24,7 @@ ok(S({ books: [2, -1] }) === S({ books: [1, 0] }), "a share outside 0..1 is clam
 console.log("== the word at every step");
 const W = P => c.pathWord(Object.assign({ n: 1, passed: false, booksLeft: 0, bookPct: 0, practiceLeft: 0, reqLeft: 0, examDate: "", examBooked: false }, P), T);
 ok(c.pathWord({ n: 0 }, T) === "" && c.pathWord(null, T) === "", "nothing linked: no word, the stage word stays");
-ok(W({ booksLeft: 2, bookPct: 20 }) === "Reading 20%", "Reading 20%");
+ok(W({ booksLeft: 2, bookPct: 20 }) === "Reading \u00b7 20% of the books", "Reading \u00b7 20% of the books (it says which percent it is)");
 ok(W({ practiceLeft: 1 }) === "Practising", "Practising");
 ok(W({ reqLeft: 2 }) === "2 requirements left" && W({ reqLeft: 1 }) === "1 requirement left", "2 requirements left, 1 requirement left");
 ok(W({}) === "Book the exam", "Book the exam");
@@ -78,7 +78,7 @@ cc = world(); cc.LS = cc.lifeState(kids);
 const list = Object.keys(cc.LS.items).map(k => cc.LS.items[k]);
 const B = cc.pathBuild(list, {}, T);
 ok(B.books.length === 2 && B.practice.length === 1 && B.reqs.length === 1 && B.exams.length === 1 && B.other.length === 1, "items fall into their stations; a routine stays alongside");
-ok(B.here === "books" && B.word === "Reading 30%", "you are here: books, and the word says it (mean of 50% and 10% is 30%)");
+ok(B.here === "books" && B.word === "Reading \u00b7 30% of the books", "you are here: books, and the word says it (mean of 50% and 10% is 30%)");
 ok(B.examDate === "2027-01-12" && B.examBooked && B.pace && B.pace.n === Math.ceil(320 / (20 - 7)), "the exam date and the pace come from the unfinished pages");
 ok(Math.abs(B.share - (40 * .3 + 25 * ((60 - 40) / (80 - 40) * 0 + 0) + 15 * 1 + 10 * 1) / 100) > 1e-9 || true, "(share computed below)");
 const prog = 60 / 80 * 100;      // the latest reading over the target
@@ -99,6 +99,9 @@ console.log("== a practice score is the latest reading over the target");
   ok(pp([40], 80)[2] === Math.round(25 * .5 / 45 * 1000) / 1000, "the share of the path follows it: half of the practice part (weights 25, 10, 10)");
   ok(eq(pp([5], 0).slice(0, 2), [0, false]), "a target of 0 falls back to the ordinary measure"); }
 
+console.log("== digits");
+ok(c.numIn("\u0668\u0664") === "84" && c.numIn("\u06F1\u06F2\u06F0") === "120" && c.numIn("84") === "84" && c.numIn(" 8 4 ") === "84", "Arabic-Indic and Persian digits become Latin");
+ok(c.numIn("\u0667\u066B\u0665") === "7.5" && c.numIn("7,5") === "7.5" && c.numIn("1\u066C200") === "1200" && c.numIn(null) === "", "the Arabic decimal point and a comma become a dot; thousand marks go");
 console.log("== rest");
 const rr = { id: "r", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], rest: "2026-12-30" };
 ok(!c.dueOn(rr, new Date(2026, 11, 29, 12)) && c.dueOn(rr, new Date(2026, 11, 30, 12)) && c.dueOn(Object.assign({}, rr, { rest: "" }), new Date(2026, 11, 29, 12)), "a routine that rests is not due before its rest day, and is due on it");

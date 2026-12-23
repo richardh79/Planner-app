@@ -281,6 +281,8 @@ function stageLine(x){
 /* The session's own report wins over the plan when it is the newer of the two. */
 function fromSession(x){ return !!(x.t && x.t.pct != null); }
 function pctOf(x){
+  /* With items linked to it, the percent of a thing is the share of its path, in every place that says it */
+  if(x.th){ var ln = learnNodeX(x); if(ln && ln.path && ln.path.n) return Math.round(ln.path.share * 100); }
   if(x.path) return isUnset(x.th) ? null : walked(x.th);
   if(x.th && targetMet(x.th)) return 100;
   if(x.t && x.t.submitted) return 100;
@@ -607,9 +609,9 @@ function spark(tr){
 }
 
 /* the Planner side of a project: its stage path, who it waits on, its day and its to-dos */
-function pathBoxes(t){
+function pathBoxes(t, noStage){
   var out = [], ix = stageIx(t), unset = isUnset(t);
-  out.push('<div class="box"><h3>Stage</h3><div class="steps">' + (t.st || []).map(function(s, i){
+  if(!noStage) out.push('<div class="box"><h3>Stage</h3><div class="steps">' + (t.st || []).map(function(s, i){
     return '<button data-stage="' + esc(t.id) + ':' + i + '" class="' + (!unset && i === ix ? "cur" : !unset && i < ix ? "done" : "") + '">' + esc(s) + '</button>'; }).join("") + '</div>' +
     '<p class="note">' + (unset ? "Stage not set: tap the one it is at." : "Tap a stage when it moves.") + '</p></div>');
   if(t.who && t.since){
@@ -697,8 +699,8 @@ function vProject(M, id){
       (r.updated ? ' · written ' + esc(fmtS(String(r.updated).slice(0, 10))) : "") + (fromSession(x) && x.p && x.p.progress != null && Math.abs(x.p.progress - x.t.pct) > 10 ? ' · behind the session' : "") +
       '<div class="fold-body"><div class="pgrid">' + plan.join("") + '</div></div></div>');
   var pnx = x.th ? learnNodeX(x) : null;
-  if(pnx) out.push('<div class="box wide s-card lp-page">' + learnHtml(pnx) + '</div>');
-  if(x.th){ out.push('<div class="box wide" style="background:transparent;border:0;padding:6px 0 0"><h3>In the Planner: ' + esc(x.th.n) + '</h3></div>'); out = out.concat(pathBoxes(x.th)); }
+  if(pnx) out.push('<div class="box wide s-card lp-page">' + lpTotal(pnx) + learnHtml(pnx) + '</div>');
+  if(x.th){ out.push('<div class="box wide" style="background:transparent;border:0;padding:6px 0 0"><h3>In the Planner: ' + esc(x.th.n) + '</h3></div>'); out = out.concat(pathBoxes(x.th, !!(pnx && pnx.path && pnx.path.n))); }
   if(!x.p && !x.th) out.push('<div class="box wide"><p class="dsub">No project plan on the PC for this one yet: only what its window reports. Ask Richard to set one up if it should be managed.</p></div>');
   $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a>' +
     '<div class="phead" style="--h:var(' + hcol(x) + ')"><h1 class="any">' + esc(x.name) + '</h1><span class="pill">' + esc(learnWordX(x) || standOf(x).word) + '</span></div>' +
@@ -715,8 +717,8 @@ function vPath(M, tid){
   var out = [];
   if(dec.length) out.push('<div class="box needs wide"><h3>Needs you · ' + dec.length + '</h3>' + dec.map(function(d){ return drow(d, false); }).join("") + '</div>');
   var pn = learnNodeX(x || {id:"t-" + t.id, name:t.n, th:t});
-  if(pn) out.push('<div class="box wide s-card lp-page">' + learnHtml(pn) + '</div>');
-  out = out.concat(pathBoxes(t));
+  if(pn) out.push('<div class="box wide s-card lp-page">' + lpTotal(pn) + learnHtml(pn) + '</div>');
+  out = out.concat(pathBoxes(t, !!(pn && pn.path && pn.path.n)));
   $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a>' +
     '<div class="phead" style="--h:var(' + cssVar(t.c, "--neutral") + ')"><h1 class="any">' + esc(t.n) + '</h1><span class="pill">' + esc(learnWordX(x || {id:"t-" + t.id, name:t.n, th:t}) || domName(t.dom)) + '</span>' +
     '<button class="btn" data-pin="' + esc(t.id) + '">' + (isPinned(t) ? "Unpin" : "Pin") + '</button></div>' +
@@ -944,7 +946,7 @@ function decOptsHtml(d, st){
   if(!st.complete){
     out = st.real.map(function(o, i){ return optBtn(o, i, false, null); });
     var ao = st.opts.filter(isAskOpt)[0];
-    if(ao && !ASKED[d.q]) out.push('<button class="btn pri askagain" data-a="' + esc(ao) + '">' + esc(ASK_Q) + '</button>');
+    if(ao && !QASKED[d.q]) out.push('<button class="btn pri askagain" data-a="' + esc(ao) + '">' + esc(ASK_Q) + '</button>');
     if(st.opts.some(function(o){ return o.trim() === "Reject"; })) out.push(optBtn("Reject", -1, false, "None of these"));
   } else {
     var items = st.opts.map(function(o, i){ return {o:o, i:i}; }), rest = [], rj = [];
@@ -966,10 +968,10 @@ function optBtn(o, k, lit, shown){
 }
 /* Asking for the question is not an answer: it writes its line and leaves the card undecided, so that the whole card, when it
    arrives under the same id, is not hidden by anything stored here. */
-var ASKED = getAs("planner.asked", {});
+var QASKED = getAs("planner.qasked", {});
 function askForQuestion(d){
   var at = new Date().toISOString();
-  ASKED[d.q] = at; put("planner.asked", ASKED);
+  QASKED[d.q] = at; put("planner.qasked", QASKED);
   enqueue({kind:"answer", line:JSON.stringify({q:d.q, a:ASK_Q, at:at, via:"app", project:d.project || "", pid:d.pid || null, ask:true})});
   UI.afterWrite("Asked the project for the question.");
 }
@@ -985,12 +987,12 @@ function decisionSheet(d){
   add("Undo?", esc(t.undo));
   add("By", t.by ? esc(fmtS(t.by)) + (dd(t.by, localDay()) >= 0 ? " (" + dd(t.by, localDay()) + " d left)" : ' <span class="chip bad">passed</span>') : "");
   var asks = d.kind === "question" || d.kind === "go", st = asks ? decState(d) : null, btn, lead = "", own = "";
-  if(st && st.complete && ASKED[d.q]){ delete ASKED[d.q]; put("planner.asked", ASKED); }
+  if(st && st.complete && QASKED[d.q]){ delete QASKED[d.q]; put("planner.qasked", QASKED); }
   if(asks && ctxPrivate(d)){ kv = kv.filter(function(r){ return !/^<dt>(Evidence|Since then)</.test(r); }); }
   if(asks){
     btn = decOptsHtml(d, st) + '<button data-close class="later">Later</button>';
     if(!st.complete) lead = '<p class="miss" role="status" data-miss="1">' + (st.partialOnly ? "The project sent only part of this card." : "Not all of this card arrived: " + esc(st.missing.join(", ")) + " missing.") + '</p>' +
-      (ASKED[d.q] ? '<p class="asked" role="status" data-asked="1">Asked for the question, waiting for the project.</p>' : st.opts.some(isAskOpt) ? "" : '<button class="btn pri askagain" data-ask="' + esc(d.q) + '">Ask for the question</button>');
+      (QASKED[d.q] ? '<p class="asked" role="status" data-asked="1">Asked for the question, waiting for the project.</p>' : st.opts.some(isAskOpt) ? "" : '<button class="btn pri askagain" data-ask="' + esc(d.q) + '">Ask for the question</button>');
     else if(st.opts.length && st.ri < 0) lead = '<p class="norec" data-norec="1">' + (d.rec != null && d.rec !== "" ? "The recommendation could not be matched to an option." : "No recommendation was sent.") + '</p>';
   } else btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join("") + '<button data-close class="later">Later</button>';
   var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">\u00b7 ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";

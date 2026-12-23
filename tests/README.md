@@ -22,3 +22,5 @@ The end-to-end script needs Playwright (`npm i playwright`, or set
 `PLAYWRIGHT_PATH`) and a Chromium (`CHROMIUM_PATH` if it is not the one
 Playwright installs). It serves the repository from a local port and
 intercepts `api.github.com`, so nothing leaves the machine.
+
+`learn.unit.js` pins the learning path (share, word at every step, pace, links, rest, digits, the push words); `learn.e2e.js` runs decision cards, the path from empty to Passed, the timer over a reload, links that open and return, starters, rest and the pill's place, in real Chromium with a fake GitHub (`node tests/learn.e2e.js`).
