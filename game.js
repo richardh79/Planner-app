@@ -268,7 +268,7 @@ function gameCompute(inp){
     if(near.days != null && (near.days < 1 || near.days > left)) near.days = null;
     if(near.days != null){ near.act = "Tick what is due in " + ((inp.names || {})[near.area] || near.area) + " each day"; near.proof = false; }
   }
-  var sends = (inp.ev ? inp.ev.order : []).map(function(id){ var s = inp.ev.sends[id], c = inp.ev.checks[id]; return {id:id, ref:s.ref, area:s.area, name:s.n, kind:s.kind, extra:!!s.extra, day:s.day, st:evStatus(inp.ev, id), why:c ? c.why : ""}; });
+  var sends = (inp.ev ? inp.ev.order : []).map(function(id){ var s = inp.ev.sends[id], c = inp.ev.checks[id]; return {id:id, ref:s.ref, area:s.area, name:s.n, kind:s.kind, extra:!!s.extra, day:s.day, at:s.at || "", st:evStatus(inp.ev, id), why:c ? c.why : ""}; });
   return {off:false, areas:A, held:held, star:star, low:low, stars:stars, first:first, claims:claims, promos:promos, near:near, ring:ring, sends:sends, names:inp.names || {}};
 }
 

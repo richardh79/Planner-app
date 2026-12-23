@@ -309,6 +309,36 @@ hh, tr, ck, code = photo({PH: JPG + b"x" * (3 * 1024 * 1024)}, name="f5"); ok(no
 hh, tr, ck, code = photo({PH: {"sha": "b1", "type": "symlink", "size": 9, "content": "eA=="}}, name="f6"); ok(not calls and len(ck) == 1 and not ck[0]["ok"], "a link in place of the file is refused")
 for f in ("data/life.jsonl", "desktop/portfolio.json", "data/board.json"):
     hh, tr, ck, code = photo({PH: JPG}, down=[f], name="g" + f[-9:-6]); ok(not calls and not ck and tr == (0, 0), "when %s cannot be read now the proof waits: not checked, not refused as private" % f)
+# ---- round six: the rule's gaps, the first bytes, the size of the list, a file that does not parse
+AR = {"plain": "\u0628\u0631\u0627\u0621\u0629", "article": "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "plural": "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "dual": "\u0628\u0631\u0627\u0621\u062a\u0627\u0646",
+      "vowels": "\u0628\u064e\u0631\u064e\u0627\u0621\u064e\u0629", "stretched": "\u0628\u0640\u0640\u0631\u0627\u0621\u0629", "misspelt": "\u0628\u0631\u0627\u0647", "hamza": "\u0628\u0631\u0627\u0626\u0629"}
+for k, nm in AR.items():
+    ok(ev.private_row(dict(row, name=nm), th, PJ["projects"], dm) is True, "K1: the Arabic word for a patent is private: " + k)
+ok(ev.private_row(dict(row, name="\u0628\u0631\u0627\u0647\u064a\u0646 \u0627\u0644\u0646\u0638\u0631\u064a\u0629"), th, PJ["projects"], dm) is False, "K1: an unrelated word that begins alike is not caught")
+ok(ev.private_row(dict(row, thread="t1"), None, PJ["projects"], dm) is True, "K1: a row that names a thread the board does not hold is private")
+for ty in ("review", "student", "hr", "patent", 5, ["paper"]):
+    ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "type": ty}], dm) is True, "K1: a sibling row for the thread typed %r makes it private" % (ty,))
+for ty in ("", None, "paper", " Teaching "):
+    ok(ev.private_row(row, th, PJ["projects"] + [{"id": "q", "thread": "t1", "type": ty}], dm) is False, "K1: a sibling with no type or an allowed type changes nothing: %r" % (ty,))
+# K2: the first bytes, not the name
+TXT = b"plain words that are not a picture"
+hh, tr, ck, code = photo({PH: TXT}, name="k2a"); ok(not calls and tr == (0, 0) and len(ck) == 1 and ck[0]["ok"] is False and ck[0]["why"].startswith("The check could not read this proof"), "K2: a .jpg that is plain text is refused without a call")
+wlog([send(id="pf1", kind="file", path="evidence/2026/pf1.pdf")]); calls.clear(); logs.clear(); hh = Hub(files={"evidence/2026/pf1.pdf": JPG + b"x"}); M(["--data", data, "--repo", "o/r"], look, hh.api, logs.append, state=os.path.join(STD, "k2b.json"))
+ok(not calls and sum('"check"' in l for l in hh.body.splitlines()) == 1, "K2: a PDF that holds a JPEG is refused too")
+hh = Hub(files={"evidence/2026/pf1.pdf": b"%PDF-1.4 a small page"}); calls.clear()
+def lookp(p, w, t): calls.append(w); return json.dumps({"result": json.dumps({"ok": True, "why": "Specific."})})
+M(["--data", data, "--repo", "o/r"], lookp, hh.api, logs.append, state=os.path.join(STD, "k2c.json")); ok(len(calls) == 1, "K2: a real PDF is put to the assistant")
+# K3: a list too big to save
+wlog([send(id="b1x")]); calls.clear(); logs.clear()
+hh = Hub(json.dumps(send(id="b1x")) + "\n" + ("\n" + json.dumps({"op": "noise", "x": "y" * 900})) * 1200)
+code = M(["--data", data, "--repo", "o/r"], rr, hh.api, logs.append)
+ok(code == 6 and not calls and not hh.puts, "K3: a list over 1 MB: no call, nothing written (code %s)" % code)
+# K4: a file that does not parse means wait
+for label, fl in (("portfolio", {"desktop/portfolio.json": "{half written", "data/board.json": json.dumps(BD)}), ("board", {"desktop/portfolio.json": json.dumps(PJ), "data/board.json": "{\"threads\": [{"}),
+                  ("life", {"desktop/portfolio.json": json.dumps(PJ), "data/board.json": json.dumps(BD), "data/life.jsonl": "{half\nwritten"})):
+    hh = thr("thread:t1", fl); cks = [l for l in hh.body.splitlines() if '"check"' in l]
+    ok(not calls and not cks, "K4: a %s that does not parse: nothing is asked and nothing is refused, the proof waits" % label)
+hh = thr("thread:t1", fx()); ok(len(calls) == 1, "K4: and once the files parse it is checked")
 shutil.rmtree(data, ignore_errors=True)
 shutil.rmtree(STD, ignore_errors=True)
 print("\n%s" % ("%d FAILED" % fails if fails else "all passed"))

@@ -339,6 +339,25 @@ async function openWith(ctx, noHandler) {
       await page.dblclick(".f-card.on .f-go"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
       const add = (files["data/answers.jsonl"] || "").slice(was.length).trim().split("\n").filter(l => /task-cccc3333/.test(l));
       ok(add.length === 1 && /"q":"task-cccc3333-ten","a":"Done"/.test(add[0]) && /Sent, the PC records it/.test(await txt("#sFly")), vp.name + ": Done on the road writes one answer line, also on a double tap (" + add.length + ")");
+      /* Undo: a later line that reverses the earlier one; nothing is edited */
+      const ansl = () => (files["data/answers.jsonl"] || "").split("\n").filter(l => /task-cccc3333/.test(l)).map(l => JSON.parse(l)), before = (files["data/answers.jsonl"] || "");
+      ok(await page.locator(".f-card.on [data-flyundo]").count() === 1, vp.name + ": a step marked done and not yet recorded offers Undo");
+      await page.click(".f-card.on [data-flyundo]"); await page.waitForFunction(() => !!document.querySelector(".f-card.on [data-flydone]"), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
+      const al = ansl();
+      ok(al.length === 2 && al[0].a === "Done" && al[1].a === "Undo" && al[1].q === al[0].q && (files["data/answers.jsonl"] || "").startsWith(before), vp.name + ": Undo adds one later line that reverses the first, and the file only grows (" + al.map(z => z.a) + ")");
+      ok(await page.locator(".f-card.on [data-flydone]").count() === 1 && await page.locator(".f-card.on [data-flyundo]").count() === 0, vp.name + ": the step is open again and offers Done");
+      await page.evaluate(() => { ANS = {}; put("brief.answered", ANS); return pullAnswers().then(() => { sSig = ""; plDraw(); }); }); await page.waitForTimeout(900);
+      ok(await page.evaluate(() => !answers["task-cccc3333-ten"]) && await page.locator("#sFly [data-flydone='task-cccc3333-ten']").count() === 1 && await page.locator("#sFly [data-flyundo]").count() === 0, vp.name + ": read again from the file (Done, then Undo) the step is still open");
+      await page.click(".f-card.on [data-flydone]"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
+      /* the road's cards take the keyboard: one stop for Tab, the arrow keys move along the road and the focus goes with them */
+      ok(await page.locator("#sFly .f-card[tabindex='0']").count() === 1 && await page.locator("#sFly .f-card.on[tabindex='0']").count() === 1, vp.name + ": one card of the road is a stop of the Tab key, the current one");
+      await page.focus(".f-card.on"); const ix0 = await page.evaluate(() => document.activeElement.getAttribute("data-fly"));
+      ok(await page.evaluate(() => document.activeElement.classList.contains("f-card")), vp.name + ": a card of the road can take the focus");
+      await page.keyboard.press("ArrowUp"); await page.waitForTimeout(500);
+      const ix1 = await page.evaluate(() => document.activeElement.getAttribute("data-fly") + ":" + document.activeElement.classList.contains("on"));
+      ok(ix1 === (+ix0 + 1) + ":true", vp.name + ": the arrow key moves along the road and the focus goes with it (" + ix0 + " to " + ix1 + ")");
+      ok(/Done|Reached|Ask|Sent|Ahead|You|In work|Waiting|Helper|Assistant|Other/i.test(await page.evaluate(() => document.activeElement.getAttribute("aria-label") || "")), vp.name + ": a card is read out with its state and its words");
+      await page.keyboard.press("ArrowDown"); await page.waitForTimeout(400);
       await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = r.doc_plan.replace("[ ] Read", "[x] Read"); plDraw(); }); await page.waitForTimeout(900);
       ok(await fly() === "2,4,2" && await page.evaluate(() => SKY.to.s) > s0, vp.name + ": when the step is recorded the road moves on and the star is nearer");
       await shot("star-flight");
@@ -683,6 +702,7 @@ async function openWith(ctx, noHandler) {
       L({ op: "send", id: "ea3", ref: "win", area: "own", n: "Fixed a shelf", day: day(0), kind: "note", text: "Fixed the shelf in the hall with new brackets.", extra: true, at: lifeAt, via: "phone" }) +
       L({ op: "check", id: "ea3", ok: true, why: "A specific job with a result.", at: lifeAt, by: "pc" }) +
       L({ op: "check", id: "zz9", ok: true, why: "A check for nothing.", at: lifeAt, by: "pc" }) +
+      L({ op: "send", id: "ea5", ref: "walk3", area: "health", n: "Old walk", day: day(-4), kind: "note", text: "Walked a long loop on a hot day.", at: new Date(Date.now() - 4 * 86400000).toISOString(), via: "phone" }) +
       L({ op: "send", id: "ea4", ref: "walk2", area: "health", n: "Evening walk", day: day(0), kind: "note", text: "Walked the short loop after supper.", at: lifeAt, via: "phone" }) +
       L({ op: "check", id: "ea4", ok: false, why: "The check could not read this proof after 3 tries. Send it again.", at: lifeAt, by: "pc" }) +
       L({ op: "send", id: "../bad", ref: "walk", area: "health", n: "x", day: day(0), kind: "note", text: "x" }) + "{broken\n";
@@ -694,7 +714,8 @@ async function openWith(ctx, noHandler) {
     ok(/Waiting for the check/.test(wt), G("a send waiting for its check says so"));
     ok(!/Fixed a shelf/.test(wt), G("an accepted one is not waiting"));
     ok(await page.evaluate(() => GAME.G.areas.own.stars === 1 && GAME.G.areas.own.n === 0), G("an accepted proof is a star, a check for nothing is not"));
-    ok(await page.evaluate(() => GAME.G.sends.length === 4), G("a line with a bad id or broken text is ignored"));
+    ok(await page.evaluate(() => GAME.G.sends.length === 5), G("a line with a bad id or broken text is ignored"));
+    ok(/Old walk/.test(wt) && /The check has not run yet\. Look at the PC\./.test(wt) && /Waiting for the check/.test(wt), G("a proof that has waited over three days says the check has not run; a fresh one says it is waiting"));
     ok(/Evening walk/.test(wt) && /Could not be read\. Send it again\./.test(wt) && !/Not accepted: The check could not read/.test(wt), G("a send the checker set aside says it could not be read and offers to send again"));
     const sizes = await page.evaluate(() => [].map.call(document.querySelectorAll(".g-wait .g-go, .g-row"), b => Math.round(b.getBoundingClientRect().height)).filter(h => h > 0));
     ok(sizes.every(h => h >= 44), G("rows and buttons in the cards are 44 px or more (" + [...new Set(sizes)] + ")"));
@@ -728,6 +749,18 @@ async function openWith(ctx, noHandler) {
       const f = (n, tn) => gamePrivateX({ p: { name: n, type: "paper", health: "g", rec: {} }, th: Object.assign({}, th, { n: tn }) });
       const r = [f("\u0628\u0631\u0627\u0621\u0629", "T"), f("x", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629"), f("\u0628\u0631\u0627\u0621\u0647", "T"), f("x", "\u0627\u0644\u0628\u0631\u0627\u0621\u0647"), f("\u0648\u0631\u0642\u0629", "T")]; PORT = keep; return r.join(); });
     ok(ar === "true,true,true,true,false", G("the Arabic word for a patent in a name or a thread title makes it private (" + ar + ")"));
+    const AR = ["\u0628\u0631\u0627\u0621\u0629", "\u0627\u0644\u0628\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0621\u0627\u062a \u0627\u062e\u062a\u0631\u0627\u0639", "\u0628\u0631\u0627\u0621\u062a\u0627\u0646", "\u0628\u064e\u0631\u064e\u0627\u0621\u064e\u0629", "\u0628\u0640\u0640\u0631\u0627\u0621\u0629", "\u0628\u0631\u0627\u0647", "\u0628\u0631\u0627\u0626\u0629"];
+    const k1 = await page.evaluate(ar => { const keep = PORT, th = { id: "t", n: "T", dom: "research" }, self = { id: "z", type: "paper", health: "g", rec: {}, thread: "t" }, res = {};
+      const x = (name, extra, thr) => ({ p: Object.assign({ name: name, type: "paper", health: "green", rec: {}, thread: "t" }, extra || {}), th: thr === undefined ? th : thr });
+      PORT = { projects: [self], dormant: [] };
+      res.ar = ar.map(n => gamePrivateX(x(n))).join(); res.other = gamePrivateX(x("\u0628\u0631\u0627\u0647\u064a\u0646 \u0627\u0644\u0646\u0638\u0631\u064a\u0629"));
+      res.missing = gamePrivateX(x("A", {}, null));
+      res.sib = ["review", "student", "hr", "patent", 5].map(t => { PORT = { projects: [self, { id: "q", thread: "t", type: t }], dormant: [] }; return gamePrivateX(x("A")); }).join();
+      res.sibok = ["", null, "paper", " Teaching "].map(t => { PORT = { projects: [self, { id: "q", thread: "t", type: t }], dormant: [] }; return gamePrivateX(x("A")); }).join();
+      PORT = keep; return res; }, AR);
+    ok(k1.ar === "true,true,true,true,true,true,true,true" && k1.other === false, G("K1: the Arabic word for a patent in its forms (plural, dual, vowel marks, a stretched letter, the common misspelling) is private; an unrelated word is not (" + k1.ar + "," + k1.other + ")"));
+    ok(k1.missing === true, G("K1: a row that names a thread the board does not hold is private"));
+    ok(k1.sib === "true,true,true,true,true" && k1.sibok === "false,false,false,false", G("K1: a sibling row for the thread whose type is given and not on the list makes it private; no type or an allowed one changes nothing (" + k1.sib + " | " + k1.sibok + ")"));
     j1.res.forEach(r => ok(r[1] === false && r[2] === true, G("J1: " + r[0] + ": the old rule said public, the new one says private")));
     ok(j1.okRow[1] === false, G("J1: a readable row with a record, health, known type and domain stays public"));
     const fxc = await page.evaluate(() => { const oldRule = x => { if (!x || !PORT || !PORT.projects) return true; if (starDom(x) === "patents") return true; if (!x.p && !x.th) return true; return isPrivate(x); }; const m = starModel(plModel()); let all = 0, ch = 0; LIFE_AREAS.forEach(d => m[d.k].items.forEach(n => { if (!n.x) return; all++; if (!oldRule(n.x) && gamePrivateX(n.x)) ch++; })); return [all, ch]; });
@@ -753,7 +786,15 @@ async function openWith(ctx, noHandler) {
     await page.evaluate(() => plLoad()); await page.waitForTimeout(1500);
     ok(await page.locator(".g4 button").count() === 4, G("when the projects load the waiting sheet opens by itself"));
     await page.evaluate(() => closeSheet());
-    ok(await page.evaluate(() => { var s = PORT; PORT = { projects: [{ id: "z", health: "g", rec: {} }] }; GAME.portTried = true; var r = [gamePortState(), gamePrivateX({ p: { rec: {} } })]; PORT = s; return r.join(); }) === "ok,true", G("loaded but without a record for the item is private, which is not the same as not loaded"));
+    /* K5: an offline phone keeps working on the saved copy, and says so until the fresh list arrives */
+    await page.evaluate(r => { GAME.portFresh = false; gameProofSheet(r); }, tref); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => gamePortState()) === "saved" && /saved on this phone/.test(await page.textContent("#sheet")) && await page.locator(".g4 button").count() === 4, G("K5: a saved copy of the projects keeps the phone usable and the sheet says it is the saved copy"));
+    await page.evaluate(() => closeSheet());
+    await page.evaluate(() => plLoad()); await page.waitForTimeout(1500);
+    await page.evaluate(r => gameProofSheet(r), tref); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => gamePortState()) === "ok" && await page.locator("#gpSaved").count() === 0, G("K5: once the list has been read in this session the note goes"));
+    await page.evaluate(() => closeSheet());
+    ok(await page.evaluate(() => { var s = PORT; PORT = { projects: [{ id: "z", health: "g", rec: {} }] }; GAME.portTried = true; GAME.portFresh = true; var r = [gamePortState(), gamePrivateX({ p: { rec: {} } })]; PORT = s; return r.join(); }) === "ok,true", G("loaded but without a record for the item is private, which is not the same as not loaded"));
     ok(await page.evaluate(() => { var f = starModel; starModel = function(){ throw new Error("x"); }; gameFresh(); var r = GAME.fail; starModel = f; gameFresh(); return r && !GAME.fail; }), G("an error while deciding is private (it sets the failure), and clears when it works again"));
     /* the sheet was opened as public, and what is private changes before Send: nothing is sent */
     await page.evaluate(r => { PORT = window.__port; gameProofSheet(r); }, tref); await page.waitForTimeout(300);
@@ -851,6 +892,28 @@ async function openWith(ctx, noHandler) {
     await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
     ok(await page.locator("#gov").count() === 1 && await page.evaluate(() => getComputedStyle(document.getElementById("gov")).animationName === "none"), G("with reduced motion the moment does not animate"));
     await ctx.close();
+  }
+  /* the phone's closed card: the next routine slides into the place of the one just ticked, and a tap soon after must not tick it */
+  {
+    reset();
+    const lifeAt = new Date().toISOString(), L = o => JSON.stringify(o) + "\n";
+    files["data/life.jsonl"] = ["a", "b", "c"].map((id, i) => L({ op: "set", id: "r" + id, n: "Routine " + id.toUpperCase(), area: "work", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], at: lifeAt })).join("");      // no times: all three are "any time today", whatever the hour
+    delete files["data/game.jsonl"];
+    const cc = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" }), pc = await openWith(cc), ce = [];
+    pc.on("pageerror", e => ce.push(String(e)));
+    await pc.goto(base + "#star"); await pc.waitForSelector("#sStage"); await pc.waitForTimeout(2500);
+    const dones = () => (files["data/life.jsonl"] || "").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(o => o.op === "done");
+    const first = pc.locator(".s-panel .s-tod .s-up .s-tick").first(), box = await first.boundingBox();
+    ok(box && await pc.locator(".s-panel .s-tod .s-up .s-tick").count() === 2, "phone: the closed Today card shows the next two routines (" + (box ? "found" : "missing") + ")");
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await pc.mouse.click(cx, cy); await pc.waitForTimeout(950);
+    await pc.mouse.click(cx, cy); await pc.waitForTimeout(900);
+    ok(dones().length === 1 && dones()[0].id === "ra", "phone: a second tap soon after, in the place where the next routine slid in, does not tick it (" + dones().map(d => d.id + (d.undo ? "-undo" : "")) + ")");
+    await pc.waitForTimeout(1200);
+    await pc.locator(".s-panel .s-tod .s-up .s-tick").first().click(); await pc.waitForTimeout(900);
+    ok(dones().length === 2 && dones()[1].id === "rb", "phone: a tap after a pause counts again (" + dones().length + ")");
+    ok(ce.length === 0, "phone: no script error on the closed card");
+    await cc.close();
   }
   /* without WebGL the star is drawn flat and keeps its ranks and colours */
   {

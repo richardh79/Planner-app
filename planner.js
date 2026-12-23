@@ -72,7 +72,7 @@ function plLoad(){
               deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
-    GAME.portTried = true;      // asked and answered, or failed: the game tells the two apart
+    GAME.portTried = true; if(r[9]) GAME.portFresh = true;      // asked and answered, or failed: the game tells the two apart; "fresh" is read in this session
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }
     plDraw(); flushQueue().then(plDraw); gameCheck();
