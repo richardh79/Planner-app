@@ -88,7 +88,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   const browser = await chromium.launch(Object.assign(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}, { args: ["--disable-dev-shm-usage", "--disable-gpu"] }));
   /* Chromium's renderer sometimes dies in the middle of a long run on this machine (heap stays flat, and it does not repeat in isolation):
      a viewport that loses its renderer is run again from the start, at most twice, and the retry is printed. */
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1440, height: 900 }]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1440, height: 900 }].filter(v => !process.env.VP || v.name === process.env.VP)) {
    for (let attempt = 0; attempt < 3; attempt++) {
     const snap = { f: fails, t: total }; let ctx = null;
     try {
@@ -278,9 +278,9 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(await page.evaluate(() => { const c = document.querySelector(".s-card"); return c.scrollWidth <= c.clientWidth + 1; }) && (await wide()) <= 0, V + "the star card fits with no sideways scroll");
     // one percent, said the same everywhere
     const pc = await page.evaluate(() => { const A = starModel(plModel()), n = A.know.items.find(z => z.id === "t-cert1"), x = plModel().projects.find(z => z.id === "t-cert1");
-      const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100), hub: document.getElementById("sKite").classList.contains("on") ? document.querySelector(".s-hubt").textContent : null }; });
+      const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100), goal: document.getElementById("sGoal").textContent, hub: document.getElementById("sKite").classList.contains("on") ? document.querySelector(".s-hubt").textContent : null }; });
     const tot = +(/(\d+)%/.exec(await page.textContent(".s-card .lp-total b")) || [])[1], fact = await page.textContent(".s-card .s-facts");
-    ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && (pc.hub === null || pc.hub === pc.n + "%") && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot + ", star centre " + pc.hub);
+    ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && pc.goal === pc.n + "%" && (pc.hub === null || pc.hub === pc.n + "%") && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot + ", star centre " + pc.goal);
     ok(/of the books/.test(await page.textContent(".s-card .lp-total")), V + "the word beside the total says which percent it is");
     // one road: the path's own stations, the current one in front with its action; the old lines are gone
     const road = await page.$$eval(".f-card", cs => cs.map(c => ({ t: c.querySelector("b").textContent, on: c.classList.contains("on"), go: !!c.querySelector(".f-go"), gt: (c.querySelector(".f-go") || {}).textContent })));
