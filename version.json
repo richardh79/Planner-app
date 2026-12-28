@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-23.6",
-  "published": "2026-12-22",
+  "build": "2026-12-29.1",
+  "published": "2026-12-29",
   "note": "Bump build on every publish. The apps check this file and repair themselves when it moves."
 }
