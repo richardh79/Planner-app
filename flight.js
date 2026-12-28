@@ -24,6 +24,7 @@ function flyPlan(doc){
 /* The steps of one thing on the star, or null when it has none (a routine, a number, one date). */
 function flySteps(n){
   var l = [];
+  if(n.path && n.path.n) return lpSteps(n);      // with items linked, the road is the path's own stations
   if(n.it){
     if(n.it.kind !== "aim" || (n.it.st || []).length < 2) return null;
     l = n.it.st.slice(1).map(function(s, i){ return {id:"st" + i, t:s, who:"you", done:i + 1 <= (n.it.stage || 0), act:'data-lifestage="' + esc(n.it.id) + ":" + (i + 1) + '"', label:"Reached"}; });
@@ -35,7 +36,7 @@ function flySteps(n){
       s.id = k ? k.id : "p" + i;
       if(k && k.blocks) s.sub = k.blocks + (k.blocks === 1 ? " step waits on it" : " steps wait on it");
       if(k && !s.done && s.who === "you"){
-        if(ANS[q] || answers[q]) s.sent = true;
+        if(ANS[q] || answers[q]){ s.sent = true; if((answers[q] && answers[q].a === "Done") || ANS[q]) s.undo = q; }
         else { s.act = 'data-flydone="' + esc(q) + '"'; s.label = "Done"; }
       }
       if(s.who === "helper" && !s.done){ s.ask = x.id + ":" + s.t; s.askT = x.name + ": please do this step of the plan next.\n\nThe step, copied from the plan:\n> " + s.t.slice(0, 300); }
@@ -64,7 +65,7 @@ function flyToday(M){
   var td = localDay(), now = nowMin(), done = [], soon = [], late = [], jobs = [], col = function(pid){
     var x = pid && M.projects.filter(function(z){ return z.id === pid; })[0]; return areaC(x ? starArea(x) : "work"); };
   lifeToday().forEach(function(t){
-    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '"', label:"Done"};
+    var s = {id:t.it.id, t:t.it.n, sub:t.from == null ? "any time today" : (t.night ? t.night + " · " : "") + hm(t.from), who:"you", done:t.done, c:areaC(t.it.area), act:'data-lifetick="' + esc(t.it.id) + '" data-lifeday="' + esc(t.day) + '"', label:"Done"};
     (t.done ? done : t.from == null || t.from > now ? late : soon).push(s);
   });
   Object.keys(todos).forEach(function(k){ var d = todos[k]; if(d.done && d.text && !d.dropped && d.at && isoDay(new Date(d.at)) === td){ var s = flyTodo(d); s.c = areaC("work"); done.push(s); } });
@@ -112,12 +113,18 @@ function flyShow(p){
   FLY.at = at; FLY.done = st.done; FLY.to = Math.max(0, Math.min(l.length - 1, FLY.to));
   F.innerHTML = l.map(function(s, i){
     var word = s.done ? "Done" : s.sent ? "Sent, the PC records it" : s.quiet ? "Ahead" : s.now ? "In work" : FWHO[s.who], asked = s.ask && flyAsked(s.ask);
-    return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
-      (s.done || s.sent ? "" : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
+    return '<div class="f-card ' + (s.done ? "done" : s.who) + '" data-fly="' + i + '" tabindex="' + (i === FLY.to ? 0 : -1) + '" role="group" aria-label="' + esc(word + ": " + s.t) + '" style="--a:' + s.c + '"><small>' + esc(word + (s.sub ? " · " + s.sub : s.gate && !s.done ? " · " + s.gate : "")) + '</small><b class="any" dir="auto">' + esc(s.t) + '</b>' +
+      (s.sent && s.undo && !s.done ? '<button class="f-go undo" data-flyundo="' + esc(s.undo) + '">Undo</button>' : s.done || s.sent ? "" : s.href ? '<a class="f-go" data-open="' + esc(s.hid) + '" href="' + esc(linkClean(s.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(s.label) + '</a>' : s.act ? '<button class="f-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + s.label + '</button>' :
        s.ask ? '<button class="f-go ask" data-flyask="' + i + '"' + (asked ? " disabled" : "") + '>' + (asked ? "Asked " + esc(ago(asked)) : "Ask for it now") + '</button>' : "") + '</div>'; }).join("");
   FLY.el = [].slice.call(F.children); FLY.last = 0; flyFocus(); skyWake();
 }
-function flyFocus(){ FLY.el.forEach(function(e, i){ e.classList.toggle("on", i === FLY.to); }); FLY.size = []; }
+/* One card is a stop of the Tab key (the one the road is at); the arrow keys move along the road, and the focus goes with them. */
+function flyFocus(){
+  var had = FLY.el.some(function(e){ return e === document.activeElement; });
+  FLY.el.forEach(function(e, i){ e.classList.toggle("on", i === FLY.to); e.tabIndex = i === FLY.to ? 0 : -1; });
+  if(had && FLY.el[FLY.to]) FLY.el[FLY.to].focus({preventScroll:true});
+  FLY.size = [];
+}
 /* A card is measured once for each place he stands, not with every picture. */
 function flySize(i){ var e = FLY.el[i]; return FLY.size[i] || (FLY.size[i] = [e.offsetWidth, e.offsetHeight]); }
 function flyTo(i){ FLY.to = Math.max(0, Math.min(FLY.steps.length - 1, i)); flyFocus(); skyWake(); }
@@ -134,19 +141,20 @@ function flyTick(){
   if(!FLY.at) return;
   var now = performance.now(), dt = FLY.last ? Math.min(.1, (now - FLY.last) / 1000) : .016; FLY.last = now;
   FLY.cam += (FLY.to - FLY.cam) * (skyStill.matches ? 1 : 1 - Math.exp(-dt * 5)); if(Math.abs(FLY.to - FLY.cam) < .002) FLY.cam = FLY.to;
-  var over;      // the upper edge of the card in hand
+  var over, few = FLY.el.length < 7, top = null;      // over: the upper edge of the card in hand; a short road keeps every card whole and apart; top: the edge of the farthest card
   FLY.pos = [];
   FLY.el.forEach(function(e, i){
     var d = i - FLY.cam, s = e.style;
     if(d <= -.75 || d >= 3.6){ if(s.display !== "none") s.display = "none"; return; }
     if(s.display) s.display = "";
-    var z = flySize(i), q = flyAt(d, flySide(i, d)), k = Math.max(.72, Math.min(1.12, .42 + .58 * q.f)), o = d < 0 ? 1 + d * 1.33 : d > 2.4 ? (3.6 - d) / 1.2 : 1, hw = z[0] * k / 2;
-    if(i !== FLY.to && d > 0){ if(over == null) over = flyAt(0, 0).y - flyTall() * .5 - 8; var free = over - z[1] * k * .5 - (d - 1) * z[1] * k * .56; q.y += Math.min(0, free - q.y) * Math.min(1, d); }
+    var z = flySize(i), q = flyAt(d, flySide(i, d)), k = Math.max(.72, Math.min(1.12, .42 + .58 * q.f)), o = d < 0 ? 1 + d * 1.33 : few ? (d > 3.1 ? (3.6 - d) / .5 : 1) : d > 2.4 ? (3.6 - d) / 1.2 : 1, hw = z[0] * k / 2;
+    if(i !== FLY.to && d > 0){ if(over == null) over = flyAt(0, 0).y - flyTall() * .5 - 8; var free = over - z[1] * k * .5 - (d - 1) * z[1] * k * (few ? 1.22 : .56); q.y += Math.min(0, free - q.y) * Math.min(1, d); }
     q.x = Math.max(hw + 6, Math.min(sLay.W - hw - 6, q.x)); FLY.pos[i] = q;
+    if(few && i !== FLY.to && d > 0) top = Math.min(top == null ? 1e9 : top, q.y - z[1] * k * .5);
     s.opacity = Math.max(0, o).toFixed(2); s.zIndex = 50 - Math.round(d * 4); s.pointerEvents = o < .35 ? "none" : "";
     s.transform = "translate(" + q.x.toFixed(1) + "px," + q.y.toFixed(1) + "px) translate(-50%,-50%) scale(" + k.toFixed(3) + ")";
   });
-  flyRoad();
+  FLY.top = top; flyRoad();
 }
 function flyRoad(){
   var c = $("sRoad"), W = c.clientWidth, H = c.clientHeight, dpr = Math.min(1.5, window.devicePixelRatio || 1), look = document.documentElement.dataset.theme; if(!W) return;
@@ -178,9 +186,11 @@ function flyRoad(){
       }
     }
     /* the stop itself: a diamond on its own arm */
-    var at = FLY.pos[i], o = flyAt(d, 0), z = at || flyAt(d, flySide(i, d)); if(at) o.y = at.y; w = 4 + 11 * z.f; g.globalAlpha = Math.min(1, .35 + z.f) * (d < 0 ? Math.max(0, 1 + d) : 1);
-    if(Math.abs(d) > .5){ g.strokeStyle = s.done ? gold : cold; g.lineWidth = 1; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(z.x, z.y); g.stroke(); }
-    if(at && d < 3) continue;                                             // its card stands there
+    var at = FLY.pos[i], o = flyAt(d, 0), z = at || flyAt(d, flySide(i, d)); if(at) o.y = at.y; w = 4 + 11 * z.f; var top = n < 7 && FLY.top != null && d > 0 && !(at && FLY.el[i].style.display !== "none");      // on a short road the last stop stands on the road above the cards, never on one
+    if(top) z = {x:o.x, y:Math.min(z.y, FLY.top - w - 4), f:z.f};
+    g.globalAlpha = Math.min(1, .35 + z.f) * (d < 0 ? Math.max(0, 1 + d) : 1);
+    if(Math.abs(d) > .5 && !top){ g.strokeStyle = s.done ? gold : cold; g.lineWidth = 1; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(z.x, z.y); g.stroke(); }
+    if(at && (d < 3 || n < 7)) continue;                                             // its card stands there
     g.beginPath(); g.moveTo(z.x, z.y - w); g.lineTo(z.x + w * .7, z.y); g.lineTo(z.x, z.y + w); g.lineTo(z.x - w * .7, z.y); g.closePath();
     g.fillStyle = s.done ? gold : s.c; g.fill(); g.strokeStyle = gold; g.lineWidth = 1; g.stroke();
   }
@@ -190,7 +200,7 @@ function flyRoad(){
 /* ---------- the words beside it ---------- */
 function flyRow(s, i){
   return '<div class="f-row' + (s.done ? " done" : "") + '" style="--a:' + s.c + '"><button class="f-see" data-flysee="' + i + '"><span class="any" dir="auto">' + esc(s.t) + '</span>' + (s.sub ? '<small class="any">' + esc(s.sub) + '</small>' : "") + '</button>' +
-    (s.done || !s.act ? '<em>' + (s.done ? "✓" : s.sent ? "sent" : s.now ? "in work" : "") + '</em>' : '<button class="btn" ' + s.act + '>' + s.label + '</button>') + '</div>';
+    (s.done || (!s.act && !s.href) ? '<em>' + (s.done ? "✓" : s.sent ? "sent" : s.now ? "in work" : "") + '</em>' : s.href ? '<a class="btn" data-open="' + esc(s.hid) + '" href="' + esc(linkClean(s.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(s.label) + '</a>' : '<button class="btn" ' + s.act + '>' + s.label + '</button>') + '</div>';
 }
 function flyFold(word, rows){ return rows.length ? '<details class="f-more"><summary>' + word + '</summary>' + rows.join("") + '</details>' : ""; }
 function flyRows(l, f){ return l.map(function(s, i){ return f(s) ? flyRow(s, i) : ""; }).filter(Boolean); }
@@ -223,6 +233,7 @@ document.addEventListener("submit", function(e){
    because another job has taken that place by then. */
 document.addEventListener("click", function(ev){
   var b = ev.target.closest && FLY.at && ev.target.closest(".f-card .f-go,.f-row .btn"); if(!b) return;
+  if(b.matches("[data-flyundo]")) return;      // taking something back is quiet: no burst, and no wait after the tap it undoes
   if(Date.now() - flyTell.at < 700){ ev.stopPropagation(); ev.preventDefault(); return; }
   flyTell.at = Date.now(); if(b.matches("[data-d],[data-flyask]")) return;
   var r = b.getBoundingClientRect(); skyBurst(r.left + r.width / 2, r.top + r.height / 2, skyRgb("#f2c14e")); sBuzz();
@@ -231,6 +242,11 @@ flyTell.at = 0;
 document.addEventListener("click", function(ev){
   var t = ev.target, x; if(!t.closest || !FLY.at) return;
   if((x = t.closest("[data-flysee]"))){ flyTo(+x.getAttribute("data-flysee")); if(!sLay.side && sSheet.open) sOpenSheet(false); return; }
+  if((x = t.closest("[data-flyundo]"))){
+    var uq = x.getAttribute("data-flyundo"); if(!uq) return;
+    answerLine(uq, "Undo"); delete ANS[uq]; delete answers[uq]; put("brief.answered", ANS);      // a later line that reverses the earlier one
+    UI.afterWrite("Undone. The step is open again."); return;
+  }
   if((x = t.closest("[data-flydone]"))){
     var q = x.getAttribute("data-flydone"); if(ANS[q]) return;
     answerLine(q, "Done"); UI.afterWrite("Marked done. The project's window checks it and records the step."); return;

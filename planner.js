@@ -72,7 +72,7 @@ function plLoad(){
               deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
     if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
-    GAME.portTried = true;      // asked and answered, or failed: the game tells the two apart
+    GAME.portTried = true; if(r[9]) GAME.portFresh = true;      // asked and answered, or failed: the game tells the two apart; "fresh" is read in this session
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }
     plDraw(); flushQueue().then(plDraw); gameCheck();
@@ -126,12 +126,28 @@ function plModel(){
     return hit.length ? hit[0].id : null;
   }
   function byThread(tid){ var h = projects.filter(function(x){ return x.th && x.th.id === tid; }); return h.length ? h[0] : null; }
-  var D = [], seen = {};
+  var D = [], seen = {}, pname = {};
+  projects.forEach(function(x){ if(!pname[x.id]) pname[x.id] = x.name; });
   ((BRIEF && BRIEF.needs) || []).forEach(function(n){
     if(ANS[n.q] || answers[n.q] || n.kind === "info") return;
     seen[n.q] = 1;
-    D.push({q:n.q, via:"brief", kind:n.kind === "signoff" ? "go" : "question", pid:n.pid || byName(n.project), project:n.project,
-            text:n.text, options:n.options || [], rec:n.rec, detail:n.detail || {}});
+    var go = n.kind === "signoff", text = n.text, no = Array.isArray(n.options) ? n.options : [], opts = no, det = n.detail || {}, rec = n.rec, pid = n.pid || byName(n.project);
+    /* The same card can arrive twice, in the brief and on the board. The brief's copy wins unless it holds only Approve and Reject
+       and the board's copy has real options: then the question, options and why come from the board, the rest from the brief.
+       A recommendation is known only from the brief's rec or an explicit rec on the board's copy, never from the order of the options. */
+    var bq = qLeft().filter(function(q){ return q.id === n.q; })[0];
+    if(bq && !realOpts(opts).length){
+      var bo = (bq.opts || []).filter(function(o){ return !o.say; }).map(function(o){ return o.a; });
+      /* a partial card is filled from the board only when the board's copy is whole: a question, and letters with no gap */
+      var whole = n.partial !== true || (!qMissing(bq.q) && !optGap(bo));
+      if(realOpts(bo).length && whole){
+        text = bq.q || text; opts = bo;
+        if(bq.why){ var d2 = {}; Object.keys(det).forEach(function(k){ d2[k] = det[k]; }); d2.why = bq.why; det = d2; }
+        if(rec == null || rec === "") rec = bq.rec;
+      }
+    }
+    D.push({q:n.q, via:"brief", kind:go ? "go" : "question", pid:pid, project:(pid && pname[pid]) || n.project || "",
+            text:go ? stripSign(text) : text, options:opts, rec:n.partial === true && opts === no ? null : rec, detail:det, partial:n.partial === true});
   });
   qLeft().forEach(function(q){
     if(seen[q.id] || ANS[q.id]) return;
@@ -265,6 +281,8 @@ function stageLine(x){
 /* The session's own report wins over the plan when it is the newer of the two. */
 function fromSession(x){ return !!(x.t && x.t.pct != null); }
 function pctOf(x){
+  /* With items linked to it, the percent of a thing is the share of its path, in every place that says it */
+  if(x.th){ var ln = learnNodeX(x); if(ln && ln.path && ln.path.n) return Math.round(ln.path.share * 100); }
   if(x.path) return isUnset(x.th) ? null : walked(x.th);
   if(x.th && targetMet(x.th)) return 100;
   if(x.t && x.t.submitted) return 100;
@@ -362,7 +380,7 @@ function pathCard(x){
   if(isPinned(t)) chips.push('<span class="chip">pinned</span>');
   return '<a class="card path" href="#t/' + esc(t.id) + '" style="--h:var(' + cssVar(t.c, "--neutral") + ')">' +
     '<div class="row"><span class="name any">' + esc(t.n) + '</span><span class="hw">' + esc(domName(t.dom)) + '</span></div>' +
-    '<div class="stage any">' + esc(isUnset(t) ? "Stage not set" : stageName(t)) + ' → ' + esc(finalOf(t)) + '</div>' +
+    '<div class="stage any">' + esc(learnWordX(x) || (isUnset(t) ? "Stage not set" : stageName(t))) + ' → ' + esc(finalOf(t)) + '</div>' +
     (v != null ? '<div class="bar"><i style="width:' + v + '%"></i></div>' : "") +
     (chips.length ? '<div class="dates">' + chips.join(" ") + '</div>' : "") +
     (t.next ? '<div class="next any">Next: ' + esc(t.next) + '</div>' : "") + '</a>';
@@ -428,8 +446,8 @@ function dayLine(cur, t){
       '<small class="any' + (b[6] && !th ? " empty" : "") + '">' + (b[5] > b[4] ? "until " + hm(b[5]) + " · " : "") + esc(th ? th.n : b[6] ? "tap to put a project on it" : b[2] || "") + '</small></button></div>'};
   }).concat(lifeToday().map(function(x){
     var live = !x.done && x.from != null && x.from <= t && t < (x.to != null ? x.to : x.from + 20), past = x.from != null && !live && (x.to != null ? x.to : x.from + 20) <= t;
-    return {at:x.from == null ? 1441 : x.from, past:(past || (x.done && !vToday.keep[x.it.id])) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>until ' + hm(x.end) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' +
-      '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button></div>'};
+    return {at:x.from == null ? 1441 : x.from, past:(past || (x.done && !vToday.keep[x.it.id])) && !(x.to > t && x.to - x.from <= 300), h:'<div class="dl' + (lpBackHtml(x.it) ? " has-back" : "") + (x.done ? " done" : past ? " past" : "") + (live ? " live" : "") + '" style="--a:' + areaC(x.it.area) + '"><span class="tm">' + (x.from == null ? "" : hm(x.from)) + '</span><span class="rail"></span><a class="bd any" dir="auto" href="' + sHash(x.it.area, x.it.group || x.it.n, x.it.id) + '"><b>' + esc(x.it.n) + '</b>' + (x.to != null ? '<small>' + (x.night ? esc(x.night) + ' · ' : '') + 'until ' + hm(x.end) + '</small>' : x.from == null ? '<small>any time today</small>' : "") + '</a>' + lpOpenHtml(x.it, "lp-sm") +
+      '<button class="dtick" data-lifetick="' + esc(x.it.id) + '" data-lifeday="' + esc(x.day) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.it.n) + ' done">' + (x.done ? "✓" : "") + '</button>' + lpBackHtml(x.it) + '</div>'};
   })).sort(function(p, q){ return p.at - q.at; });
   var old = rows.filter(function(r){ return r.past; }), ahead = rows.filter(function(r){ return !r.past; }), join = function(l){ return '<div class="day">' + l.map(function(r){ return r.h; }).join("") + '</div>'; };
   if(!rows.length) return '<p class="empty">Nothing on today.</p>';
@@ -591,9 +609,9 @@ function spark(tr){
 }
 
 /* the Planner side of a project: its stage path, who it waits on, its day and its to-dos */
-function pathBoxes(t){
+function pathBoxes(t, noStage){
   var out = [], ix = stageIx(t), unset = isUnset(t);
-  out.push('<div class="box"><h3>Stage</h3><div class="steps">' + (t.st || []).map(function(s, i){
+  if(!noStage) out.push('<div class="box"><h3>Stage</h3><div class="steps">' + (t.st || []).map(function(s, i){
     return '<button data-stage="' + esc(t.id) + ':' + i + '" class="' + (!unset && i === ix ? "cur" : !unset && i < ix ? "done" : "") + '">' + esc(s) + '</button>'; }).join("") + '</div>' +
     '<p class="note">' + (unset ? "Stage not set: tap the one it is at." : "Tap a stage when it moves.") + '</p></div>');
   if(t.who && t.since){
@@ -680,10 +698,12 @@ function vProject(M, id){
   if(plan.length) out.push('<div class="fold wide" data-fold role="button" tabindex="0" style="grid-column:1/-1"><b>Project plan</b>' +
       (r.updated ? ' · written ' + esc(fmtS(String(r.updated).slice(0, 10))) : "") + (fromSession(x) && x.p && x.p.progress != null && Math.abs(x.p.progress - x.t.pct) > 10 ? ' · behind the session' : "") +
       '<div class="fold-body"><div class="pgrid">' + plan.join("") + '</div></div></div>');
-  if(x.th){ out.push('<div class="box wide" style="background:transparent;border:0;padding:6px 0 0"><h3>In the Planner: ' + esc(x.th.n) + '</h3></div>'); out = out.concat(pathBoxes(x.th)); }
+  var pnx = x.th ? learnNodeX(x) : null;
+  if(pnx) out.push('<div class="box wide s-card lp-page">' + lpTotal(pnx) + learnHtml(pnx) + '</div>');
+  if(x.th){ out.push('<div class="box wide" style="background:transparent;border:0;padding:6px 0 0"><h3>In the Planner: ' + esc(x.th.n) + '</h3></div>'); out = out.concat(pathBoxes(x.th, !!(pnx && pnx.path && pnx.path.n))); }
   if(!x.p && !x.th) out.push('<div class="box wide"><p class="dsub">No project plan on the PC for this one yet: only what its window reports. Ask Richard to set one up if it should be managed.</p></div>');
   $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a>' +
-    '<div class="phead" style="--h:var(' + hcol(x) + ')"><h1 class="any">' + esc(x.name) + '</h1><span class="pill">' + esc(standOf(x).word) + '</span></div>' +
+    '<div class="phead" style="--h:var(' + hcol(x) + ')"><h1 class="any">' + esc(x.name) + '</h1><span class="pill">' + esc(learnWordX(x) || standOf(x).word) + '</span></div>' +
     '<div class="pwin">' + win + '</div><div class="pgrid">' + out.join("") + '</div>';
   $("main").dataset.pid = id;
 }
@@ -696,9 +716,11 @@ function vPath(M, tid){
   var dec = M.D.filter(function(d){ return d.ref === t || (d.via === "todo" && d.ref.thread === t.id) || (d.via === "q" && d.ref.thread === t.id); });
   var out = [];
   if(dec.length) out.push('<div class="box needs wide"><h3>Needs you · ' + dec.length + '</h3>' + dec.map(function(d){ return drow(d, false); }).join("") + '</div>');
-  out = out.concat(pathBoxes(t));
+  var pn = learnNodeX(x || {id:"t-" + t.id, name:t.n, th:t});
+  if(pn) out.push('<div class="box wide s-card lp-page">' + lpTotal(pn) + learnHtml(pn) + '</div>');
+  out = out.concat(pathBoxes(t, !!(pn && pn.path && pn.path.n)));
   $("main").innerHTML = '<a class="back" href="#projects">‹ Projects</a>' +
-    '<div class="phead" style="--h:var(' + cssVar(t.c, "--neutral") + ')"><h1 class="any">' + esc(t.n) + '</h1><span class="pill">' + esc(domName(t.dom)) + '</span>' +
+    '<div class="phead" style="--h:var(' + cssVar(t.c, "--neutral") + ')"><h1 class="any">' + esc(t.n) + '</h1><span class="pill">' + esc(learnWordX(x || {id:"t-" + t.id, name:t.n, th:t}) || domName(t.dom)) + '</span>' +
     '<button class="btn" data-pin="' + esc(t.id) + '">' + (isPinned(t) ? "Unpin" : "Pin") + '</button></div>' +
     '<div class="pwin"><span class="light path"><i></i>Planner path, no project plan on the PC</span></div><div class="pgrid">' + out.join("") + '</div>';
 }
@@ -818,15 +840,17 @@ function snapOf(d){
   if(d.via === "q") s.ref = d.ref;
   return s;
 }
-function sendOwn(d, text){
+function sendOwn(d, text, more){
   text = String(text || "").trim(); if(!text) return false;
   var extra = {project:d.project || "", pid:d.pid || null, custom:true};
+  if(more) Object.keys(more).forEach(function(k){ extra[k] = more[k]; });
   SENT[d.q] = {a:text, at:new Date().toISOString(), d:snapOf(d)}; put("planner.sent", SENT);
   if(d.via === "q") answerQ(d.ref, text, extra);          // files the answer and opens the Answer issue, as a button does
   else { answerLine(d.q, text, extra); UI.afterWrite("Sent."); }
   return true;
 }
 function doAct(d, a){
+  if((d.kind === "question" || d.kind === "go") && isAskOpt(a)){ askForQuestion(d); decisionSheet(d); return; }
   if(d.kind === "question" || d.kind === "go"){ SENT[d.q] = {a:a, at:new Date().toISOString(), d:snapOf(d)}; put("planner.sent", SENT); }
   if(d.via === "brief") answerLine(d.q, a);
   else if(d.via === "q") answerQ(d.ref, a);
@@ -861,30 +885,128 @@ function isRec(o, rec){
   if(o === rec) return true;
   return o.indexOf(rec) === 0 && /^[:.)]/.test(o.slice(rec.length)) && rec.length <= 3;
 }
+/* ---------- what a decision card says and offers ---------- */
+function isYN(o){ var v = String(o).trim().toLowerCase(); return v === "approve" || v === "reject"; }
+var ASK_Q = "Ask for the question";      // what is sent to ask the project for the whole card; it is not an answer
+function isAskOpt(o){ return String(o).trim().toLowerCase() === ASK_Q.toLowerCase(); }
+function realOpts(l){ return (l || []).filter(function(o){ return !isYN(o) && !isAskOpt(o); }); }
+function stripSign(t){ return String(t == null ? "" : t).replace(/^\s*sign-?off\s*:\s*/i, ""); }
+/* "B: text", "2) text" and "C. text": the label of an option, and the text after it. */
+function optLabel(o){ var m = /^\s*([A-Za-z]|\d{1,2})\s*[:.)]\s*/.exec(String(o)); return m ? {l:m[1].toUpperCase(), rest:String(o).slice(m[0].length)} : null; }
+var PLACEHOLDER_Q = /^(critical decision|sign-?off( needed| required| request)?|decision( needed| required)?|go decision|approval( needed| required)?)\W*$/i;
+function qMissing(t){ var s = stripSign(t).replace(/\s+/g, " ").trim(); return !s || bareList(s) || PLACEHOLDER_Q.test(s); }
+/* A question that stands on its own, so that Approve and Reject answer it: a stage gate, a plan approval. */
+function qClear(t){ var s = stripSign(t).replace(/\s+/g, " ").trim(); return !qMissing(t) && (/\?/.test(s) || s.split(" ").length >= 2) && s.length >= 8; }
+/* Letters that do not start at A (or 1) or skip one: an option fell out on the way. Returns "" or the words for it. */
+function optGap(opts){
+  var ls = realOpts(opts).map(optLabel).filter(Boolean).map(function(o){ return o.l; });
+  if(!ls.length) return "";
+  var num = /^\d/.test(ls[0]), at = function(i){ return num ? String(i + 1) : String.fromCharCode(65 + i); };
+  for(var i = 0; i < ls.length; i++) if(ls[i] !== at(i)) return i === 0 ? "the list starts at " + ls[0] : "the list skips " + at(i);
+  return "";
+}
+function decState(d){
+  var go = d.kind === "go", opts = (Array.isArray(d.options) ? d.options : []).map(String), real = realOpts(opts), why = [], partialOnly = false;
+  if(go){
+    var gap = optGap(opts);
+    if(qMissing(d.text)) why.push("the question");
+    if(!real.length && !qClear(d.text)) why.push("the options");
+    if(gap) why.push("an option (" + gap + ")");
+    if(d.partial === true && !why.length){ why.push("part of the card"); partialOnly = true; }
+  }
+  var ri = -1;
+  if(!why.length && d.rec != null && d.rec !== "") for(var i = 0; i < opts.length; i++) if(isRec(opts[i], d.rec)){ ri = i; break; }
+  return {go:go, complete:!why.length, missing:why, opts:opts, real:real, ri:ri, partialOnly:partialOnly};
+}
+/* The one line under the question that says where the project stands, from the portfolio row only. A private row gives its
+   name, phase, progress and window, and nothing else. */
+function ctxPrivate(d){
+  var x = plModel().projects.filter(function(z){ return z.id === d.pid; })[0];
+  if(!x || !x.p) return true;      // a card whose project is not known shows no evidence
+  return isPrivate(x) || gamePrivateX(x);
+}
+function decCtx(d){
+  if(!d.pid) return "";
+  var x = plModel().projects.filter(function(z){ return z.id === d.pid; })[0]; if(!x) return "";
+  var p = x.p, priv = !!p && (isPrivate(x) || gamePrivateX(x)), r = recOf(x), bits = [], v = pctOf(x);
+  var add = function(k, t){ if(t) bits.push('<span><small>' + k + '</small> ' + esc(t) + '</span>'); };
+  bits.push('<span class="dpn any">' + esc(x.name) + '</span>');
+  if(p && p.stage && p.stage.label && !priv) add("Stage", p.stage.label);
+  if(p && p.phase) add("Phase", p.phase);
+  if(v != null) add("Progress", v + "%");
+  if(!priv && r.total > 0) add("Steps", (r.passed || 0) + " of " + r.total);
+  if(!priv && p && p.health) add("Health", HW[p.health] || "");
+  var w = p && p.window ? p.window : x.t ? {state:x.t.state, last_seen:x.t.heard} : null;
+  if(w && w.state){ var ws = {working:"working", waiting:"waiting", idle:"idle", silent:"idle", off:"off"}[w.state] || String(w.state); add("Window", ws + (w.last_seen && w.state !== "working" ? " · last seen " + agoLocal(w.last_seen) : "")); }
+  if(!priv && x.dec && x.dec.length) add("Decisions waiting", String(x.dec.length));
+  return bits.length > 1 ? '<div class="dctx any" aria-label="Where the project stands">' + bits.join("") + '</div>' : "";
+}
+function decOptsHtml(d, st){
+  var out = [], rid = null, lit = st.ri >= 0 && st.complete;
+  if(!st.complete){
+    out = st.real.map(function(o, i){ return optBtn(o, i, false, null); });
+    var ao = st.opts.filter(isAskOpt)[0];
+    if(ao && !qAsked(d.q)) out.push('<button class="btn pri askagain" data-a="' + esc(ao) + '">' + esc(ASK_Q) + '</button>');
+    if(st.opts.some(function(o){ return o.trim() === "Reject"; })) out.push(optBtn("Reject", -1, false, "None of these"));
+  } else {
+    var items = st.opts.map(function(o, i){ return {o:o, i:i}; }), rest = [], rj = [];
+    var realIx = 0;
+    items.forEach(function(it){ it.k = isYN(it.o) ? -1 : realIx++; });
+    var hasReal = st.real.length > 0;
+    items.forEach(function(it){ if(it.o.trim() === "Reject" && hasReal) rj.push(it); else if(!(lit && it.i === st.ri)) rest.push(it); });
+    if(lit){ var h = items[st.ri]; out.push('<div class="recblk">' + optBtn(h.o, h.k, true, null) + (d.detail && d.detail.why ? '<p class="why rwhy any" dir="auto">' + esc(d.detail.why) + '</p>' : "") + '</div>'); }
+    rest.forEach(function(it){ out.push(optBtn(it.o, it.k, false, null)); });
+    rj.forEach(function(it){ out.push(optBtn(it.o, -1, false, "None of these")); });
+  }
+  return out.join("");
+}
+function optBtn(o, k, lit, shown){
+  var lb = optLabel(o), badge = lb ? lb.l : k >= 0 ? (k < 26 ? String.fromCharCode(65 + k) : String(k + 1)) : "";
+  var txt = shown || (lb && !isYN(o) ? lb.rest : o);
+  return '<button data-a="' + esc(o) + '" class="' + (lit ? "rec" : "") + '">' + (badge && !shown ? '<i class="bdg" aria-hidden="true">' + esc(badge) + '</i>' : "") +
+    '<span class="otx any" dir="auto">' + esc(txt) + '</span>' + (lit ? '<em class="rtag">Recommended</em>' : "") + '</button>';
+}
+/* Asking for the question is not an answer: it writes its line and leaves the card undecided, so that the whole card, when it
+   arrives under the same id, is not hidden by anything stored here. */
+var QASKED = getAs("planner.qasked", {});
+/* Asked within the last day. After that he may ask again. */
+function qAsked(q){ return !!QASKED[q] && Date.now() - Date.parse(QASKED[q]) < 86400000; }
+function askForQuestion(d){
+  var at = new Date().toISOString();
+  QASKED[d.q] = at; put("planner.qasked", QASKED);
+  enqueue({kind:"answer", line:JSON.stringify({q:d.q, a:ASK_Q, at:at, via:"app", project:d.project || "", pid:d.pid || null, ask:true})});
+  UI.afterWrite("Asked the project for the question.");
+}
 function decisionSheet(d){
-  var t = d.detail || {}, kv = [], recDone = false;
+  var t = d.detail || {}, kv = [];
   function add(k, v){ if(v) kv.push('<dt>' + k + '</dt><dd>' + v + '</dd>'); }
-  if(t.what && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
+  if(Array.isArray(t.what) && t.what.length) add("Evidence", t.what.map(esc).join("<br>"));
   add("Project", esc(d.project));
   if(t.raised) add("Asked", esc(stamp(t.raised)) + " \u00b7 " + esc(ago(t.raised)));
-  if(t.since && t.since.length) add("Since then", t.since.map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
+  if(Array.isArray(t.since) && t.since.length) add("Since then", t.since.filter(function(s){ return s && typeof s === "object"; }).map(function(s){ return '<span class="dsub">' + esc(stamp(s.at)) + '</span> ' + esc(s.text); }).join("<br>") +
       '<br><span class="dsub">The project moved after this was asked. If you already settled it in the session, this card is still the official answer.</span>');
   if(d.kind === "question" || d.kind === "go"){ add("If yes", esc(t.yes)); add("If no", esc(t.no)); }
   add("Undo?", esc(t.undo));
   add("By", t.by ? esc(fmtS(t.by)) + (dd(t.by, localDay()) >= 0 ? " (" + dd(t.by, localDay()) + " d left)" : ' <span class="chip bad">passed</span>') : "");
-  var btn = d.options.map(function(o){
-    var r = !recDone && isRec(o, d.rec); if(r) recDone = true;
-    return '<button data-a="' + esc(o) + '" class="' + (r ? "rec" : "") + '">' + esc(o) + '</button>'; }).join("") + '<button data-close class="later">Later</button>';
+  var asks = d.kind === "question" || d.kind === "go", st = asks ? decState(d) : null, btn, lead = "", own = "";
+  if(st && st.complete && QASKED[d.q]){ delete QASKED[d.q]; put("planner.qasked", QASKED); }
+  if(asks && ctxPrivate(d)){ kv = kv.filter(function(r){ return !/^<dt>(Evidence|Since then)</.test(r); }); }
+  if(asks){
+    btn = decOptsHtml(d, st) + '<button data-close class="later">Later</button>';
+    if(!st.complete) lead = '<p class="miss" role="status" data-miss="1">' + (st.partialOnly ? "The project sent only part of this card." : "Not all of this card arrived: " + esc(st.missing.join(", ")) + " missing.") + '</p>' +
+      (qAsked(d.q) ? '<p class="asked" role="status" data-asked="1">Asked for the question ' + esc(ago(QASKED[d.q])) + ', waiting for the project.</p>' : st.opts.some(isAskOpt) ? "" : '<button class="btn pri askagain" data-ask="' + esc(d.q) + '">Ask for the question</button>');
+    else if(st.opts.length && st.ri < 0) lead = '<p class="norec" data-norec="1">' + (d.rec != null && d.rec !== "" ? "The recommendation could not be matched to an option." : "No recommendation was sent.") + '</p>';
+  } else btn = d.options.map(function(o){ return '<button data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join("") + '<button data-close class="later">Later</button>';
   var sent = SENT[d.q] ? '<div class="sentline" data-sent="' + esc(d.q) + '"><p>Sent: ' + esc(SENT[d.q].a) + ' <span class="dsub">\u00b7 ' + esc(stamp(SENT[d.q].at)) + '</span></p>' + pmRcptHtml(d.q) + '</div>' : "";
-  var own = (d.kind === "question" || d.kind === "go") ?
-    '<div class="own"><label for="ownText">Other / my own answer</label><textarea id="ownText" rows="3" dir="auto" placeholder="Type your own answer"></textarea>' +
-    '<button class="btn pri" data-own="' + esc(d.q) + '">Send</button></div>' : "";
+  if(asks) own = '<div class="own"><label for="ownText">Other / my own answer</label><textarea id="ownText" rows="3" dir="auto" placeholder="Type your own answer"></textarea>' +
+    '<button class="btn pri" data-own="' + esc(d.q) + '">Send</button></div>';
   var note = d.plan ? "Done tells the project's window; it checks the evidence and records the step." :
              d.kind === "go" ? "A critical step: nothing happens until you answer." :
              d.kind === "question" && !t.why ? "The session gave only the question; ask Richard for more if it is not clear." : "";
   var more = kv.join("") || note ? '<details class="more"><summary>Details</summary>' + (kv.length ? '<dl class="kv">' + kv.join("") + '</dl>' : "") + (note ? '<p class="note">' + note + '</p>' : "") + '</details>' : "";
-  openSheet('<div class="sh-k">' + esc(KIND[d.kind].replace(/s$/, "")) + '</div><div class="sh-t any">' + esc(d.kind === "date" ? d.text : dQuestion(d)) + '</div>' +
-    (t.why ? '<p class="why dsub any">' + esc(t.why) + '</p>' : "") +
+  var litWhy = asks && st.complete && st.ri >= 0 && t.why;      // the why line sits beside the lit option
+  openSheet('<div class="sh-k">' + esc(KIND[d.kind].replace(/s$/, "")) + '</div><div class="sh-t any">' + esc(d.kind === "date" ? d.text : asks && qMissing(d.text) && d.kind === "go" ? "Decision needed" + (d.project ? " \u00b7 " + d.project : "") : dQuestion(d)) + '</div>' +
+    (asks ? decCtx(d) : "") + (t.why && !litWhy ? '<p class="why dsub any">' + esc(t.why) + '</p>' : "") + lead +
     sent + '<div class="opts" data-q="' + esc(d.q) + '">' + btn + '</div>' + own + more);
 }
 function pickList(sel){
@@ -976,7 +1098,8 @@ document.addEventListener("click", function(ev){
     if(!ta.value.trim()){ ta.focus(); return; }
     x.disabled = true; sendOwn(od, ta.value); decisionSheet(od); return;
   }
-  if((x = t.closest(".opts [data-a]"))){ var dd2 = decOf(x.parentNode.dataset.q); if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
+  if((x = t.closest("[data-ask]"))){ var ad = decOf(x.dataset.ask); if(ad){ x.disabled = true; askForQuestion(ad); decisionSheet(ad); } return; }
+  if((x = t.closest(".opts [data-a]"))){ var dd2 = decOf(x.closest(".opts").dataset.q); if(dd2){ x.disabled = true; doAct(dd2, x.dataset.a); } return; }
   if((x = t.closest("[data-doc]"))){
     var px = plModel().projects.filter(function(z){ return z.id === $("main").dataset.pid; })[0], r = px ? recOf(px) : {};
     openSheet('<div class="sh-k">' + esc(px ? px.name : "") + '</div><div class="sh-t">' + (x.dataset.doc === "plan" ? "Plan" : "Status report") + '</div><pre class="doc">' + esc(x.dataset.doc === "plan" ? r.doc_plan : r.doc_status) + '</pre>');

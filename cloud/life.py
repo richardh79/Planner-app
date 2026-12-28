@@ -61,7 +61,10 @@ def is_ramadan(d):
 def due_on(it, d):
     """The same rule as dueOn() in life.js."""
     if it.get("kind") == "event": return it.get("date") == d.isoformat()
-    if it.get("kind") != "routine": return False
+    if it.get("kind") != "routine": return False      # a book, a measure or an aim is never due
+    rest, isday = it.get("rest"), lambda x: isinstance(x, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", x)
+    if isinstance(rest, list) and any(isinstance(p, list) and len(p) == 2 and isday(p[0]) and isday(p[1]) and p[0] <= d.isoformat() < p[1] for p in rest):
+        return False      # resting, from the first day off to the day before it counts again
     m, day = hijri(d)
     if it.get("fast") and ((m, day) == (10, 1) or (m == 12 and 10 <= day <= 13)): return False
     return (d.weekday() + 1) % 7 in (it.get("days") or []) or day in (it.get("hd") or []) or m in (it.get("hm") or [])
@@ -117,22 +120,57 @@ def plan(path, day, tz=3):
             for a in [x.strip().lower() for x in re.split("[,\u060c]", str(it.get("al") or "")) if x.strip()] or ["start"]:
                 eve = re.match(r"eve\s+", a)
                 on = nxt if eve else day
+                if not eve and due_on(it, nxt) and (it["id"], nxt.isoformat()) not in done:
+                    # "60 minutes before" something that starts before 01:00 falls before midnight: it rings on the evening before
+                    start2 = spec_min(it.get("start"), pt2); ref2 = dict(pt2)
+                    if start2 is not None: ref2["start"] = start2
+                    m2 = spec_min(a, ref2)
+                    if m2 is not None and -1440 < m2 < 0:
+                        h2 = "" if start2 is None else "%02d:%02d" % (start2 // 60 % 24, start2 % 60)
+                        out.append((m2 + 1440, "%s#%s#%s" % (it["id"], nxt.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + h2).strip()))
                 if not due_on(it, on) or (it["id"], on.isoformat()) in done: continue
                 start = spec_min(it.get("start"), pt2 if eve else pt)
                 ref = dict(pt)
                 if start is not None: ref["start"] = start
                 m = spec_min(a[eve.end():] if eve else a, ref)
-                if m is None or not 0 <= m < 1440: continue
                 hhmm = "" if start is None else "%02d:%02d" % (start // 60 % 24, start % 60)
-                out.append((m, "%s#%s#%s" % (it["id"], on.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + hhmm).strip() if eve else hhmm or "Today"))
+                if m is not None and 0 <= m < 1440:
+                    out.append((m, "%s#%s#%s" % (it["id"], on.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + hhmm).strip() if eve else hhmm or "Today"))
         except (TypeError, ValueError, KeyError, AttributeError, OverflowError): continue       # one bad line does not stop the others
     return sorted(out)
 
 
-def due(path, at, sent):
-    """[(key, name, text)] to send now. sent holds the keys already sent; at is an aware local datetime."""
+def carried(path, at, pc=None):
+    """Reminders of the evening before that were never sent because the run came after midnight: [(key, name, text)].
+    Only a thing that has not started yet; the key is the one the evening plan gave it, so it is sent once and not twice.
+    pc is the last time the PC was heard from: what fell before that, the PC rang itself."""
+    day, tz, now = at.date(), at.utcoffset().total_seconds() / 3600, at.hour * 60 + at.minute
+    items, conf, done = load(path)
+    try: pt = prayer_times(day, float(conf["lat"]), float(conf["lng"]), tz)
+    except (KeyError, TypeError, ValueError, OverflowError): pt = {}
+    out = []
+    for it in items.values():
+        try:
+            if not it.get("remind") or not due_on(it, day) or (it["id"], day.isoformat()) in done: continue
+            start = spec_min(it.get("start"), pt)
+            if start is None or not now < start: continue
+            for a in [x.strip().lower() for x in re.split("[,\u060c]", str(it.get("al") or "")) if x.strip()] or ["start"]:
+                if re.match(r"eve\s+", a): continue
+                ref = dict(pt); ref["start"] = start
+                m = spec_min(a, ref)
+                if m is not None and -1440 < m < 0:
+                    if pc is not None and pc >= at.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(minutes=m): continue
+                    out.append(("%s#%s#%s" % (it["id"], day.isoformat(), a), str(it.get("n") or "Planner"), ("Tomorrow " + "%02d:%02d" % (start // 60 % 24, start % 60)).strip()))
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError): continue
+    return out
+
+
+def due(path, at, sent, pc=None):
+    """[(key, name, text)] to send now. sent holds the keys already sent; at is an aware local datetime; pc as in carried()."""
     now = at.hour * 60 + at.minute
-    return [(k, n, t) for m, k, n, t in plan(path, at.date(), at.utcoffset().total_seconds() / 3600) if k not in sent and -LATE <= m - now <= AHEAD]
+    out = [(k, n, t) for m, k, n, t in plan(path, at.date(), at.utcoffset().total_seconds() / 3600) if k not in sent and -LATE <= m - now <= AHEAD]
+    have = set(k for k, n, t in out)
+    return out + [(k, n, t.replace("Tomorrow", "Today")) for k, n, t in carried(path, at, pc) if k not in sent and k not in have]
 
 
 def ring(data, key, name, text):
@@ -144,7 +182,8 @@ def ring(data, key, name, text):
     for d in push.devices():
         if not str(d.get("endpoint")).startswith("https://"): continue
         page = "desktop.html" if d.get("device") == "desktop" else "index.html"
-        msg = {"title": name.replace("\0", " ")[:120], "body": text, "tag": "life-" + key.split("#")[0], "url": push.APP + page + "#star"}
+        # one tag for each reminder: a second reminder of the same item must not replace the first
+        msg = {"title": name.replace("\0", " ")[:120], "body": text, "tag": "life-" + re.sub(r"[^A-Za-z0-9#:+_-]", "_", key)[:120], "url": push.APP + page + "#star"}
         try:
             body = push.encrypt(json.dumps(msg).encode(), d["keys"]["p256dh"], d["keys"]["auth"])
             req = urllib.request.Request(d["endpoint"], data=body, method="POST", headers={

@@ -20,11 +20,12 @@ Everything inside a proof is data from outside and is never trusted:
     tries (a try is counted only when the question is really put; a repository that cannot be reached costs nothing), and at most 20 calls are made in a day (the count is kept in --state, by default ~/.planner-evidence-check.json);
   - a send marked private is never given to the command line: it is skipped, the app counts it at once;
   - the job name is fenced in the question as data, and a line that breaks the rules of the file is dropped, never the run.
+A lock left by a run that died is taken over after one hour: so never start a run closer than an hour to the last one.
 The check line itself is not signed: whoever can write to the data repository can write one. That access is the trust
 boundary; a signature would need a secret on the phone, which the app does not keep.
 This file is public and holds nothing of the owner's: no routine, place, goal or proof.
 """
-import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata
 
 MAX_RUN, TIMEOUT, MAX_BYTES = 10, 180, 3 * 1024 * 1024
 KEEP_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
@@ -32,6 +33,8 @@ KEEP_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE",
 AUTH_ENV = []      # sign-in variables to pass on: none unless named with --env NAME; the command line's stored sign-in needs none
 TRIES, DAILY = 3, 20
 PRIVATE_NOW = "This item is private now, so the proof was not read. Send it again as private."
+UNREADABLE = "The check could not read this proof: it is not a photo or a PDF. Send it again."
+BIG_LOG = 1000000      # a list this size cannot be saved through the contents API, so nothing is asked
 ASIDE = "The check could not read this proof after %d tries. Send it again." % TRIES      # the app shows a line that starts "The check could not read this proof" as "Could not be read"
 GONE = "The check could not read this proof: its file is missing or too large. Send it again."
 CLI_MODEL = None      # set by --model; none by default, so the command line chooses
@@ -248,6 +251,15 @@ def save_state(path, s):
 # ---------- what is private now: the same rule as gamePrivateX in gameui.js ----------
 TYPES = frozenset(["admin-report", "app", "chapter", "congress", "marketing", "paper", "research-pipeline", "sr", "teaching"])      # exact, after trim and lower case
 BAR_RE = re.compile(r"patent|private")
+# The Arabic word for a patent (براءة), its plural and dual, with or without vowel marks or a stretched letter, and the common misspelling.
+PAT_RE = re.compile("patent|\u0628\u0631\u0627[\u0621\u0626\u0624\u0629]|\u0628\u0631\u0627\u0627(?=\u062a)|\u0628\u0631\u0627\u0647(?![\u0621-\u064a])", re.I)
+MARKS_RE = re.compile("[\u064b-\u065f\u0670\u0640\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+ALEF_RE = re.compile("[\u0622\u0623\u0625\u0671]")
+
+
+def patent_in(s):
+    s = unicodedata.normalize("NFKC", str(s))
+    return bool(PAT_RE.search(ALEF_RE.sub("\u0627", MARKS_RE.sub("", s))))
 
 
 def private_row(p, th, rows, domains):
@@ -263,11 +275,14 @@ def private_row(p, th, rows, domains):
             raw = th.get("dom")
             dom = str(raw if raw is not None else "").strip().lower()
             if not dom or raw not in domains or BAR_RE.search(dom): return True
-        if re.search("patent|\u0628\u0631\u0627\u0621[\u0629\u0647]", str(p.get("name") or "") + " " + str(th.get("n") if th else ""), re.I): return True
+        if p.get("thread") and th is None: return True      # a row that names a thread the board does not hold
+        if patent_in(str(p.get("name") or "") + " " + str(th.get("n") if th else "")): return True
         tid = th.get("id") if th else None
         for o in rows:
             if isinstance(o, dict) and tid and o.get("thread") == tid:
-                if ("private" in o and o["private"] is not False) or BAR_RE.search(str(o.get("type") if o.get("type") is not None else "").strip().lower()): return True
+                if "private" in o and o["private"] is not False: return True
+                t2 = o.get("type")
+                if t2 is not None and t2 != "" and (not isinstance(t2, str) or t2.strip().lower() not in TYPES): return True      # a sibling whose type is given and not on the list
         return False
     except Exception: return True
 
@@ -297,6 +312,11 @@ def gh_read(repo, path, api=gh_api):
     return raw.decode("utf-8", "replace") if how == "ok" else None
 
 
+def _parses(ln):
+    try: json.loads(ln); return True
+    except (ValueError, RecursionError): return False
+
+
 def item_private(repo, ref, api=gh_api):
     """Read now from the repository: is the item this proof names private? Unknown or missing means private. None means one of the files
     could not be read, so nothing is known: the send is neither checked nor refused, it waits."""
@@ -306,11 +326,27 @@ def item_private(repo, ref, api=gh_api):
         life = gh_read(repo, "data/life.jsonl", api)
         if port is None or board is None or life is None: return None
         if life:
+            of, ever = {}, False      # what each of his own items belongs to; a dropped item is gone
             for ln in life.split("\n"):
                 try: o = json.loads(ln)
                 except (ValueError, RecursionError): continue
-                if isinstance(o, dict) and o.get("op") == "set" and o.get("id") == ref and ref[:7] != "thread:": return False
-        pj, bj = json.loads(port), json.loads(board)
+                if not isinstance(o, dict) or not isinstance(o.get("id"), str): continue
+                if o.get("op") == "drop": of.pop(o["id"], None)
+                elif o.get("op") == "set":
+                    if o["id"] == ref: ever = True
+                    if o["id"] not in of and not (isinstance(o.get("n"), str) and o["n"].strip()): continue      # as in lifeState(): a late change to an item that is gone brings nothing back
+                    of[o["id"]] = o["of"] if "of" in o else of.get(o["id"], "")
+            if ever and ref[:7] != "thread:":
+                if ref not in of: return True      # it is gone: nobody can say what it belonged to
+                at = of[ref]      # the same rule as gamePrivateIt() in gameui.js: public only when all it belongs to is his own items
+                for _ in range(50):
+                    if at in ("", None): return False
+                    if not isinstance(at, str) or at not in of: return True
+                    at = of[at]
+                return True
+        try: pj, bj = json.loads(port), json.loads(board)
+        except (ValueError, RecursionError): return None      # a half-written file: wait, never refuse
+        if life.strip() and not any(_parses(ln) for ln in life.split("\n") if ln.strip()): return None
         rows = [p for p in (pj.get("projects") or []) if isinstance(p, dict)]
         rows_all = rows + [d for d in (pj.get("dormant") or []) if isinstance(d, dict)]
         if not rows: return True
@@ -371,6 +407,7 @@ def main(argv=None, runner=run_cli, api=gh_api, out=print):
         if not save_state(a.state, state): out("The state file %s cannot be written, so nothing was checked." % a.state); return 4
         text = gh_read(repo, "data/evidence.jsonl", api)      # the latest file, from the repository, never an old checkout
         if text is None: out("The latest evidence file could not be read from the repository, so nothing was checked."); return 5
+        if len(text.encode("utf-8")) >= BIG_LOG: out("The evidence list is over 1 MB and answers cannot be saved into it, so nothing was checked. Trim it in the repository."); return 6
         sends, checked = parse_log(text)
         open_, todo, aside = plan(sends, checked, state)
         out("%d send(s) without a check; looking at %d" % (len(open_), len(todo)))
@@ -399,6 +436,7 @@ def main(argv=None, runner=run_cli, api=gh_api, out=print):
                 raw, how = gh_bytes(repo, s["path"], api)
                 if how == "gone" or raw == b"": refuse(s, GONE); continue
                 if how != "ok": out("%s: its file could not be read now; it waits for the next run" % s["id"]); bad += 1; continue
+                if not (raw.startswith(b"\xff\xd8\xff") if s["kind"] == "photo" else raw.startswith(b"%PDF-")): refuse(s, UNREADABLE); continue      # the first bytes, not the name
             state["calls"] += 1; state["tries"][s["id"]] = state["tries"].get(s["id"], 0) + 1
             if not save_state(a.state, state): out("The state file could not be written, so no further call was made."); return 4
             try: ans = check_one(s, raw, lambda p, w, t: runner(p, w, t), a.timeout)

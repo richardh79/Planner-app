@@ -18,7 +18,7 @@ var K = { tok:"planner.token", repo:"planner.repo", board:"planner.board", focus
 /* Which page this is. Both pages share this file, and the commit message of every write names the device. */
 var WHERE = /desktop\.html/i.test(location.pathname) ? "desktop" : "phone";
 
-var BUILD = "2026-12-23.1";   // bumped on every publish, checked against version.json
+var BUILD = "2026-12-23.6";   // bumped on every publish, checked against version.json
 function REPO(){ return getRaw(K.repo) || ""; }
 function API(){ return "https://api.github.com/repos/" + REPO(); }
 
@@ -34,7 +34,7 @@ function get(k,d){ try{ var v=localStorage.getItem(k); return v==null?d:JSON.par
 function getAs(k,d){ var v=get(k,d); return (v && typeof v===typeof d && Array.isArray(v)===Array.isArray(d)) ? v : d; }
 function put(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 function del(k){ try{ localStorage.removeItem(k); }catch(e){} }
-function hm(t){ var h=Math.floor(t/60)%24, m=t%60; return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
+function hm(t){ t=((t%1440)+1440)%1440; var h=Math.floor(t/60)%24, m=t%60; return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
 function dur(m){ m=Math.max(0,Math.round(m)); var h=Math.floor(m/60); return h?(h+"h "+(m%60)+"m"):(m+"m"); }
 function nowMin(){ var d=new Date(); return d.getHours()*60+d.getMinutes(); }
 
@@ -313,7 +313,12 @@ function pullTicks(){
 
 function pullAnswers(){
   return gh("/contents/data/answers.jsonl",{soft404:true}).then(function(r){
-    answers={}; readLines(r).forEach(function(o){ if(o.q) answers[o.q]=o; });
+    answers={};
+    /* a later "Undo" line reverses the earlier answer of a project step (an id that starts "task-"); nothing is edited. What is queued and not yet sent
+       is applied after the file, in order, so that a reload without a signal shows the same state. */
+    var apply=function(o){ if(!o||!o.q) return; if(o.a==="Ask for the question") return;      /* asking the project for the whole card is no answer: the card stays open */ if(o.a==="Undo" && /^task-/.test(String(o.q))) delete answers[o.q]; else answers[o.q]=o; };
+    readLines(r).forEach(apply);
+    queue.forEach(function(q){ if(q.kind==="answer"){ try{ apply(JSON.parse(q.line)); }catch(e){} } });
   });
 }
 

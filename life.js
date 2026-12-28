@@ -8,7 +8,10 @@
          hd and hm are days of the Hijri month and whole Hijri months, added to the weekdays; fast skips the days on
          which fasting is not allowed; date is the one day of an event; al is when to remind, see alarmOf()
      {op:"done", id, day, undo?, at}      a routine ticked for one day
-     {op:"log",  id, day, v, at}          one reading of a measure
+     {op:"log",  id, day, v, min?, at}    one reading of a measure; for a book, the page reached (the latest line wins) and
+                                          the minutes spent reading, 1 to 600
+         a book is kind "book": {of, pages 1 to 5000, url (https), by}; any item may also carry of (the id of the thing it
+         belongs to: it is then shown inside that) and url (a link it opens), and a routine may carry rest (its rests, as [first day off, first day it counts again])
      {op:"drop", id, at}                  removed
      {op:"map",  id, area, at}            a project shown under another area; "hide" hides it, "" puts it back
      {op:"conf", v:{lat, lng, place, goal, began}, at}
@@ -28,6 +31,13 @@ var PRAYERS = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 var lifeLog = getAs("planner.life", []);
 var LS = lifeState(lifeLog);
 
+/* A link is kept only when it is a plain https address: no other scheme, no spaces, no sign-in in front of the host, at most 500 characters. */
+function linkClean(v){
+  if(typeof v !== "string") return "";
+  var s = v.trim();
+  if(!s || s.length > 500 || /[\u0000-\u0020\u007f"'<>`\\]/.test(s) || !/^https:\/\//i.test(s)) return "";
+  try{ var u = new URL(s); return u.protocol === "https:" && u.hostname && !u.username && !u.password && u.href.length <= 500 ? u.href : ""; }catch(e){ return ""; }
+}
 /* Only known fields of the right type get past here, whoever wrote the line: this file is also written by jobs. */
 function lifeClean(o){
   var str = function(v, n){ return typeof v === "string" ? v.slice(0, n || 300) : ""; }, num = function(v){ return typeof v === "number" && isFinite(v) ? v : null; };
@@ -45,11 +55,20 @@ function lifeClean(o){
   if(o.op === "drop") return r;
   if(o.op === "map"){ r.area = o.area; return isArea(o.area) || o.area === "hide" || o.area === "" ? r : null; }
   if(o.op === "done"){ r.day = o.day; r.undo = !!o.undo; return isDay(o.day) ? r : null; }
-  if(o.op === "log"){ r.day = o.day; r.v = num(o.v); return isDay(o.day) && r.v != null ? r : null; }
+  if(o.op === "log"){
+    r.day = o.day; r.v = num(o.v);
+    if(has("min")){ var mn = num(o.min); if(mn != null && mn === Math.floor(mn) && mn >= 1 && mn <= 600) r.min = mn; }
+    return isDay(o.day) && r.v != null ? r : null;
+  }
   if(o.op !== "set") return null;
   ["n", "group", "start", "end", "unit", "next", "al"].forEach(function(k){ if(has(k)) r[k] = str(o[k]); });
+  if(has("by")) r.by = str(o.by, 120);
+  if(has("of")){ r.of = str(o.of, 120); if(r.of === "__proto__" || r.of === "constructor" || r.of === "prototype") r.of = ""; }
+  if(has("url")) r.url = linkClean(o.url);
+  if(has("pages")) r.pages = typeof o.pages === "number" && o.pages === Math.floor(o.pages) && o.pages >= 1 && o.pages <= 5000 ? o.pages : 0;
+  if(has("rest")) r.rest = Array.isArray(o.rest) ? o.rest.filter(function(p){ return Array.isArray(p) && p.length === 2 && isDay(p[0]) && isDay(p[1]) && p[0] < p[1]; }).slice(-40) : [];
   if(has("area")) r.area = isArea(o.area) ? o.area : "own";
-  if(has("kind")) r.kind = o.kind === "aim" || o.kind === "measure" || o.kind === "event" ? o.kind : "routine";
+  if(has("kind")) r.kind = o.kind === "aim" || o.kind === "measure" || o.kind === "event" || o.kind === "book" ? o.kind : "routine";
   var whole = function(l, a, b){ return Array.isArray(l) ? l.filter(function(d){ return d === Math.floor(d) && d >= a && d <= b; }) : []; };
   if(has("days")) r.days = whole(o.days, 0, 6);
   if(has("hd")) r.hd = whole(o.hd, 1, 30);
@@ -76,7 +95,7 @@ function lifeState(log){
     }
     else if(o.op === "drop") delete s.items[o.id];
     else if(o.op === "done"){ var d = s.done[o.id] = s.done[o.id] || {}; if(o.undo) delete d[o.day]; else d[o.day] = 1; }
-    else if(o.op === "log") (s.logs[o.id] = s.logs[o.id] || []).push({day:o.day, v:o.v});
+    else if(o.op === "log") (s.logs[o.id] = s.logs[o.id] || []).push(o.min ? {day:o.day, v:o.v, min:o.min} : {day:o.day, v:o.v});
     else if(o.op === "map"){ if(o.area) s.map[o.id] = o.area; else delete s.map[o.id]; }
   });
   return s;
@@ -168,10 +187,17 @@ function specWord(spec){
 }
 
 /* ---------- a routine's days ---------- */
+/* The rest a routine is in, or goes into tomorrow: [first day off, first day it counts again], or null. */
+function restNow(it, today){ return (it.rest || []).filter(function(p){ return p[1] > today; }).pop() || null; }
+/* Its rests with a new one until a day. A day already ticked stays as it is: the rest starts on the next one. */
+function restAdd(it, today, until, ticked, next){ var from = ticked ? next : today; return from < until ? (it.rest || []).filter(function(p){ return p[1] <= today; }).concat([[from, until]]) : null; }
+/* Its rests when it is back today: the days it did rest stay rested, so none of them becomes a missed day. */
+function restEnd(it, today){ return (it.rest || []).map(function(p){ return p[1] > today ? [p[0], today] : p; }).filter(function(p){ return p[0] < p[1]; }); }
 function dayBack(n){ var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; }
 function dueOn(it, dt){
   if(it.kind === "event") return !!it.date && isoDay(dt) === it.date;
   if(it.kind !== "routine") return false;
+  if((it.rest || []).length){ var rd = isoDay(dt); if(it.rest.some(function(p){ return p[0] <= rd && rd < p[1]; })) return false; }      // resting: not due, so not missed and not reminded; the days before and after count as ever
   var h = (it.hd || []).length || (it.hm || []).length || it.fast ? hijri(dt) : null;
   if(it.fast && h && noFast(h)) return false;
   return (it.days || []).indexOf(dt.getDay()) >= 0 || (!!h && ((it.hd || []).indexOf(h.d) >= 0 || (it.hm || []).indexOf(h.m) >= 0));
@@ -193,14 +219,15 @@ function lifeDone(it, iso){ return !!(LS.done[it.id] || {})[iso]; }
 /* The last seven days, oldest first. A day before he added the routine is not held against him, and today counts
    only once it is ticked. */
 function weekOf(it){
-  var made = it.made ? isoDay(new Date(it.made)) : "", out = [];
+  var made = it.made ? isoDay(new Date(it.made)) : "", out = [], cur = lifeNow(it).iso;      // a routine still running from yesterday is open like today
   for(var n = 6; n >= 0; n--){
     var d = dayBack(n), iso = isoDay(d), ok = lifeDone(it, iso);
-    out.push({iso:iso, day:d.getDay(), due:dueOn(it, d) && (iso >= made || ok), done:ok, today:n === 0});
+    out.push({iso:iso, day:d.getDay(), due:dueOn(it, d) && (iso >= made || ok), done:ok, today:n === 0 || iso === cur});
   }
   return out;
 }
 function lifePct(it){
+  if(it.kind === "book"){ var np = it.pages || 0; return np ? Math.round(bookPage(it) / np * 100) : null; }
   if(it.kind === "event") return lifeDone(it, it.date) || (it.date && it.date < localDay()) ? 100 : null;
   if(it.kind === "aim"){ var n = (it.st || []).length - 1; return n > 0 ? Math.round(Math.min(n, it.stage || 0) / n * 100) : 0; }
   if(it.kind === "measure"){
@@ -213,11 +240,113 @@ function lifePct(it){
   weekOf(it).forEach(function(d){ if(d.due && (!d.today || d.done)){ due++; if(d.done) done++; } });
   return due ? Math.round(done / due * 100) : null;
 }
+/* ---------- a learning path ----------
+   A thing with items linked to it (of) has a road of stations: Books, Practice, Requirements, Exam, Passed. The pure
+   functions below take plain values and return plain values; tests/learn.unit.js runs them alone. */
+var PATH_STATIONS = ["books", "practice", "reqs", "exam", "passed"];
+var PATH_W = {books:40, practice:25, reqs:15, exam:10, passed:10};
+function pathDays(a, b){ var p = String(a).split("-"), q = String(b).split("-"); return Math.round((Date.UTC(+q[0], +q[1] - 1, +q[2]) - Date.UTC(+p[0], +p[1] - 1, +p[2])) / 864e5); }
+/* p: {books:[0..1], practice:[0..1], reqs:[0|1], examBooked, passed}. Only the parts that are present count, each by its
+   weight; the exam being booked and the pass are always present. A thing that has passed is whole, whatever the rest. */
+function pathShare(p){
+  p = p || {};
+  if(p.passed) return 1;
+  var c = function(v){ return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; };
+  var mean = function(l){ return l.reduce(function(a, v){ return a + c(v); }, 0) / l.length; };
+  var parts = [];
+  if((p.books || []).length) parts.push([PATH_W.books, mean(p.books)]);
+  if((p.practice || []).length) parts.push([PATH_W.practice, mean(p.practice)]);
+  if((p.reqs || []).length) parts.push([PATH_W.reqs, mean(p.reqs)]);
+  parts.push([PATH_W.exam, p.examBooked ? 1 : 0]);
+  parts.push([PATH_W.passed, 0]);
+  var w = 0, sum = 0; parts.forEach(function(q){ w += q[0]; sum += q[0] * q[1]; });
+  return sum / w;
+}
+/* P: {n linked items, passed, booksLeft, bookPct, practiceLeft, reqLeft, examDate, examBooked}. Before anything is linked
+   it says nothing, and the stage's own word stays. A date that has come or gone decides first. */
+function pathWord(P, today){
+  if(!P || !P.n) return "";
+  if(P.passed) return "Passed";
+  var d = P.examDate ? pathDays(today, P.examDate) : null;
+  if(d != null && d < 0) return "Did you pass?";
+  if(d === 0) return "Exam today";
+  if(P.booksLeft) return "Reading \u00b7 " + P.bookPct + "% of the books";
+  if(P.practiceLeft) return "Practising";
+  if(P.reqLeft) return P.reqLeft + " requirement" + (P.reqLeft === 1 ? "" : "s") + " left";
+  if(!P.examBooked) return "Book the exam";
+  return d != null ? "Exam in " + d + " day" + (d === 1 ? "" : "s") : "Exam booked";
+}
+/* Pages a day to finish the books a week before the exam; above 60 a day it is only called tight. null: nothing to say. */
+function pathPace(left, exam, today){
+  if(!(left > 0) || !exam) return null;
+  var d = pathDays(today, exam); if(!(d >= 1)) return null;
+  var pg = function(n){ return n + " page" + (n === 1 ? "" : "s") + " a day"; };
+  var n = d > 7 ? Math.ceil(left / (d - 7)) : Math.ceil(left / d);
+  if(n > 60) return {n:n, tight:true, text:"Tight: " + pg(n)};
+  return {n:n, tight:false, text:pg(n) + (d > 7 ? " finishes them 7 days before the exam." : " finishes them by the exam.")};
+}
+/* Digits as people type them: Arabic-Indic and Persian digits become Latin, the Arabic decimal point a dot, spaces and thousand marks go. */
+function numIn(v){
+  return String(v == null ? "" : v).replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06F0-\u06F9]/g, function(c){ return String(c.charCodeAt(0) - 0x6F0); })
+    .replace(/[\u066B\u060C,]/g, ".").replace(/[\u066C\s]/g, "");
+}
+/* The page a book is at: the latest line wins, so a slip can be put right; never past its last page. */
+function bookPage(it){
+  var L = LS.logs[it.id] || [], v = L.length ? L[L.length - 1].v : 0, n = it.pages || 0;
+  return Math.max(0, Math.min(n || 0, Math.floor(v)));
+}
+function bookMin(it){ return (LS.logs[it.id] || []).reduce(function(a, l){ return a + (l.min || 0); }, 0); }
+/* Everything about one path from the items linked to it. st: {passed, booked} from the thing's own stage. */
+function pathBuild(kids, st, today){
+  st = st || {}; today = today || localDay();
+  var B = [], Pr = [], Rq = [], Ex = [], other = [];
+  (kids || []).forEach(function(k){ (k.kind === "book" ? B : k.kind === "measure" ? Pr : k.kind === "aim" ? Rq : k.kind === "event" ? Ex : other).push(k); });
+  var books = B.map(function(it){ var pg = bookPage(it), n = it.pages || 0; return {it:it, page:pg, pages:n, share:n ? pg / n : 0, pct:n ? Math.round(pg / n * 100) : 0, min:bookMin(it), done:n > 0 && pg >= n}; });
+  /* A practice score is how near the latest reading is to the target (65 of 80 is 81%), not the way from the first reading. */
+  var practice = Pr.map(function(it){
+    var L = LS.logs[it.id] || [], last = L.length ? L[L.length - 1].v : null;
+    if(typeof it.target === "number" && it.target > 0){ var f = last == null ? 0 : Math.max(0, Math.min(1, last / it.target)); return {it:it, pct:Math.round(f * 100), share:f, set:last != null, done:last != null && last >= it.target}; }
+    var p = lifePct(it); return {it:it, pct:p == null ? 0 : p, share:(p == null ? 0 : p) / 100, set:p != null, done:p === 100};
+  });
+  var reqs = Rq.map(function(it){ var n = (it.st || []).length - 1; return {it:it, done:n > 0 && (it.stage || 0) >= n}; });
+  var exams = Ex.slice().sort(function(a, b){ return (a.date || "9") < (b.date || "9") ? -1 : 1; });
+  var up = exams.filter(function(e){ return e.date && e.date >= today; })[0], past = exams.filter(function(e){ return e.date && e.date < today; }).pop();
+  var examDate = (up || past || {}).date || "";
+  var examBooked = !!examDate || !!st.booked, passed = !!st.passed;
+  var left = books.filter(function(b){ return !b.done; }), P = {n:(kids || []).length, passed:passed, booksLeft:left.length, practiceLeft:practice.filter(function(p){ return !p.done; }).length,
+    reqLeft:reqs.filter(function(r){ return !r.done; }).length, examDate:examDate, examBooked:examBooked,
+    bookPct:books.length ? Math.round(books.reduce(function(a, b){ return a + b.share; }, 0) / books.length * 100) : 0};
+  var here = passed ? "passed" : P.booksLeft ? "books" : P.practiceLeft ? "practice" : P.reqLeft ? "reqs" : "exam";
+  return {n:P.n, P:P, books:books, practice:practice, reqs:reqs, exams:exams, other:other, examDate:examDate, examBooked:examBooked, passed:passed, here:here,
+    share:P.n ? pathShare({books:books.map(function(b){ return b.share; }), practice:practice.map(function(p){ return p.share; }), reqs:reqs.map(function(r){ return r.done ? 1 : 0; }), examBooked:examBooked, passed:passed}) : null,
+    word:pathWord(P, today), pace:pathPace(left.reduce(function(a, b){ return a + Math.max(0, b.pages - b.page); }, 0), examDate, today)};
+}
+/* Prayer times are worked out once for a day and a place, not again for every routine on every draw. */
+var LIFE_PT = {k:"", v:null};
+function lifeTimes(dt){ var c = LS.conf, k = isoDay(dt) + "|" + c.lat + "|" + c.lng; if(LIFE_PT.k !== k) LIFE_PT = {k:k, v:timesOn(dt)}; return LIFE_PT.v; }
+/* The night a routine that runs past midnight (23:00 to 07:30) means right now. Until 12:00 (or until its end, when that is later) it
+   is still the night that began yesterday, if that night was due and the routine already existed: waking at 08:00 and ticking
+   credits last night, never tonight. From then on it means tonight. One that ends at 00:00 exactly is an evening, not a night: it stays open for a late tick until 03:00. Today, the tick, the week and the game all use the one day
+   this gives. Returns {iso, dt, tail, over}: tail is yesterday's night, over says it runs past midnight at all. */
+function lifeNow(it, now){
+  now = now || new Date();
+  var plain = {iso:isoDay(now), dt:now, tail:false, over:false};
+  if(!it || it.kind !== "routine" || !it.start || !it.end) return plain;      // no start or end: nothing to work out
+  var pt = lifeTimes(now), from = specMin(it.start, pt), end = specMin(it.end, pt);
+  if(from == null || end == null || end >= from) return plain;
+  plain.over = true;
+  if(now.getHours() * 60 + now.getMinutes() >= (end === 0 ? 180 : Math.max(720, end))) return plain;
+  var y = new Date(now); y.setHours(12, 0, 0, 0); y.setDate(y.getDate() - 1);
+  if(!dueOn(it, y) || (it.made && isoDay(y) < isoDay(new Date(it.made)))) return plain;
+  return {iso:isoDay(y), dt:y, tail:true, over:true};
+}
 /* What today holds, in order of time. */
 function lifeToday(){
-  var now = new Date(), pt = timesOn(now), iso = localDay();
-  return Object.keys(LS.items).map(function(k){ return LS.items[k]; }).filter(function(it){ return dueOn(it, now); }).map(function(it){
-    var from = specMin(it.start, pt), end = specMin(it.end, pt);
-    return {it:it, from:from, to:from != null && end != null && end < from ? end + 1440 : end, end:end, done:lifeDone(it, iso)};      // one that runs past midnight ends tomorrow
+  var now = new Date(), pt = lifeTimes(now);
+  return Object.keys(LS.items).map(function(k){ return {it:LS.items[k], ln:lifeNow(LS.items[k], now)}; }).filter(function(o){ return dueOn(o.it, o.ln.dt); }).map(function(o){
+    var it = o.it, from = specMin(it.start, pt), end = specMin(it.end, pt), over = from != null && end != null && end < from;
+    var night = over ? (o.ln.tail ? "last night" : "tonight") : "";
+    if(o.ln.tail) return {it:it, from:from - 1440, to:end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, tail:true, night:night};      // yesterday's night, shown until noon
+    return {it:it, from:from, to:over ? end + 1440 : end, end:end, done:lifeDone(it, o.ln.iso), day:o.ln.iso, night:night};      // one that runs past midnight ends tomorrow
   }).sort(function(a, b){ return (a.from == null ? 1e4 : a.from) - (b.from == null ? 1e4 : b.from); });
 }
