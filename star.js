@@ -535,7 +535,8 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-sz]"))){ sSetZoom(sZoom + +x.getAttribute("data-sz")); return; }
   if((x = t.closest("[data-lifetick]"))){
     /* the list moves up after a tick: a second tap of the same double tap must not mark the one that took its place */
-    if(Date.now() - sTickAt < 700){ plToast("Counted once. Tap again to tick the next one."); return; }
+    if(Date.now() - sTickAt < (x.hasAttribute("data-bundo") ? 250 : 700)){      // Undo on the balance page stands in a place of its own: a quick one is meant
+      plToast("Counted once. Tap again to tick the next one."); return; }
     /* the next routine slides into the place of the one just ticked: a tap soon after, on a different routine in that same place, is the same tap */
     var rc = x.getBoundingClientRect(), tk = x.getAttribute("data-lifetick") + "|" + (x.getAttribute("data-lifeday") || "");
     if(sTickLast && Date.now() - sTickLast.at < 1800 && sTickLast.k !== tk){

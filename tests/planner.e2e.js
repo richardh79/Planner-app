@@ -464,7 +464,7 @@ async function openWith(ctx, noHandler) {
         });
         ok(r.day && r.now && r.week, vp.name + ": a routine that runs past midnight shows on Today and Week, and an event in the Week (" + JSON.stringify(r) + ")");
       }
-      ok(await page.locator("#nav svg").count() === 6 && await page.locator('#nav [aria-current="page"]').count() === 1, vp.name + ": six places in the bar, each with its sign");
+      ok(await page.locator("#nav svg").count() === 7 && await page.locator('#nav [aria-current="page"]').count() === 1, vp.name + ": seven places in the bar, each with its sign");
       await page.goto(base + "#star/know"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
       await page.fill("#lfN", "Test day"); await page.selectOption("#lfK", "event"); await page.fill("#lfD", day(5)); await page.fill("#lfS", "10:00"); await page.check("#lfR"); await page.fill("#lfAl", "whenever");
       await page.click("[data-lifesave]"); await page.waitForTimeout(200); ok(await page.locator("#lfAl").isVisible(), vp.name + ": a reminder time it cannot read is refused");

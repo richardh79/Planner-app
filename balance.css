@@ -1,0 +1,34 @@
+/* The balance page: the eight areas as a hanging mobile. The wall takes the colour of the hour, so the words, the top bar
+   and the navigation take theirs from the wall (--b-ink, --b-wall, set by balance.js) while this page is open. */
+body.hung{overflow:hidden;overscroll-behavior:none;background:var(--b-wall)}
+.hung .wrap{max-width:none;padding:max(8px,env(safe-area-inset-top)) 14px 0}
+.hung .top,.hung .alert.on{position:relative;z-index:4;margin-bottom:0}
+.hung .top,.hung .nav{--ink:var(--b-ink);--dim:color-mix(in srgb,var(--b-ink) 84%,var(--b-wall));--gold:var(--b-ink);--gold-l:var(--b-ink);--warn:var(--b-ink);--nav-bg:transparent;--line:transparent;--panel:transparent;--panel2:color-mix(in srgb,var(--b-ink) 14%,transparent)}
+.hung .top{color:var(--b-ink)}.hung .nav{backdrop-filter:none}.hung .nav .n{background:var(--b-ink);color:var(--b-wall);box-shadow:none}
+.hung .top option{color:#1c2430;background:#fff}
+@media(min-width:900px){.hung .top{flex-wrap:nowrap}.hung .brand{margin-right:0}.hung .asofrow{width:auto;flex:1}.hung .nav{order:2}}
+@media(max-width:899px){.hung .top{display:block;margin:0}.hung .brand,.hung .asofrow{display:none}.hung .asofrow:has(.stale){display:flex}}
+.b-page{color:var(--b-ink)}
+.b-cv{position:fixed;inset:0;z-index:0;width:100%;height:100%;touch-action:none;cursor:grab;-webkit-tap-highlight-color:transparent}
+.b-ic{position:fixed;z-index:3;top:calc(var(--b-y) + 4px);width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--b-ink)}
+.b-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.b-l{left:4px}.b-r{right:4px}.b-ic[aria-pressed=true].b-l{background:var(--b-ink);color:var(--b-wall)}
+.b-ic[aria-pressed=false] .b-wave{display:none}
+.b-keys>*{position:fixed;left:50%;top:40%;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+.b-lab{position:fixed;z-index:2;left:50%;transform:translateX(-50%);bottom:calc(var(--b-nav) + 8px);width:min(480px,100% - 28px);min-height:92px;display:flex;align-items:center;justify-content:center;gap:12px;user-select:none;-webkit-user-select:none}
+.b-do{flex:none;width:56px;height:56px;border-radius:50%;background:var(--c);color:var(--ci);display:grid;place-items:center;transition:transform .15s}.b-do:active{transform:scale(.9)}
+.b-do svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.b-txt{color:inherit;text-decoration:none;min-height:44px;display:block}
+.b-txt b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:650;font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+.b-txt span{display:block;font-size:14px;line-height:1.35;opacity:.92}
+.b-btn{flex:none;min-width:44px;min-height:44px;padding:0 15px;border-radius:22px;border:1.5px solid var(--b-ink);color:var(--b-ink);font-weight:600;font-size:14px;text-decoration:none;display:inline-grid;place-items:center}
+.b-btn.pri{background:var(--b-ink);color:var(--b-wall)}.b-next{border-color:transparent;padding:0;font-size:24px;line-height:1}
+.b-page :focus-visible{outline:2px solid var(--b-ink);outline-offset:3px}
+/* seven names in the bottom bar */
+@media(max-width:899px){.nav a{padding-inline:0;font-size:clamp(10.5px,3.05vw,12px);letter-spacing:-.01em}}
+@media(prefers-reduced-motion:reduce){.b-do{transition:none}}
+/* the short messages stand under the top line here, so that they never cover the Undo in the words at the bottom */
+.hung .toast{bottom:auto;top:calc(var(--b-y) + 44px)}
+.hung .lp-pill{top:calc(var(--b-y) + 52px)!important}
+/* seven names in one row at the top of a narrow window */
+@media(min-width:900px) and (max-width:1199px){.starry .nav a,.hung .nav a{padding:7px 8px;font-size:13px}.starry .nav svg,.hung .nav svg{display:none}.starry .asof,.hung .asof{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}

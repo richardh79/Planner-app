@@ -58,6 +58,13 @@ Projects can be hidden from the star ("Hide for now") and shown again from the e
 
 Three looks: Dark, Bright and Parchment, or Follow device (dark or bright, as the phone or PC is set).
 
+## The balance
+
+Beside the star (`balance.js`, `balance.css`, `#balance`): the same eight areas as a hanging mobile, for reading at a glance. A shape
+fills with the percent the star shows, an arm leans to the side that is further along, an empty area is an outline without weight, and
+the dots under a shape are what waits today. The line at the top is the day with its prayers, and the wall takes the colour of the
+hour. It stores nothing of its own except the sound switch: a tick, a to-do and an answer go through the same buttons as everywhere else.
+
 ## Setup
 
 1. Enable Pages on this repository: Settings, Pages, deploy from a branch,
