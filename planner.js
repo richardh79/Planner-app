@@ -7,10 +7,11 @@
 /* The project records as the pages expect them: lists are lists without holes, and counts are numbers. */
 function plTidy(P){
   var num = function(o, ks){ ks.forEach(function(k){ if(o[k] != null && typeof o[k] !== "number") o[k] = isFinite(Number(o[k])) ? Number(o[k]) : 0; }); };
-  if(P && Array.isArray(P.projects)) P.projects.forEach(function(p){
-    var r = p && p.rec; if(!r || typeof r !== "object") return;
-    ["phases", "tasks", "done_recent", "trend"].forEach(function(k){ if(r[k] != null) r[k] = Array.isArray(r[k]) ? r[k].filter(function(z){ return z != null; }) : []; });
-    num(r, ["passed", "total", "risk_count"]); (r.phases || []).forEach(function(h){ num(h, ["done", "total"]); }); (r.tasks || []).forEach(function(t){ num(t, ["blocks"]); });
+  var obj = function(z){ return z && typeof z === "object"; };
+  if(P && Array.isArray(P.projects)) (P.projects = P.projects.filter(obj)).forEach(function(p){
+    var r = p.rec; if(!r || typeof r !== "object") return;
+    ["phases", "tasks", "done_recent", "trend"].forEach(function(k){ if(r[k] != null) r[k] = Array.isArray(r[k]) ? r[k].filter(k === "trend" ? function(z){ return z != null; } : obj) : []; });
+    num(r, ["passed", "total", "risk_count"]); (r.phases || []).forEach(function(h){ h.title = String(h.title == null ? "" : h.title); num(h, ["done", "total"]); }); (r.tasks || []).forEach(function(t){ num(t, ["blocks"]); });
   });
   return P;
 }
@@ -1107,7 +1108,7 @@ document.addEventListener("click", function(ev){
   }
   if((x = t.closest("[data-pmdrop]"))){ closeSheet(); pmEditTodo(x.dataset.pmdrop, {done:true, dropped:true}, "Removed."); return; }
   if((x = t.closest("[data-pmview]"))){ pmViewFile(x.dataset.pmview); return; }
-  if((x = t.closest("[data-pmlink]"))){ var lx = pmHere(); if(lx && !pmAddLink(lx, $("pmLkT").value, $("pmLkU").value)) plToast("A name and an https link, please."); return; }
+  if((x = t.closest("[data-pmlink]"))){ var lx = pmHere(); if(lx && !pmAddLink(lx, $("pmLkT").value, $("pmLkU").value)){ sSent.at = 0; plToast("A name and an https link, please."); } return; }
   if((x = t.closest("[data-pmunlink]"))){ pmDropLink(x.dataset.pmunlink); return; }
   if((x = t.closest("[data-pmfresh]"))){ plRefresh(); return; }
   if((x = t.closest("[data-d]"))){ var d = plModel().D.filter(function(z){ return z.q === x.dataset.d; })[0]; if(d) decisionSheet(d); return; }

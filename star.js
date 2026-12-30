@@ -6,7 +6,7 @@
      #star   #star/next   #star/<area>   #star/<area>/<group>   #star/<area>/<group>/<item>
    Projects come from plModel() (the same list as the Projects page); the rest comes from life.js. */
 
-var sWas = "", sSig = "", sLay = {side:false}, sSheet = {at:null, open:false}, sDragged = 0, sRose = 0, sRoseAt = -1e9, sTickAt = 0, sTickLast = null, sStepId = null, sParts = Object.create(null), sSent = 0;
+var sWas = "", sSig = "", sLay = {side:false}, sSheet = {at:null, open:false}, sDragged = 0, sRose = 0, sRoseAt = -1e9, sTickAt = 0, sTickLast = null, sStepId = null, sParts = Object.create(null), sSent = {at:0, ids:[]};
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -125,7 +125,7 @@ function vStar(M){
     runningNow(M.projects).length, GAME.rev, GAME.ok, lifeLog.length, Object.keys(UFILES).length, (lpTimer() || {}).id || "", getRaw("pl.away")]);
   if(sig === sSig) return;
   /* words being typed are not wiped by a redraw of the same place */
-  var typing = document.activeElement; if(!fresh && sPanel.was === at && Date.now() - sSent > 1500 && typing && $("sPanel").contains(typing) && /^(INPUT|TEXTAREA|SELECT)$/.test(typing.tagName) && (typing.value || typing.tagName === "SELECT")) return;
+  var typing = document.activeElement; if(!fresh && sPanel.was === at && typing && $("sPanel").contains(typing) && !sGone(typing.id) && /^(INPUT|TEXTAREA|SELECT)$/.test(typing.tagName) && (typing.value || typing.tagName === "SELECT")) return;
   sSig = sig; var G = gameOf(A), gOn = !!GAME.G && !GAME.G.off;
   sky.areas.forEach(function(a){ var r = gOn && GAME.G.areas[a.k]; a.sub = r ? r.n ? gameName(r.rank) : "" : a.pct == null ? "" : a.pct + "%"; });
   FLY.steps = p.fly || []; FLY.at = p.fly ? at : "";
@@ -253,10 +253,13 @@ function sPanel(A, p, M){
   if(same && key){ var again = [].filter.call(P.querySelectorAll("[" + key + "]"), function(b){ return b.getAttribute(key) === val; })[0]; if(again) again.focus({preventScroll:true}); }
   P.querySelector(".s-scroll").scrollTop = top;
 }
+/* The fields of a form that was just sent come back empty; every other field keeps its words. */
+var S_FORM = {"data-pmadd":["pmText", "pmStart", "pmDue", "pmAfter"], "data-pmlink":["pmLkT", "pmLkU"], "data-lifelog":["lfRead"]};
+function sGone(id){ return Date.now() - sSent.at < 1500 && sSent.ids.indexOf(id) >= 0; }
 /* A redraw of the same place keeps the words not yet sent and the lists he opened. */
 function sHold(P){
   var h = {v:[], d:[], f:[]};
-  if(Date.now() - sSent > 1500) [].forEach.call(P.querySelectorAll("input[id],select[id]"), function(e){ if(e.value && /^(pm|td|lfRead)/.test(e.id)) h.v.push([e.id, e.value]); });
+  [].forEach.call(P.querySelectorAll("input[id],select[id]"), function(e){ if(e.value && /^(pm|td|lfRead)/.test(e.id) && !sGone(e.id)) h.v.push([e.id, e.value]); });
   [].forEach.call(P.querySelectorAll("details[open]"), function(e){ var s = e.querySelector("summary"); h.d.push(s ? s.textContent.replace(/\d+/g, "") : ""); });
   [].forEach.call(P.querySelectorAll(".fold"), function(e, i){ if(e.classList.contains("open")) h.f.push(i); });
   return h;
@@ -496,7 +499,7 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-sstep]"))){ sStep(x.getAttribute("data-sstep") || null, x.getAttribute("data-sline")); return; }
   if((x = t.closest("[data-spart]"))){ var k = x.getAttribute("data-spart"); if(sParts[k]) delete sParts[k]; else sParts[k] = 1; plDraw(); return; }
 });
-document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("#sPanel [data-pmadd],#sPanel [data-pmlink],#sPanel [data-lifelog]")) sSent = Date.now(); }, true);
+document.addEventListener("click", function(ev){ var b = ev.target.closest && ev.target.closest("#sPanel [data-pmadd],#sPanel [data-pmlink],#sPanel [data-lifelog]"); if(b) sSent = {at:Date.now(), ids:S_FORM[Object.keys(S_FORM).filter(function(k){ return b.hasAttribute(k); })[0]]}; }, true);
 document.addEventListener("keydown", function(e){
   if(!/^star/.test(route()) || !$("sStage") || $("sheet").classList.contains("on") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   var d = {ArrowLeft:[60, 0], ArrowRight:[-60, 0], ArrowUp:[0, 60], ArrowDown:[0, -60]}[e.key];
