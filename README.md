@@ -58,9 +58,17 @@ Projects can be hidden from the star ("Hide for now") and shown again from the e
 
 Three looks: Dark, Bright and Parchment, or Follow device (dark or bright, as the phone or PC is set).
 
+## The board
+
+Beside the star (`dash.js`, `dash.css`, `#board`): the whole life on glass panels, figures first and the details below. Home shows what is
+left today, what waits for an answer, what is late, the eight areas, the last seven days and what comes next. An area (`#board/<area>`) has
+its habits, its days, its aims and its projects. A project (`#board/p/<id>`) is one page with its overview, Gantt, tasks, links and files.
+A ring is the percent the star shows. An area needs care when less than six in ten of its habits were done in seven days, with at least
+three due. It stores nothing of its own: every tick, to-do, link and answer goes through the same buttons as everywhere else.
+
 ## The balance
 
-Beside the star (`balance.js`, `balance.css`, `#balance`): the same eight areas as a hanging mobile, for reading at a glance. A shape
+Under More (`balance.js`, `balance.css`, `#balance`): the same eight areas as a hanging mobile, for reading at a glance. A shape
 fills with the percent the star shows, an arm leans to the side that is further along, an empty area is an outline without weight, and
 the dots under a shape are what waits today. The line at the top is the day with its prayers, and the wall takes the colour of the
 hour. It stores nothing of its own except the sound switch: a tick, a to-do and an answer go through the same buttons as everywhere else.

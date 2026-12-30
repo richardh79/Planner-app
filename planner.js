@@ -301,11 +301,11 @@ function activePath(t){
 function route(){ var h = location.hash.replace(/^#/, ""); return h || "star"; }
 function plNav(M){
   var r = route().split("/")[0], n = countFor(M.D);
-  var tab = {star:"star", balance:"balance", today:"today", projects:"projects", p:"projects", t:"projects", week:"week", you:"you", decisions:"you", more:"more"}[r] || "today";
-  var ic = {balance:"M12 3V6M4 8.5Q12 3.5 20 8.5M4 8.5V12M20 8.5V11M4 12a3 3 0 1 0 .1 0ZM17 11H23V17H17Z", star:"M12 2.5 14.2 6.7 18.7 5.3 17.3 9.8 21.5 12 17.3 14.2 18.7 18.7 14.2 17.3 12 21.5 9.8 17.3 5.3 18.7 6.7 14.2 2.5 12 6.7 9.8 5.3 5.3 9.8 6.7Z", today:"M12 7.5V12l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
+  var tab = {star:"star", board:"board", balance:"more", today:"today", projects:"projects", p:"projects", t:"projects", week:"week", you:"you", decisions:"you", more:"more"}[r] || "today";
+  var ic = {board:"M4 4h7v9H4ZM13 4h7v5h-7ZM13 11h7v9h-7ZM4 15h7v5H4Z", star:"M12 2.5 14.2 6.7 18.7 5.3 17.3 9.8 21.5 12 17.3 14.2 18.7 18.7 14.2 17.3 12 21.5 9.8 17.3 5.3 18.7 6.7 14.2 2.5 12 6.7 9.8 5.3 5.3 9.8 6.7Z", today:"M12 7.5V12l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
     projects:"M12 3 20 10 12 21 4 10ZM4 10H20M12 3 9 10 12 21 15 10Z", week:"M4 6H20V20H4ZM4 10.5H20M8 3.5V7M16 3.5V7", you:"M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 21h4", more:"M4 7H20M4 12H20M4 17H20"};
-  document.querySelector(".brand").innerHTML = '<span class="app">Planner</span><span class="pg">' + {star:"Star", balance:"Balance", today:"Today", projects:"Projects", week:"Week", you:"For you", more:"More"}[tab] + '</span>';
-  $("nav").innerHTML = [["star","Star"],["balance","Balance"],["today","Today"],["projects","Projects"],["week","Week"],["you","For you"],["more","More"]].map(function(x){
+  document.querySelector(".brand").innerHTML = '<span class="app">Planner</span><span class="pg">' + {star:"Star", board:"Board", today:"Today", projects:"Projects", week:"Week", you:"For you", more:"More"}[tab] + '</span>';
+  $("nav").innerHTML = [["star","Star"],["board","Board"],["today","Today"],["projects","Projects"],["week","Week"],["you","For you"],["more","More"]].map(function(x){
     return '<a href="#' + x[0] + '" class="' + (tab === x[0] ? "on" : "") + '"' + (tab === x[0] ? ' aria-current="page"' : "") + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ic[x[0]] + '"/></svg>' + x[1] + (x[0] === "you" && n ? '<span class="n">' + n + '</span>' : "") + '</a>';
   }).join("");
   /* The Brief carries a heartbeat ("beat") that moves at least every 30 minutes while the PC is on,
@@ -323,9 +323,11 @@ function plDraw(){
   plNav(M);
   document.body.classList.toggle("starry", r === "star" || r.indexOf("star/") === 0);
   document.body.classList.toggle("hung", r.split("/")[0] === "balance");
+  document.body.classList.toggle("dash", r.split("/")[0] === "board");
   try{
     if(r === "star" || r.indexOf("star/") === 0) vStar(M);
     else if(r.split("/")[0] === "balance") BAL.draw(M);
+    else if(r.split("/")[0] === "board") DASH.draw(M);
     else if(r.indexOf("p/") === 0 || r.indexOf("t/") === 0){ var rp = r.slice(2).split("/"); pmPage(M, r.charAt(0), rp[0], rp[1] || "o"); }
     else if(r === "projects") vProjects(M);
     else if(r === "week") vWeek(M);
@@ -783,6 +785,7 @@ function vMore(){
     '<div class="f"><label>Access token' + (token ? " (one is saved on this device)" : "") + '</label><input id="mTok" type="password" placeholder="' + (token ? "Leave empty to keep it" : "Paste the token") + '" autocomplete="off"></div>' +
     '<button class="btn pri" data-save="1">Save</button><p class="note">The token stays on this device only.</p></div>' +
     '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow device"],["light","Bright"],["mid","Parchment"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
+    '<div class="box"><h3>Other views</h3><a class="btn" style="display:inline-block;text-decoration:none" href="#balance">Balance, the hanging mobile</a></div>' +
     '<div class="box"><h3>Notifications</h3><div id="pushWrap"></div></div>' +
     '<div class="box"><h3>Sending</h3><p>' + (queue.length ? queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send." : "Everything is sent.") + '</p>' +
     '<div class="btns" style="margin-top:8px"><button class="btn" data-flush="1">Send now</button><button class="btn" data-repair="1">Repair this app</button></div></div></div>';
@@ -1047,7 +1050,7 @@ function reviewP(t, what){
 function addSheet(tab){
   tab = tab || "todo";
   if(tab === "win" && GAME.ok){ gameProofSheet("win"); return; }
-  if(tab === "life"){ var la = route().split("/"); lifeSheet(la[0] === "star" && la[1] && la[1] !== "work" ? la[1] : "own"); return; }
+  if(tab === "life"){ var la = route().split("/"); lifeSheet((la[0] === "star" || la[0] === "board") && la[1] !== "work" && LIFE_AREAS.some(function(d){ return d.k === la[1]; }) ? la[1] : "own"); return; }
   var doms = (board.domains || []).map(function(d){ return '<option value="' + esc(d.id) + '">' + esc(d.n) + '</option>'; }).join("");
   var ths = board.threads.filter(function(t){ return !dropped[t.id]; }).map(function(t){ return '<option value="' + esc(t.id) + '">' + esc(t.n) + '</option>'; }).join("");
   var body = tab === "todo" ?
@@ -1150,7 +1153,7 @@ document.addEventListener("click", function(ev){
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
 document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSheet(); });
-var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^([pt]\/|star|balance)/.test(route()) && !busyHands()) plDraw(); }, 200); });
+var rsz; window.addEventListener("resize", function(){ clearTimeout(rsz); rsz = setTimeout(function(){ if(/^([pt]\/|star|balance|board\/p\/)/.test(route()) && !busyHands()) plDraw(); }, 200); });
 window.addEventListener("hashchange", function(){ vToday.keep = {}; vToday.early = false; $("sheet").classList.remove("on"); $("veil").classList.remove("on"); plDraw(); window.scrollTo(0, 0); });
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); pushRepair(); } });
 $("fresh").onclick = plRefresh;

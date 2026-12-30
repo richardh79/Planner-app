@@ -42,10 +42,10 @@ async function run(browser, vp){
   const shot = n => process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, "balance-" + vp.name + "-" + n + ".png") }) : null, rest = ms => page.waitForTimeout(ms);
   await page.goto(base); await page.waitForSelector("#sStage", { state: "attached", timeout: 8000 }); ok(true, nm("the app still opens on the star"));
   const tabs = await page.$$eval("#nav a", l => l.map(a => a.textContent.trim().replace(/\d+$/, "")));
-  ok(tabs[0] === "Star" && tabs[1] === "Balance", nm("Balance stands beside the star"), tabs.join());
+  ok(tabs[0] === "Star" && !tabs.includes("Balance") && tabs.length === 7, nm("seven names in the bar, Balance is under More"), tabs.join());
   ok(await page.$$eval("#nav a", l => l.every((a, i) => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().right <= innerWidth + .5)), nm("every name in the bar fits its place"));
   const pct = await page.evaluate(() => { const A = starModel(plModel()); return Object.fromEntries(LIFE_AREAS.map(d => [d.k, A[d.k].pct])); });
-  await page.click('#nav a[href="#balance"]'); await page.waitForSelector("#bCv"); await rest(1500); await shot("home");
+  await page.click('#nav a[href="#more"]'); await page.click('#main a[href="#balance"]'); await page.waitForSelector("#bCv"); await rest(1500); await shot("home");
   ok(await page.evaluate(() => !document.querySelector("#sStage") && document.documentElement.scrollWidth <= innerWidth), nm("the page draws with no sideways scroll"));
   const got = await look(page, "L.val"); ok(Object.keys(pct).every(k => pct[k] == null ? got[k] == null : Math.abs(got[k] * 100 - pct[k]) < .6), nm("each shape holds the same percent as the star"), JSON.stringify([pct, got]));
   ok(got.comm == null && pct.work > 0, nm("an empty area has no share"));

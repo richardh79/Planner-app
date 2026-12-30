@@ -11,7 +11,7 @@ shipped and was found by a person instead of by a check.
 
 Also: `game.unit.js` pins the rules of the game (shares, ranks that never fall, the balance, stars, year edges, two devices writing one rank, a missing or broken file, what jobs may write); `evidence.unit.py` runs the proof checker (cloud/evidence_check.py) with a fake command line and a fake GitHub (`py tests/evidence.unit.py`); `contrast.js` covers the game's colours in all three themes. The end-to-end script also draws the star with ranks, the cards, the promotion moment and the proof sheet, and sends a note, a link and a photo; it also covers private proof that fails closed, one write for all ranks, a first-write race, a lost upload reply, a photo that carries its own details, and a dialog for the promotion.
 
-`balance.unit.js` pins the rules of the balance page (the lean of an arm, an empty area without weight, the days of a week, ink that can be read at every hour); `balance.e2e.js` opens it beside the star at three sizes with invented data and checks that it shows the star's own percents and that a tick, its undo, a to-do and a decision go where they always went (`node tests/balance.e2e.js`).
+`balance.unit.js` pins the rules of the balance page (the lean of an arm, an empty area without weight, the days of a week, ink that can be read at every hour); `balance.e2e.js` opens it from More at three sizes with invented data and checks that it shows the star's own percents and that a tick, its undo, a to-do and a decision go where they always went (`node tests/balance.e2e.js`).
 
 Run them before publishing:
 
@@ -26,3 +26,5 @@ Playwright installs). It serves the repository from a local port and
 intercepts `api.github.com`, so nothing leaves the machine.
 
 `learn.unit.js` pins the learning path (share, word at every step, pace, links, rest, digits, the push words); `learn.e2e.js` runs decision cards, the path from empty to Passed, the timer over a reload, links that open and return, starters, rest and the pill's place, in real Chromium with a fake GitHub (`node tests/learn.e2e.js`).
+
+`dash.unit.js` pins the rules of the board (the seven days, when an area needs care, where a to-do belongs, the headline) and reads the contrast of its words over every colour of the scene in the three looks; `dash.e2e.js` opens the board, its areas and its project pages in five views with invented data (`node tests/dash.e2e.js . [phone|small|pc|parchment|pcdark]` runs one of them).
