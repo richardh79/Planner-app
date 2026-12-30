@@ -9,6 +9,7 @@ var PM_STALE_MIN = 33;           // the Brief's heartbeat moves at least every 3
 var PMTAB = [["o", "Overview"], ["g", "Gantt"], ["k", "Tasks"], ["l", "Links"], ["f", "Files"]];
 var pmTF = "open";               // Tasks tab filter: open | late | done | all
 var pmGV = "";                   // Gantt range: "" picks itself, "near" is three weeks back to three months on, "all" the whole plan
+var pmWide = 0;                  // the width for the Gantt when it stands in the panel of the star page
 var RECEIPTS = getAs("pm.receipts", {});   // q -> {at, project}: the PC's own word that an answer reached the project
 var UFILES = getAs("planner.files", {});   // id -> {id, project, title, url, at, drop}
 
@@ -334,7 +335,7 @@ function pmGanttSvg(m, W){
     axis.replace(/%H%/g, H) + marks + over + s + '</svg>';
 }
 function pmGanttTab(x){
-  var m = pmModelOf(x), W = Math.max(300, Math.min(1240, ($("main").clientWidth || 360) - 30));
+  var m = pmModelOf(x), W = Math.max(300, Math.min(1240, pmWide || ($("main").clientWidth || 360) - 30));
   var all = [m.today].concat(m.sp ? [m.sp.start, m.sp.end] : []);
   m.tds.forEach(function(t){ var b = pmBar(t); all.push(b.from, b.to); });
   var long = pmDiff(pmMax(all), pmMin(all)) > 100;

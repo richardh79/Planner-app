@@ -156,32 +156,6 @@ function gameFind(ref){
 function gameProofable(ref){ var f = gameFind(ref); return !!f && !GAME_FULL[f.k] && f.it.kind !== "pack"; }
 function gameNeeds(ref){ var f = gameProofable(ref) && gameFind(ref); return !!f && f.it.half && !f.it.proof.sent.length && !f.it.proof.ok.length; }
 
-/* ---------- the star ---------- */
-function gameHex(G, k, theme){
-  var d = LIFE_AREAS[GAME_AREAS.indexOf(k)], a = G && !G.off && G.areas[k];
-  return a && a.n ? skyMixHex(SKY_GREY[theme] || SKY_GREY.dark, d.c, SKY_RANKMIX[a.rank]) : d.c;
-}
-function gameSky(G){
-  if(!G || G.off){ skyGame(null, null); return; }
-  skyGame(LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return a.n ? skyCrystal(d.c, a.rank) : skyRgb(d.c); }), G.star == null ? 2 : G.star);
-  skySet({st:LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return !a.n ? 0 : a.rank < 1 ? 0 : a.rank < 2 ? 1 : 2; }), gold:LIFE_AREAS.map(function(d){ var a = G.areas[d.k]; return a.n && a.rank >= 3 ? 1 : 0; })});
-}
-/* Without the 3D scene the page colours come from variables on the stage. */
-function gameFlat(G){
-  var st = $("sStage"); if(!st) return;
-  var v = ["--s-bg", "--s-gold", "--s-edge", "--s-fill", "--s-line"];
-  if(!G || G.off || skyOk()){ v.forEach(function(k){ st.style.removeProperty(k); }); return; }
-  var L = skyLookNow();
-  st.style.setProperty("--s-bg", "radial-gradient(ellipse at 45% 50%," + L.b0 + " 0," + skyMixHex(L.b0, L.b1, .6) + " 55%," + L.b1 + " 100%)");
-  st.style.setProperty("--s-gold", L.gold); st.style.setProperty("--s-edge", L.edge); st.style.setProperty("--s-fill", L.slab); st.style.setProperty("--s-line", L.line);
-}
-function gamePips(r){ var h = ""; for(var i = 0; i < 4; i++) h += '<i' + (i < r ? ' class="on"' : "") + '></i>'; return '<span class="gp" aria-hidden="true">' + h + '</span>'; }
-/* The label beside a crystal: its name, its rank and four pips. */
-function gameLab(G, d, i, wide){
-  var a = G.areas[d.k], r = a.rank, rk = a.n ? gameName(r) : "empty";
-  return '<a href="' + sHash(d.k) + '" class="s-lab g-lab" data-fa="' + i + '" style="--a:' + d.c + '" aria-label="' + esc(d.n + ", " + rk) + '"><b>' + esc(wide ? d.n : d.s) + '</b><small>' + esc(rk) + '</small>' + (a.n ? gamePips(r) : "") + '</a>';
-}
-
 /* ---------- the cards ---------- */
 function gameYearCard(G){
   var n = G.near, h = '<div class="box s-gc g-year"><h3>Your year <small class="s-hj">Year ' + G.ring.n + '</small><span class="g-n"><b>' + G.stars + '</b> ' + (G.stars === 1 ? "star" : "stars") + '</span></h3><div class="g-big"><b>' + G.stars + '</b><span>' + (G.stars === 1 ? "star" : "stars") + ' earned</span></div>' +
@@ -261,7 +235,7 @@ function gameMoment(){
   d.innerHTML = '<div class="k">' + esc(k) + '</div><h2 id="govT">' + esc(h) + '</h2><p>' + esc(p) + '</p>' + extra + '<button class="gbt" data-govx="1">Continue</button>';
   document.body.appendChild(d);
   var b = d.querySelector("button"); if(b) b.focus({preventScroll:true});
-  if(!w && $("sStage")) list.forEach(function(m2){ skyCheer(sIx(m2.area)); });
+  if(!w && $("sStage")) list.forEach(function(m2){ SKY.cheer(m2.area); });
 }
 function gameMomentClose(){
   var d = $("gov"), b = GAME.back; if(d) d.remove();

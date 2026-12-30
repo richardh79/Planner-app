@@ -1,0 +1,122 @@
+"use strict";
+/* What stands in the sky of the star page: every area as a lane, every project, aim and routine as a line in it, every step as
+   a star with a time. Nothing here is stored. A real date (a due day, an event, a tick, a gate that was passed) is used as it is;
+   a step of a plan has no date of its own, so it gets an estimated one between the start and the likely finish, marked est.
+   A line: {id, n, k (area), g (group), c, href, pct, quiet, end, endEst, s:[step]}
+   A step: {id, n, t, done (0 or its time), est, press (waits for him today), late, sent, sub, act, label, ix (its place in flySteps)} */
+
+/* ---------- pure logic (tests/trail.unit.js runs this part on its own) ---------- */
+/* TRAIL-START */
+var TR_DAY = 86400000;
+function trMs(iso, h){ var x = new Date(String(iso || "").slice(0, 10) + "T00:00:00"); x.setMinutes(h == null ? 720 : h); return isNaN(x) ? null : +x; }
+/* The steps already done, spread from the start to today. A gate with a known day pins the steps before it. */
+function trPast(l, from, now, pins){
+  var prev = Math.min(from, now - TR_DAY), run = [];
+  function lay(end, real){
+    var a = prev; run.forEach(function(s, i){ if(s.done) return; var last = i === run.length - 1; s.t = s.done = Math.round(a + (end - a) * (real ? (i + 1) / run.length : (i + .6) / (run.length + .2))); s.est = !(real && last); });
+    run = []; prev = end;
+  }
+  l.forEach(function(s, i){
+    if(!s.done) run.push(s);
+    var pin = pins[s.gate], last = !l[i + 1] || l[i + 1].gate !== s.gate;
+    if(last && run.length && pin && pin > prev && pin <= now) lay(pin, true);
+  });
+  if(run.length) lay(now, false);
+}
+/* The open steps, evenly from today to the likely finish; the last one stands on the finish itself. */
+function trNext(l, now, end){
+  l = l.filter(function(s){ return s.t == null; }); end = Math.max(end, now + TR_DAY);
+  l.forEach(function(s, i){ s.t = Math.round(now + (end - now) * (i + 1) / l.length); s.est = true; });
+}
+/* How wide each lane is, of eight in all: an area with many lines gets more room, an empty one keeps its place. */
+function trLanes(ns){
+  var w = ns.map(function(n){ return .62 + .4 * Math.sqrt(n); }), sum = w.reduce(function(a, b){ return a + b; }, 0), at = 0;
+  return w.map(function(x){ x = x * 8 / sum; at += x; return {c:at - x / 2, w:x}; });
+}
+/* How far back and ahead the sky has to reach, in days: never less than four months, never more than the drawing can hold. */
+function trReach(times, now){
+  var b = 120, a = 120; times.forEach(function(t){ var d = (t - now) / TR_DAY; if(d < 0) b = Math.max(b, -d); else a = Math.max(a, d); });
+  return {back:Math.min(b * 1.25, 5000), ahead:Math.min(a * 1.3, 6000)};
+}
+/* TRAIL-END */
+
+function trailOf(M, A, day){
+  var mid = trMs(localDay(), 0), noon = mid + TR_DAY / 2, td = localDay(), used = Object.create(null), dust = [], lines = [];
+  function line(d, n, s){
+    var o = {id:n.id, n:n.n, k:d.k, g:n.g, c:d.c, href:sHash(d.k, n.g, n.id), pct:n.pct, quiet:d.k === "faith", s:s, end:null, endEst:true, x:!!n.x};
+    lines.push(o); return o;
+  }
+  LIFE_AREAS.forEach(function(d){
+    A[d.k].items.forEach(function(n){
+      if(n.rest && !n.it) return;
+      var o = n.x ? trProject(n, noon, used) : trItem(n, noon, mid, td), l = line(d, n, o.s);
+      l.end = o.end || null; l.endEst = o.est !== false;
+    });
+  });
+  /* his own to-dos that belong to nothing else */
+  var loose = Object.keys(todos).map(function(k){ return todos[k]; }).filter(function(t){ return t.text && !t.dropped && !t.project && !t.thread && !(t.done && noon - new Date(t.at) > 120 * TR_DAY); });
+  if(loose.length) line(LIFE_AREAS[0], {id:"todos", n:"To-dos", g:"", pct:null}, loose.map(function(t){ var s = flyTodo(t); trTodo(s, t, noon, td); return trStep(s, -1); })).href = "#star/next";
+  lines.forEach(function(l){ l.s = l.s.filter(function(s){ return s.t && !isNaN(s.t); }); });
+  Object.keys(LS.done).forEach(function(id){
+    var it = LS.items[id]; if(!it || it.kind === "event") return;
+    Object.keys(LS.done[id]).forEach(function(iso){ if(LS.done[id][iso] && iso < td) dust.push({k:it.area, t:trMs(iso), id:id + iso}); });
+  });
+  var st = flyStat(day || []);
+  return {areas:LIFE_AREAS.map(function(d){ return {k:d.k, n:d.s, c:d.c, pct:A[d.k].pct}; }), lines:lines, dust:dust, left:st.left, share:mean(LIFE_AREAS.map(function(d){ return {pct:A[d.k].pct}; })) || 0};
+}
+function trStep(s, ix){ return {id:s.id, n:s.t, t:s.at, done:s.done ? s.at : 0, est:!!s.est, press:!!s.press, late:!!s.late, nodate:!!s.nodate, sent:!!s.sent, sub:s.sub || "", gate:s.gate || "", act:s.act || "", label:s.label || "", ix:ix}; }
+function trTodo(s, t, noon, td){
+  if(t.done) s.at = Math.min(+new Date(t.at) || noon, noon + TR_DAY / 2);
+  else if(t.due){ s.at = trMs(t.due); s.press = t.due <= td; s.late = t.due < td; }
+  else { s.at = noon + 5 * TR_DAY; s.est = s.nodate = true; }
+}
+/* One project: the steps of its plan, his to-dos in it, and the cards that wait for him. */
+function trProject(n, noon, used){
+  var x = n.x, r = recOf(x), td = localDay(), fl = flySteps(n) || [], pins = Object.create(null), dates = r.dates || {}, closed = isClosed(x) && r.closed && r.closed.date, recent = Object.create(null);
+  (r.phases || []).forEach(function(p){ if(p.gate_passed) pins[flyGate(p.title)] = trMs(p.gate_passed); });
+  (Array.isArray(r.done_recent) ? r.done_recent : []).forEach(function(d){ if(d.date) recent[d.title] = trMs(d.date); });
+  var plan = fl.map(function(s, i){ return {s:s, ix:i, gate:s.gate || "", done:0, t:null, est:false}; }).filter(function(o){ return !o.s.todo; });
+  var was = plan.filter(function(o){ return o.s.done; }), open = plan.filter(function(o){ return !o.s.done; });
+  was.forEach(function(o){ if(recent[o.s.t] && recent[o.s.t] <= noon) o.t = o.done = recent[o.s.t]; });
+  var sp = pmSpan(r, td, {p85:fcDate(x, "p85"), p50:fcDate(x, "p50")}), start = dates.started ? trMs(dates.started) : noon - 21 * TR_DAY * (was.length + 1), last = closed && trMs(closed) < noon ? trMs(closed) : noon, end = trMs(sp.end), est = sp.est || !dates.started;
+  if(!r.total && open.length && !sp.plan){ end = noon + 21 * TR_DAY * open.length; est = true; }
+  if(n.path && n.path.examDate && trMs(n.path.examDate) > noon){ end = trMs(n.path.examDate); est = false; }
+  trPast(was, start, last, pins); trNext(open, noon, end);
+  var due = Object.create(null); (x.dec || []).forEach(function(d){ if(!d.later && !d.stale) due[d.q] = d; });
+  var out = plan.filter(function(o){ return o.s.done || !closed; }).map(function(o){
+    var s = trStep({id:o.s.id, t:o.s.t, at:o.t, done:o.s.done, est:o.est, sent:o.s.sent, sub:o.s.sub, gate:o.s.gate, act:o.s.act, label:o.s.label}, o.ix), q = "task-" + x.id + "-" + o.s.id;
+    if(!s.done && (due[q] || due[o.s.id])){ s.press = !s.sent; delete due[q]; delete due[o.s.id]; }
+    return s; });
+  fl.forEach(function(s, i){ var t = s.todo && todos[s.id]; if(!t) return; used[s.id] = 1; delete due[s.id]; var o = {id:s.id, t:s.t, sub:s.sub, done:s.done, act:s.act, label:s.label}; trTodo(o, t, noon, td); out.push(trStep(o, i)); });
+  Object.keys(due).forEach(function(q){
+    var d = due[q]; if(d.kind !== "go" && d.kind !== "question" && d.kind !== "task") return;
+    out.push(trStep({id:q, t:d.kind === "task" ? plCap(String(d.text || "")) : dQuestion(d), at:noon, press:true, act:'data-d="' + esc(q) + '"', label:d.kind === "task" ? "Open" : "Answer", sub:"Waits for your answer"}, -1)); });
+  return {s:out, end:!closed && open.length ? end : null, est:est};
+}
+/* One thing of his own: a routine, an event, a number to move, an aim or a book. */
+function trItem(n, noon, mid, td){
+  var it = n.it, made = Math.min(noon - TR_DAY, +new Date(it.made || it.at) || noon), out = [], end = null, est = true, i, d;
+  if(n.path && n.path.n || it.kind === "aim"){
+    var l = (flySteps(n) || []).map(function(s, k){ return {s:s, ix:k, gate:"", done:0, t:null}; }), was = l.filter(function(o){ return o.s.done; }), open = l.filter(function(o){ return !o.s.done; });
+    end = noon + 30 * TR_DAY * open.length; if(n.path && n.path.examDate && trMs(n.path.examDate) > noon){ end = trMs(n.path.examDate); est = false; }
+    trPast(was, made, noon, Object.create(null)); trNext(open, noon, end);
+    out = l.map(function(o){ return trStep({id:o.s.id, t:o.s.t, at:o.t, done:o.s.done, est:true, sub:o.s.sub, act:o.s.act, label:o.s.label}, o.ix); });
+    if(!open.length) end = null;
+  } else if(it.kind === "measure"){
+    var logs = (LS.logs[it.id] || []).slice(-12), u = it.unit ? " " + it.unit : "", hit = n.pct === 100;
+    logs.forEach(function(g, k){ out.push(trStep({id:"log" + k, t:g.v + u, at:Math.min(trMs(g.day), noon), done:true}, -1)); });
+    if(it.target != null) out.push(trStep({id:"target", t:"Target " + it.target + u, at:hit ? noon : noon + 90 * TR_DAY, done:hit, est:true, nodate:!hit}, -1));
+  } else if(it.kind === "book"){
+    var fin = n.pct === 100, by = it.by && trMs(it.by); end = fin ? null : by > noon ? by : noon + 30 * TR_DAY; est = !(by > noon);
+    out.push(trStep({id:"book", t:fin ? "Read" : "Finish it", at:fin ? noon : end, done:fin, est:est, nodate:!fin && est, sub:n.word}, -1));
+  } else if(it.kind === "event"){
+    d = it.date && trMs(it.date, specMin(it.start, timesOn(new Date(it.date + "T12:00:00"))));
+    if(d) out.push(trStep({id:"event", t:it.n, at:d, done:it.date < td || lifeDone(it, it.date), press:it.date === td && !lifeDone(it, td), act:it.date === td ? trTick(it, td) : "", label:"Done"}, -1));
+  } else {
+    var t = lifeToday().filter(function(z){ return z.it.id === it.id; })[0];
+    if(t) out.push(trStep({id:"today", t:it.n, at:mid + (t.from == null ? 720 : t.from) * 60000, done:t.done, press:!t.done && n.g != null && it.area !== "faith", act:trTick(it, t.day), label:"Done"}, -1));
+    for(i = 1; i <= 14; i++){ d = dayOffset(i); if(dueOn(it, new Date(d + "T12:00:00"))){ out.push(trStep({id:"next", t:it.n, at:trMs(d, specMin(it.start, timesOn(new Date(d + "T12:00:00")))) }, -1)); break; } }
+  }
+  return {s:out, end:end, est:est};
+}
+function trTick(it, day){ return 'data-lifetick="' + esc(it.id) + '" data-lifeday="' + esc(day) + '"'; }

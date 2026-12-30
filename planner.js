@@ -318,10 +318,15 @@ function plNav(M){
     (queue.length ? " · " + queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send" : "") +
     " · version " + BUILD.slice(5) + (UPDATE_NOTE ? " · " + UPDATE_NOTE : "");
 }
+/* The sky of the star page is night in every look; the look he chose comes back on the other pages. */
+function plNight(on){
+  var was = document.body.classList.contains("starry"), d = document.documentElement; document.body.classList.toggle("starry", on);
+  if(on && d.dataset.theme !== "dark"){ d.dataset.theme = "dark"; document.querySelector("meta[name=theme-color]").setAttribute("content", "#08070d"); } else if(!on && was) window.plTheme.apply();
+}
 function plDraw(){
   var M = plModel(), r = route(), main = $("main");
   plNav(M);
-  document.body.classList.toggle("starry", r === "star" || r.indexOf("star/") === 0);
+  plNight(/^star(\/|$)/.test(r));
   document.body.classList.toggle("hung", r.split("/")[0] === "balance");
   document.body.classList.toggle("dash", r.split("/")[0] === "board");
   try{
