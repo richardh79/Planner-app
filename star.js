@@ -139,7 +139,8 @@ function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 function sMeasure(p, jump){
   var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, st = $("sStage"), W = st.clientWidth, H = st.clientHeight, side = W >= 900 || W > H * 1.15, P = $("sPage"), y, bar;
   P.classList.toggle("side", side); P.classList.toggle("low", !side); P.classList.toggle("in", !!(p.a || p.next)); y = Math.round($("sTop").getBoundingClientRect().bottom) + 4; sLay.side = side; sLay.y = y; sLay.H = H;
-  P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); P.style.setProperty("--s-card", (p.i ? Math.round(Math.max(200, (H - y - low) * .36)) : p.a || p.next ? Math.round(Math.max(170, (H - y - low) * .3)) : 104) + "px");
+  P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); var free = H - y - low, q = p.i && sStepId && $("sPanel").querySelector(".s-step"), need = q ? q.offsetTop + q.offsetHeight + 40 : 0;      // a star in hand shows its button too
+  P.style.setProperty("--s-card", (p.i ? Math.round(Math.max(200, free * .36, Math.min(need, free * .56))) : p.a || p.next ? Math.round(Math.max(170, free * .3)) : 104) + "px");
   bar = $("sBar").offsetHeight; sOpenSheet(sSheet.open);
   var card = side ? 0 : parseFloat(P.style.getPropertyValue("--s-card"));      // the glass that is pulled up covers the sky and does not move it
   SKY.region({l:0, t:y, r:side ? $("sPanel").getBoundingClientRect().left - 6 : W, b:H - low - card - bar - (side ? 22 : 14)}, jump);
@@ -163,6 +164,7 @@ function sBar(){
 }
 /* Something in the sky was tapped: an area, a kind, a line, one star, the goal, or nothing (then one level up). */
 function sPick(o){
+  if(Date.now() - sRose < 500) return;      // the second tap of a double tap on the grip: the glass has just moved away from under it
   if(o === "goal"){ openSheet('<div class="sh-k">Your life goal</div><div class="f"><textarea id="lgT" rows="4" dir="auto">' + esc(LS.conf.goal || board.apex || "") + '</textarea></div><button class="btn pri" data-lifegoalgo="1">Save</button>'); return; }
   if(!o){ if(sStepId) sStep(null); else if(sUp()) location.hash = sUp(); return; }
   if(o.group) location.hash = sHash(o.k, o.group);
@@ -283,7 +285,7 @@ function sStand(n, fly, p){
   var num = [[n.pct == null ? "–" : n.pct + "%", "so far"], [st ? st.done + "/" + st.n : r.total ? r.passed + "/" + r.total : "–", "steps"], [days == null ? "–" : days, days === 1 ? "day in" : "days in"], isClosed(x) ? [r.closed && r.closed.date ? fmtS(r.closed.date) : "–", "closed"] : [end ? (l.endEst ? "~" : "") + fmtS(isoDay(new Date(end))) : "–", l && l.endEst && end ? "a guess" : "likely end"]];
   return '<div class="s-nums">' + num.map(function(q){ return '<div><b>' + esc(q[0]) + '</b>' + esc(q[1]) + '</div>'; }).join("") + '</div>' +
     (ph.length ? '<div class="s-where"><small>Where it stands</small><b class="any">' + (cur ? esc(cur.title) + (cur.total ? ", " + (cur.done || 0) + " of " + cur.total + " steps" : "") : "Every phase is passed") + '</b><div class="s-ph" role="img" aria-label="' + ph.filter(function(q){ return q.status === "passed"; }).length + ' of ' + ph.length + ' phases passed">' + ph.map(function(q){ var full = q.status === "passed"; return '<i class="' + (q === cur ? "s-cur" : "") + '" style="flex:' + Math.max(1, q.total || 0) + '"><u style="width:' + (full ? 100 : q.total ? Math.round(100 * (q.done || 0) / q.total) : 0) + '%"></u></i>'; }).join("") + '</div></div>' : "") +
-    '<div class="s-chips">' + [isClosed(x) ? "" : '<span class="light ' + x.light + '"><i></i>' + esc(LIGHT[x.light] || "") + '</span>', x.late ? '<span class="chip bad">' + x.late + ' d late</span>' : "", d.due ? '<span class="chip">Due ' + esc(fmtS(d.due)) + '</span>' : "", up ? '<span class="chip' + (up > 0 ? " good" : "") + '">' + (up > 0 ? "+" : "") + up + ' points in 7 days</span>' : "", r.risk_count ? '<span class="chip">' + esc(r.risk_count) + (r.risk_count === 1 ? " risk" : " risks") + '</span>' : ""].join("") + '</div>';
+    '<div class="s-chips">' + [isClosed(x) ? "" : '<span class="light ' + x.light + '"><i></i>' + esc(LIGHT[x.light] || "") + '</span>', x.late ? '<span class="chip bad">' + x.late + ' d late</span>' : "", d.due ? '<span class="chip">Due ' + esc(fmtS(d.due)) + '</span>' : "", up ? '<span class="chip' + (up > 0 ? " good" : "") + '">' + (up > 0 ? "+" : "") + up + (up === 1 ? " point" : " points") + ' in 7 days</span>' : "", r.risk_count ? '<span class="chip">' + esc(r.risk_count) + (r.risk_count === 1 ? " risk" : " risks") + '</span>' : ""].join("") + '</div>';
 }
 /* The parts of the project page, folded: each is drawn when it is opened. */
 function sMore(M, x){

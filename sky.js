@@ -402,7 +402,7 @@ var SKY = (function(){
     sound:function(v){ if(v != null) sound = v; return sound; },
     ok:function(){ return !!prog[shape]; }, when:when, hit:hit,
     /* for the tests: where things stand now */
-    peek:function(){ return {shape:shape, view:view, cam:cam, flying:!!fly, resting:!raf, region:cur, boxes:boxes, fx:fx.length, lines:D.lines, at:function(l, s){ var z = D.lines.filter(function(q){ return q.id === l; })[0]; z = z && z.s.filter(function(q){ return q.id === s; })[0]; return z ? [z.x, z.y] : null; }}; }
+    peek:function(){ return {shape:shape, view:view, cam:cam, flying:!!fly, morphing:!!morph, resting:!raf, region:cur, boxes:boxes, fx:fx.length, lines:D.lines, areas:D.areas, at:function(l, s){ var z = D.lines.filter(function(q){ return q.id === l; })[0]; z = z && z.s.filter(function(q){ return q.id === s; })[0]; return z ? [z.x, z.y] : null; }}; }
   };
 })();
 document.addEventListener("visibilitychange", function(){ if(!document.hidden) SKY.wake(); });

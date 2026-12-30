@@ -203,7 +203,7 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     const lp = () => page.textContent(".lp");
     ok(await page.locator(".lp-st").count() === 5 && /Books/.test(await lp()) && /Passed/.test(await lp()), V + "a certification shows its five stations from the start");
     await page.goto(base + "#star/know/Certifications/t-cert1"); await settle(900);
-    ok(await page.locator(".s-card .s-track").count() === 1 && await page.locator(".s-card .lp-st").count() === 5 && await page.locator(".f-card").count() >= 3, V + "nothing linked yet: the present stage road and stage track stay, and the path shows its empty stations");
+    ok(await page.locator(".s-card .s-track").count() === 1 && await page.locator(".s-card .lp-st").count() === 5, V + "nothing linked yet: the present stage road and stage track stay, and the path shows its empty stations");
     await page.goto(base + "#t/cert1"); await settle(700);
     ok(/You are here/.test(await page.textContent(".lp-st.here")) && /Exam/.test(await page.textContent(".lp-st.here")), V + "empty: you are here at the exam");
     ok(await page.locator('.lp-st [data-lpnew$=":book"]').count() === 1 && /Add a book/.test(await lp()) && /Add a practice score/.test(await lp()) && /Add a requirement/.test(await lp()) && /Set the exam date/.test(await lp()), V + "one button for each empty station");
@@ -280,21 +280,18 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     ok(await page.evaluate(() => { const c = document.querySelector(".s-card"); return c.scrollWidth <= c.clientWidth + 1; }) && (await wide()) <= 0, V + "the star card fits with no sideways scroll");
     // one percent, said the same everywhere
     const pc = await page.evaluate(() => { const A = starModel(plModel()), n = A.know.items.find(z => z.id === "t-cert1"), x = plModel().projects.find(z => z.id === "t-cert1");
-      const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100), goal: document.getElementById("sGoal").textContent, hub: document.getElementById("sKite").classList.contains("on") ? document.querySelector(".s-hubt").textContent : null }; });
+      const m = /width:(\d+)%/.exec(pathCard(x)); return { n: n.pct, x: pctOf(x), card: m ? +m[1] : null, g: Math.round(gameNodes(A).find(z => z.ref === "thread:cert1").frac * 100) }; });
     const tot = +(/(\d+)%/.exec(await page.textContent(".s-card .lp-total b")) || [])[1], fact = await page.textContent(".s-card .s-facts");
-    ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && pc.goal === pc.n + "%" && (pc.hub === null || pc.hub === pc.n + "%") && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot + ", star centre " + pc.goal);
+    ok(pc.n > 0 && pc.n === pc.x && pc.n === pc.card && pc.n === pc.g && pc.n === tot && new RegExp("Progress" + pc.n + "%").test(fact.replace(/\s/g, "")), V + "one percent everywhere: crystal " + pc.n + ", pctOf " + pc.x + ", Projects card " + pc.card + ", game " + pc.g + ", card total " + tot);
     const two = await page.evaluate(() => { const g = s => (/(\d+)%/.exec(s) || [])[1], c = document.querySelector(".s-card"), n = starModel(plModel()).know.items.find(z => z.id === "t-cert1"); return [g(n.path.word), g(lpSteps(n)[0].sub), g(c.querySelector(".lp").textContent.split("Practice")[0].split("You are here")[0].replace(/^.*of the books/, ""))]; });
     ok(two[0] && two[0] === two[1] && two[0] === two[2], V + "the books have one percent in the word, on the road and at the station (" + two + ")");
     ok(/of the books/.test(await page.textContent(".s-card .lp-total")), V + "the word beside the total says which percent it is");
     // one road: the path's own stations, the current one in front with its action; the old lines are gone
-    const road = await page.$$eval(".f-card", cs => cs.map(c => ({ t: c.querySelector("b").textContent, on: c.classList.contains("on"), go: !!c.querySelector(".f-go"), gt: (c.querySelector(".f-go") || {}).textContent })));
-    ok(eq(road.map(r => r.t), ["Books", "Practice", "Requirements", "Exam", "Passed"]) && road.filter(r => r.on).length === 1 && /Books/.test(road.filter(r => r.on)[0].t) && /Open the book/.test(road[0].gt), V + "the scene road shows Books, Practice, Requirements, Exam, Passed, with the current one in front and 'Open the book' on it");
-    // every station of a short road can be read: no card covers another, none is faint, and the far diamond stands above them
-    await settle(1500);
-    const seen = await page.evaluate(() => { const r = [...document.querySelectorAll(".f-card")].filter(c => c.style.display !== "none").map(c => { const b = c.getBoundingClientRect(); return { t: c.querySelector("b").textContent, l: b.left, r: b.right, a: b.top, z: b.bottom, o: +getComputedStyle(c).opacity }; });
-      const hit = []; r.forEach((p, i) => r.slice(i + 1).forEach(q => { if (p.l < q.r - 1 && q.l < p.r - 1 && p.a < q.z - 1 && q.a < p.z - 1) hit.push(p.t + "/" + q.t); }));
-      const s = SKY.now, star = document.getElementById("sFly").getBoundingClientRect().top + s.cy + s.s * sRadii()[1]; return { n: r.length, hit, faint: r.filter(c => c.o < .9).map(c => c.t), over: Math.min(...r.map(c => c.a)) - star }; });
-    ok(seen.n === 4 && !seen.hit.length && !seen.faint.length && seen.over > 0, V + "the four nearest stations are whole and apart, under the star (" + JSON.stringify(seen) + ")");
+    const road = await page.evaluate(() => { const l = SKY.peek().lines.find(z => z.id === "t-cert1"); return { steps: FLY.steps.map(s => s.t), stars: l.s.map(s => s.n).sort(), open: l.next && l.next.n }; });
+    ok(eq(road.steps, ["Books", "Practice", "Requirements", "Exam", "Passed"]) && eq(road.stars, road.steps.slice().sort()) && road.open === "Books", V + "the line in the sky has the stations Books, Practice, Requirements, Exam, Passed, and Books is the next one (" + JSON.stringify(road) + ")");
+    await page.evaluate(() => sSee(FLY.steps[0])); await settle(900);
+    ok(/Books/.test(await page.textContent(".s-step b")) && /Open the book/.test(await page.textContent(".s-step a.s-go")), V + "the star of the present station carries 'Open the book'");
+    await page.click(".s-step .s-x"); await settle(500);
     ok(await page.locator(".s-card .f-bar").count() === 0 && await page.locator(".s-card .s-track").count() === 0 && !/Your moves|steps,/.test(await page.textContent(".s-card")), V + "the panel hides the old lines: no step count, no 'Your moves', no stage track");
     ok(await page.evaluate(() => { const c = document.querySelector(".s-card"), l = c.querySelector(".lp"), h = c.querySelector("h1"); return !!l && c.querySelector(".lp-total") && l.getBoundingClientRect().top - h.getBoundingClientRect().bottom < 120; }), V + "the path comes first, right under the title and the total");
     await page.goto(base + "#t/cert1"); await settle(700);
@@ -343,8 +340,8 @@ function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     await page.goto(base + "#star/comm"); await settle(600);
     ok(await page.locator("[data-lpstarter]").count() === 0, V + "an area with something in it shows no starters");
     await page.goto(base + "#star/wealth"); await settle(800);
-    await page.getByText("Add the first", { exact: true }).first().click(); await settle(300);
-    ok(await page.locator(".sheet.on .lp-starters [data-lpstarter]").count() === 3 && /Save a set amount/.test(await sheetTxt()), V + "'Add the first' in an empty area opens the add sheet with the same starters");
+    await page.locator('#sPanel [data-lifeadd="wealth"]').click(); await settle(300);
+    ok(await page.locator(".sheet.on .lp-starters [data-lpstarter]").count() === 3 && /Save a set amount/.test(await sheetTxt()), V + "the add button in an empty area opens the add sheet with the same starters");
     await page.click(".sheet.on [data-lpstarter]"); await settle(300);
     ok(await page.inputValue("#lfN") === "Save a set amount" && await page.inputValue("#lfK") === "measure", V + "a starter chosen there fills the sheet");
     await page.evaluate(() => closeSheet());

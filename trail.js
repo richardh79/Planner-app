@@ -28,6 +28,8 @@ function trNext(l, now, end){
   l = l.filter(function(s){ return s.t == null; }); end = Math.max(end, now + TR_DAY);
   l.forEach(function(s, i){ s.t = Math.round(now + (end - now) * (i + 1) / l.length); s.est = true; });
 }
+/* A finish that has passed while steps are open says nothing any more: the rest at the pace so far, a week at least, a year at most. */
+function trLate(now, start, done, open){ return now + Math.max(7, Math.min(365, (done ? (now - start) / TR_DAY / done : 21) * open)) * TR_DAY; }
 /* How wide each lane is, of eight in all: an area with many lines gets more room, an empty one keeps its place. */
 function trLanes(ns){
   var w = ns.map(function(n){ return .62 + .4 * Math.sqrt(n); }), sum = w.reduce(function(a, b){ return a + b; }, 0), at = 0;
@@ -80,6 +82,7 @@ function trProject(n, noon, used){
   was.forEach(function(o){ if(recent[o.s.t] && recent[o.s.t] <= noon) o.t = o.done = recent[o.s.t]; });
   var sp = pmSpan(r, td, {p85:fcDate(x, "p85"), p50:fcDate(x, "p50")}), start = dates.started ? trMs(dates.started) : noon - 21 * TR_DAY * (was.length + 1), last = closed && trMs(closed) < noon ? trMs(closed) : noon, end = trMs(sp.end), est = sp.est || !dates.started;
   if(!r.total && open.length && !sp.plan){ end = noon + 21 * TR_DAY * open.length; est = true; }
+  if(open.length && end < noon + TR_DAY){ end = trLate(noon, start, was.length, open.length); est = true; }
   if(n.path && n.path.examDate && trMs(n.path.examDate) > noon){ end = trMs(n.path.examDate); est = false; }
   trPast(was, start, last, pins); trNext(open, noon, end);
   var due = Object.create(null); (x.dec || []).forEach(function(d){ if(!d.later && !d.stale) due[d.q] = d; });

@@ -114,7 +114,7 @@ function flyTell(x){ return '<form class="f-tell" data-flytell="' + esc(x ? x.id
 function flyHead(l, x, pct){
   var st = flyStat(l), tr = x ? (recOf(x).trend || []).map(Number).filter(isFinite) : [], up = tr.length > 7 ? Math.round(tr[tr.length - 1] - tr[tr.length - 8]) : 0;
   var mine = flyRows(l, function(s){ return !s.done && s.who === "you"; }), help = flyRows(l, function(s){ return !s.done && s.who === "helper"; }), done = flyRows(l, function(s){ return s.done && !s.quiet; }).reverse();
-  return (pct === 100 && st.left ? '<p class="f-met">★ Target reached. The plan still holds ' + (st.left === 1 ? "one open step" : st.left + " open steps") + '.</p>' : "") + flyBar(st, !st.left ? "steps. You are there." : "steps, " + st.left + " to the star." + (up > 0 ? " Up " + up + " points this week." : "")) +
+  return (pct === 100 && st.left ? '<p class="f-met">★ Target reached. The plan still holds ' + (st.left === 1 ? "one open step" : st.left + " open steps") + '.</p>' : "") + flyBar(st, !st.left ? "steps. You are there." : "steps, " + st.left + " to the star." + (up > 0 ? " Up " + up + (up === 1 ? " point" : " points") + " this week." : "")) +
     (mine.length ? '<h4>Your moves</h4>' + mine.join("") : "") + (help.length ? '<h4>With the assistant</h4>' + help.slice(0, 5).join("") + flyFold((help.length - 5) + " more", help.slice(5)) : "") + flyFold("Done · " + done.length, done);
 }
 /* Beside today's flight: the whole day, who is at work, and a line to speak to the assistant. */
@@ -135,8 +135,8 @@ document.addEventListener("submit", function(e){
 });
 /* After a finished job the list moves: the second tap of a double tap is dropped, because another job has taken that place by then. */
 document.addEventListener("click", function(ev){
-  var b = ev.target.closest && FLY.at && ev.target.closest(".s-step .s-go,.f-row .btn"); if(!b) return;
-  if(b.matches("[data-flyundo]")) return;      // no wait after the tap it undoes
+  var b = ev.target.closest && FLY.at && ev.target.closest(".s-step .s-go,.s-step .btn,.f-row .btn"); if(!b) return;
+  if(b.matches("[data-flyundo]")){ if(Date.now() - flyTell.at < 600){ ev.stopPropagation(); ev.preventDefault(); } return; }      // Undo takes the place of Done: the second tap of a double tap is not an Undo
   if(Date.now() - flyTell.at < 700){ ev.stopPropagation(); ev.preventDefault(); return; }
   flyTell.at = Date.now(); if(b.matches("[data-d],[data-flyask]")) return;
   sBuzz();
