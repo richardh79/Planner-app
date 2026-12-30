@@ -28,7 +28,7 @@ function flySteps(n){
     if(n.it.kind !== "aim" || (n.it.st || []).length < 2) return null;
     l = n.it.st.slice(1).map(function(s, i){ return {id:"st" + i, t:s, who:"you", done:i + 1 <= (n.it.stage || 0), act:'data-lifestage="' + esc(n.it.id) + ":" + (i + 1) + '"', label:"Reached"}; });
   } else {
-    var x = n.x, r = recOf(x), t = x.th, tasks = r.tasks || [], plan = flyPlan(r.doc_plan), phases = r.phases || [], used = [];
+    var x = n.x, r = recOf(x), t = x.th, tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter(Boolean), plan = flyPlan(r.doc_plan), phases = (Array.isArray(r.phases) ? r.phases : []).filter(Boolean), used = [];
     if(plan.length) l = plan.map(function(s, i){
       var k = tasks.filter(function(z){ return z.title === s.t && used.indexOf(z) < 0; })[0], q = k && "task-" + x.id + "-" + k.id;
       if(k) used.push(k);
@@ -135,7 +135,7 @@ document.addEventListener("submit", function(e){
 });
 /* After a finished job the list moves: the second tap of a double tap is dropped, because another job has taken that place by then. */
 document.addEventListener("click", function(ev){
-  var b = ev.target.closest && FLY.at && ev.target.closest(".s-step .s-go,.s-step .btn,.f-row .btn"); if(!b) return;
+  var b = ev.target.closest && $("sStage") && ev.target.closest(".s-now .s-go,.s-step .s-go,.s-step .btn,.f-row .btn"); if(!b) return;
   if(b.matches("[data-flyundo]")){ if(Date.now() - flyTell.at < 600){ ev.stopPropagation(); ev.preventDefault(); } return; }      // Undo takes the place of Done: the second tap of a double tap is not an Undo
   if(Date.now() - flyTell.at < 700){ ev.stopPropagation(); ev.preventDefault(); return; }
   flyTell.at = Date.now(); if(b.matches("[data-d],[data-flyask]")) return;
@@ -143,8 +143,8 @@ document.addEventListener("click", function(ev){
 }, true);
 flyTell.at = 0;
 document.addEventListener("click", function(ev){
-  var t = ev.target, x; if(!t.closest || !FLY.at) return;
-  if((x = t.closest("[data-flysee]"))){ var fs = FLY.steps[+x.getAttribute("data-flysee")]; if(fs) sSee(fs); return; }
+  var t = ev.target, x; if(!t.closest) return;
+  if((x = FLY.at && t.closest("[data-flysee]"))){ var fs = FLY.steps[+x.getAttribute("data-flysee")]; if(fs) sSee(fs); return; }
   if((x = t.closest("[data-flyundo]"))){
     var uq = x.getAttribute("data-flyundo"); if(!uq) return;
     answerLine(uq, "Undo"); delete ANS[uq]; delete answers[uq]; put("brief.answered", ANS);      // a later line that reverses the earlier one
@@ -154,7 +154,7 @@ document.addEventListener("click", function(ev){
     var q = x.getAttribute("data-flydone"); if(ANS[q]) return;
     answerLine(q, "Done"); UI.afterWrite("Marked done. The project's window checks it and records the step."); return;
   }
-  if((x = t.closest("[data-flyask]"))){
+  if((x = FLY.at && t.closest("[data-flyask]"))){
     var s = FLY.steps[+x.getAttribute("data-flyask")]; if(!s || flyAsked(s.ask)) return;
     ASKED[s.ask] = new Date().toISOString(); put("pl.asked", ASKED); sSig = ""; noteRichard(s.askT);
   }

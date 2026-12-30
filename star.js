@@ -6,7 +6,7 @@
      #star   #star/next   #star/<area>   #star/<area>/<group>   #star/<area>/<group>/<item>
    Projects come from plModel() (the same list as the Projects page); the rest comes from life.js. */
 
-var sWas = "", sSig = "", sLay = {side:false}, sSheet = {at:null, open:false}, sDragged = 0, sRose = 0, sTickAt = 0, sTickLast = null, sStepId = null, sParts = Object.create(null), sSent = 0;
+var sWas = "", sSig = "", sLay = {side:false}, sSheet = {at:null, open:false}, sDragged = 0, sRose = 0, sRoseAt = -1e9, sTickAt = 0, sTickLast = null, sStepId = null, sParts = Object.create(null), sSent = 0;
 var DOM_GROUP = {research:"Papers", patents:"Patents", teaching:"Teaching", products:"Products", recognition:"Recognition"};
 var DOM_AREA = {people:"comm", certs:"know", finance:"wealth"};
 var GROUP_C = {Papers:"#6f97e8", Patents:"#a883ee", Teaching:"#2fae96", Products:"#d99a2b", Recognition:"#e0708a", Admin:"#8f9bb0"};
@@ -87,7 +87,8 @@ function whenWord(it){
 }
 
 /* ---------- the place ---------- */
-function sHash(a, g, i){ return "#star" + (a ? "/" + encodeURIComponent(a) : "") + (g != null ? "/" + encodeURIComponent(g) : "") + (i != null ? "/" + encodeURIComponent(i) : ""); }
+function sEnc(s){ try{ return encodeURIComponent(s); }catch(e){ return encodeURIComponent(String(s).replace(/[\ud800-\udfff]/g, "")); } }      // half a letter in a name must not stop the page
+function sHash(a, g, i){ return "#star" + (a ? "/" + sEnc(a) : "") + (g != null ? "/" + sEnc(g) : "") + (i != null ? "/" + sEnc(i) : ""); }
 function sPlace(A){
   var r = route().split("/"), o = {a:A[r[1]] || null, g:null, i:null, next:r[1] === "next"}, dec = function(s){ try{ return decodeURIComponent(s); }catch(e){ return s; } };
   if(o.a && r[2]) o.g = o.a.by[dec(r[2])] || null;
@@ -124,11 +125,11 @@ function vStar(M){
     runningNow(M.projects).length, GAME.rev, GAME.ok, lifeLog.length, Object.keys(UFILES).length, (lpTimer() || {}).id || "", getRaw("pl.away")]);
   if(sig === sSig) return;
   /* words being typed are not wiped by a redraw of the same place */
-  var typing = document.activeElement; if(!fresh && sPanel.was === at && typing && $("sPanel").contains(typing) && /^(INPUT|TEXTAREA|SELECT)$/.test(typing.tagName) && (typing.value || typing.tagName === "SELECT")) return;
+  var typing = document.activeElement; if(!fresh && sPanel.was === at && Date.now() - sSent > 1500 && typing && $("sPanel").contains(typing) && /^(INPUT|TEXTAREA|SELECT)$/.test(typing.tagName) && (typing.value || typing.tagName === "SELECT")) return;
   sSig = sig; var G = gameOf(A), gOn = !!GAME.G && !GAME.G.off;
   sky.areas.forEach(function(a){ var r = gOn && GAME.G.areas[a.k]; a.sub = r ? r.n ? gameName(r.rank) : "" : a.pct == null ? "" : a.pct + "%"; });
   FLY.steps = p.fly || []; FLY.at = p.fly ? at : "";
-  if(p.i && sStepId && !sky.lines.some(function(l){ return l.id === p.i.id && l.s.some(function(s){ return s.id === sStepId; }); })) sStepId = null;
+  if(sStepId && !sky.lines.some(function(l){ return l.id === (p.i ? p.i.id : p.next ? "todos" : null) && l.s.some(function(s){ return s.id === sStepId; }); })) sStepId = null;
   if(sSheet.at !== at) sSheet = {at:at, open:false};
   p.sky = sky; sCrumb(p); sPanel(A, p, M); SKY.set(sky); sMeasure(p, fresh);
   SKY.look({area:p.a ? p.a.k : null, group:p.g ? p.g.n : null, item:p.i ? p.i.id : null, next:p.next, step:sStepId}, fresh ? 0 : null);
@@ -138,9 +139,9 @@ function sIx(k){ return LIFE_AREAS.map(function(a){ return a.k; }).indexOf(k); }
 /* The free part of the screen: under the top bar, above the cards (phone) or beside them (wide screen). */
 function sMeasure(p, jump){
   var nav = $("nav"), low = getComputedStyle(nav).position === "fixed" ? nav.offsetHeight : 0, st = $("sStage"), W = st.clientWidth, H = st.clientHeight, side = W >= 900 || W > H * 1.15, P = $("sPage"), y, bar;
-  P.classList.toggle("side", side); P.classList.toggle("low", !side); P.classList.toggle("in", !!(p.a || p.next)); y = Math.round($("sTop").getBoundingClientRect().bottom) + 4; sLay.side = side; sLay.y = y; sLay.H = H;
-  P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); var free = H - y - low, q = p.i && sStepId && $("sPanel").querySelector(".s-step"), need = q ? q.offsetTop + q.offsetHeight + 40 : 0;      // a star in hand shows its button too
-  P.style.setProperty("--s-card", (p.i ? Math.round(Math.max(200, free * .36, Math.min(need, free * .56))) : p.a || p.next ? Math.round(Math.max(170, free * .3)) : 104) + "px");
+  P.classList.toggle("side", side); P.classList.toggle("low", !side); y = Math.round($("sTop").getBoundingClientRect().bottom) + 4; sLay.side = side; sLay.y = y; sLay.H = H;
+  P.style.setProperty("--s-nav", low + "px"); P.style.setProperty("--s-y", y + "px"); var free = H - y - low, q = sStepId && $("sPanel").querySelector(".s-step"), need = q ? q.offsetTop + q.offsetHeight + 40 : 0;      // a star in hand shows its button too
+  P.style.setProperty("--s-card", (p.i ? Math.round(Math.max(200, free * .36, Math.min(need, free * .56))) : p.a || p.next ? Math.round(Math.max(170, free * .3, Math.min(need, free * .56))) : 104) + "px");
   bar = $("sBar").offsetHeight; sOpenSheet(sSheet.open);
   var card = side ? 0 : parseFloat(P.style.getPropertyValue("--s-card"));      // the glass that is pulled up covers the sky and does not move it
   SKY.region({l:0, t:y, r:side ? $("sPanel").getBoundingClientRect().left - 6 : W, b:H - low - card - bar - (side ? 22 : 14)}, jump);
@@ -162,10 +163,11 @@ function sBar(){
   [].forEach.call(B.querySelectorAll("[data-sshape]"), function(b){ b.setAttribute("aria-pressed", String(b.getAttribute("data-sshape") === s)); });
   var q = document.querySelector("[data-ssound]"); if(q) q.setAttribute("aria-pressed", String(SKY.sound()));
 }
+function sGoal(){ openSheet('<div class="sh-k">Your life goal</div><div class="f"><textarea id="lgT" rows="4" dir="auto">' + esc(LS.conf.goal || board.apex || "") + '</textarea></div><button class="btn pri" data-lifegoalgo="1">Save</button>'); }
 /* Something in the sky was tapped: an area, a kind, a line, one star, the goal, or nothing (then one level up). */
-function sPick(o){
-  if(Date.now() - sRose < 500) return;      // the second tap of a double tap on the grip: the glass has just moved away from under it
-  if(o === "goal"){ openSheet('<div class="sh-k">Your life goal</div><div class="f"><textarea id="lgT" rows="4" dir="auto">' + esc(LS.conf.goal || board.apex || "") + '</textarea></div><button class="btn pri" data-lifegoalgo="1">Save</button>'); return; }
+function sPick(o, at){
+  if(at - sRoseAt < 700) return;      // the second tap of a double tap on the grip: the glass has just moved away from under it
+  if(o === "goal"){ sGoal(); return; }
   if(!o){ if(sStepId) sStep(null); else if(sUp()) location.hash = sUp(); return; }
   if(o.group) location.hash = sHash(o.k, o.group);
   else if(o.l) sStep(o.id, o.l.href);
@@ -217,11 +219,12 @@ function sNow(p, M){
   var n = p.day.filter(function(s){ return !s.done && s.act; })[0], f = flyStat(p.day), wk = flyDays(7).reduce(function(a, b){ return a + b; }, 0), run = runningNow(M.projects).length;
   return '<div class="box s-now" style="--a:' + (n ? n.c : "var(--gold)") + '">' + (n ? '<div class="s-nxt"><a class="any" dir="auto" href="#star/next"><small>Next' + (n.sub ? " · " + esc(n.sub) : "") + '</small><b>' + esc(n.t) + '</b></a><button class="s-go" ' + n.act + '>' + esc(n.label) + '</button></div>' :
       '<div class="s-nxt"><a href="#star/next"><small>Today</small><b>' + (p.day.length ? "Everything for today is lit" : "Nothing is waiting for you") + '</b></a></div>') +
-    '<div class="s-nums"><div><b>' + f.done + '</b>done today</div><div><b>' + f.left + '</b>ahead</div><div><b>' + wk + '</b>in 7 days</div><div><b>' + run + '</b>running</div></div></div>';
+    '<div class="s-nums"><div><b>' + f.done + '</b>done today</div><div><b>' + f.left + '</b>ahead</div><div><b>' + wk + '</b>in 7 days</div><div><b>' + run + '</b>running</div></div>' +
+    '<button class="s-goal" data-sgoal="1"><small>Your goal</small><span class="any" dir="auto">' + esc(LS.conf.goal || board.apex || "Write it down") + '</span></button></div>';
 }
 function sPanel(A, p, M){
   var Gm = GAME.G, gOn = !!Gm && !Gm.off, h = "", P = $("sPanel"), same = sPanel.was === route(), C = P.querySelector(".s-scroll"), top = same && C ? C.scrollTop : 0, held = same ? sHold(P) : null;
-  if(p.next) h = p.fly ? flyPanel(p.fly, M) : '<div class="box"><h3>Your moves</h3><p class="note">Nothing is waiting for you.</p>' + flyTell(null) + '</div>';
+  if(p.next) h = sStepHtml(p) + (p.fly ? flyPanel(p.fly, M) : '<div class="box"><h3>Your moves</h3><p class="note">Nothing is waiting for you.</p>' + flyTell(null) + '</div>');
   else if(!p.a){
     var hj = hijri(new Date());
     h = sNow(p, M) + '<div class="s-deck' + (gOn ? " gon" : "") + '" id="sDeck">' + (gOn ? gameSlim(Gm) : "") + '<div class="box s-tod"><h3>Today' + (hj ? ' <small class="s-hj">' + hj.d + ' ' + HMONTHS[hj.m - 1] + ' ' + hj.y + '</small>' : "") + (LS.conf.place ? '<a data-lifeplace="1" href="' + sHash() + '">' + esc(LS.conf.place) + '</a>' : "") + '</h3>' + sToday() +
@@ -244,10 +247,10 @@ function sPanel(A, p, M){
       (!p.g && !src.items.length ? lpStartersHtml(p.a) : "") +
       '<button class="btn" style="margin-top:10px" data-lifeadd="' + p.a.k + '">Add to ' + esc(p.a.s) + '</button></div>';
   }
-  var foc = P.contains(document.activeElement) && document.activeElement, tick = foc && foc.getAttribute("data-lifetick");
+  var foc = P.contains(document.activeElement) && document.activeElement, key = foc && ["data-lifetick", "data-spart", "data-sstep", "data-flysee"].filter(function(k){ return foc.hasAttribute(k); })[0], val = key && foc.getAttribute(key);
   P.innerHTML = '<button class="s-grip" data-sgrip="1"></button><div class="s-scroll' + (same ? "" : " s-new") + '">' + h + '</div>';
   sPanel.was = route(); sBack(P, held);
-  if(same && tick) [].forEach.call(P.querySelectorAll("[data-lifetick]"), function(b){ if(b.getAttribute("data-lifetick") === tick) b.focus({preventScroll:true}); });
+  if(same && key){ var again = [].filter.call(P.querySelectorAll("[" + key + "]"), function(b){ return b.getAttribute(key) === val; })[0]; if(again) again.focus({preventScroll:true}); }
   P.querySelector(".s-scroll").scrollTop = top;
 }
 /* A redraw of the same place keeps the words not yet sent and the lists he opened. */
@@ -272,19 +275,19 @@ function sWaits(p, src){
 }
 /* The star he tapped: what it is, when, and its button. */
 function sStepHtml(p){
-  var l = p.sky.lines.filter(function(z){ return z.id === p.i.id && z.k === p.a.k; })[0], s = l && l.s.filter(function(z){ return z.id === sStepId; })[0]; if(!s) return "";
+  var l = p.sky.lines.filter(function(z){ return p.i ? z.id === p.i.id && z.k === p.a.k : z.id === "todos"; })[0], s = l && l.s.filter(function(z){ return z.id === sStepId; })[0]; if(!s) return "";
   var f = s.ix >= 0 && p.fly ? p.fly[s.ix] : null, asked = f && f.ask && flyAsked(f.ask), who = f && !s.done ? f.sent ? "Sent, the PC records it" : f.now ? "In work" : f.quiet ? "Ahead" : FWHO[f.who] : "";
-  return '<div class="s-step" style="--a:' + l.c + '"><button class="s-x" data-sstep="" aria-label="Close this step">×</button><small>' + esc((s.done && !s.sent ? "Done · " : "") + SKY.when(s) + (who ? " · " + who : "")) + '</small><b class="any" dir="auto">' + esc(s.n) + '</b>' +
+  return '<div class="s-step" style="--a:' + l.c + '"><button class="s-x" data-sstep="" aria-label="Close this step">×</button><small>' + esc((s.done && !s.sent && !s.past ? "Done · " : "") + SKY.when(s) + (who ? " · " + who : "")) + '</small><b class="any" dir="auto">' + esc(s.n) + '</b>' +
     (s.gate || s.sub ? '<p class="any">' + esc([s.gate, s.sub].filter(Boolean).join(" · ")) + '</p>' : "") + (s.est && !s.nodate ? '<p class="note">The plan gives this step no date. The place is an estimate.</p>' : "") +
     (f && f.sent && f.undo && !f.done ? '<button class="btn" data-flyundo="' + esc(f.undo) + '">Undo</button>' : s.done || s.sent ? (s.act && f && f.todo ? '<button class="btn" ' + s.act + '>Open it again</button>' : "") : f && f.href ? '<a class="s-go" data-open="' + esc(f.hid) + '" href="' + esc(linkClean(f.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(f.label) + '</a>' : s.act ? '<button class="s-go" ' + s.act + '>' + (s.label === "Done" || s.label === "Reached" ? "✓ " : "") + esc(s.label) + '</button>' :
       f && f.ask ? '<button class="btn" data-flyask="' + s.ix + '"' + (asked ? " disabled" : "") + '>' + (asked ? "Asked " + esc(ago(asked)) : "Ask for it now") + '</button>' : "") + '</div>';
 }
 /* Where a project stands: four numbers, its phases as one bar, and the line of the last two weeks. */
 function sStand(n, fly, p){
-  var x = n.x, r = recOf(x), st = fly ? flyStat(fly) : null, d = r.dates || {}, l = p.sky.lines.filter(function(z){ return z.id === n.id; })[0], end = l && l.end, ph = r.phases || [], cur = ph.filter(function(q){ return q.status !== "passed"; })[0], days = d.started ? Math.max(0, dd(localDay(), d.started)) : null, tr = (r.trend || []).map(Number).filter(isFinite), up = tr.length > 7 ? Math.round(tr[tr.length - 1] - tr[tr.length - 8]) : null;
+  var x = n.x, r = recOf(x), st = fly ? flyStat(fly) : null, d = r.dates || {}, l = p.sky.lines.filter(function(z){ return z.id === n.id; })[0], end = l && l.end, ph = (Array.isArray(r.phases) ? r.phases : []).filter(Boolean), cur = ph.filter(function(q){ return q.status !== "passed"; })[0], days = d.started ? Math.max(0, dd(localDay(), d.started)) : null, tr = (Array.isArray(r.trend) ? r.trend : []).map(Number).filter(isFinite), up = tr.length > 7 ? Math.round(tr[tr.length - 1] - tr[tr.length - 8]) : null;
   var num = [[n.pct == null ? "–" : n.pct + "%", "so far"], [st ? st.done + "/" + st.n : r.total ? r.passed + "/" + r.total : "–", "steps"], [days == null ? "–" : days, days === 1 ? "day in" : "days in"], isClosed(x) ? [r.closed && r.closed.date ? fmtS(r.closed.date) : "–", "closed"] : [end ? (l.endEst ? "~" : "") + fmtS(isoDay(new Date(end))) : "–", l && l.endEst && end ? "a guess" : "likely end"]];
   return '<div class="s-nums">' + num.map(function(q){ return '<div><b>' + esc(q[0]) + '</b>' + esc(q[1]) + '</div>'; }).join("") + '</div>' +
-    (ph.length ? '<div class="s-where"><small>Where it stands</small><b class="any">' + (cur ? esc(cur.title) + (cur.total ? ", " + (cur.done || 0) + " of " + cur.total + " steps" : "") : "Every phase is passed") + '</b><div class="s-ph" role="img" aria-label="' + ph.filter(function(q){ return q.status === "passed"; }).length + ' of ' + ph.length + ' phases passed">' + ph.map(function(q){ var full = q.status === "passed"; return '<i class="' + (q === cur ? "s-cur" : "") + '" style="flex:' + Math.max(1, q.total || 0) + '"><u style="width:' + (full ? 100 : q.total ? Math.round(100 * (q.done || 0) / q.total) : 0) + '%"></u></i>'; }).join("") + '</div></div>' : "") +
+    (ph.length ? '<div class="s-where"><small>Where it stands</small><b class="any">' + (cur ? esc(cur.title) + (cur.total ? ", " + esc(cur.done || 0) + " of " + esc(cur.total) + " steps" : "") : "Every phase is passed") + '</b><div class="s-ph" role="img" aria-label="' + ph.filter(function(q){ return q.status === "passed"; }).length + ' of ' + ph.length + ' phases passed">' + ph.map(function(q){ var full = q.status === "passed"; return '<i class="' + (q === cur ? "s-cur" : "") + '" style="flex:' + Math.max(1, q.total || 0) + '"><u style="width:' + (full ? 100 : q.total ? Math.round(100 * (q.done || 0) / q.total) : 0) + '%"></u></i>'; }).join("") + '</div></div>' : "") +
     '<div class="s-chips">' + [isClosed(x) ? "" : '<span class="light ' + x.light + '"><i></i>' + esc(LIGHT[x.light] || "") + '</span>', x.late ? '<span class="chip bad">' + x.late + ' d late</span>' : "", d.due ? '<span class="chip">Due ' + esc(fmtS(d.due)) + '</span>' : "", up ? '<span class="chip' + (up > 0 ? " good" : "") + '">' + (up > 0 ? "+" : "") + up + (up === 1 ? " point" : " points") + ' in 7 days</span>' : "", r.risk_count ? '<span class="chip">' + esc(r.risk_count) + (r.risk_count === 1 ? " risk" : " risks") + '</span>' : ""].join("") + '</div>';
 }
 /* The parts of the project page, folded: each is drawn when it is opened. */
@@ -476,7 +479,7 @@ function sGrip(P){
   P.addEventListener("click", function(e){ if(Date.now() - sRose < 350){ e.preventDefault(); e.stopPropagation(); } }, true);
   P.addEventListener("pointerdown", function(e){ if(sLay.side || !e.target.closest(".s-grip")) return; gr = {y:e.clientY, h:P.offsetHeight, m:0}; P.setPointerCapture(e.pointerId); });
   P.addEventListener("pointermove", function(e){ if(!gr) return; gr.m = gr.y - e.clientY; if(Math.abs(gr.m) > 6){ P.classList.add("held"); P.style.height = Math.max(90, Math.min(window.innerHeight * .8, gr.h + gr.m)) + "px"; } });
-  function drop(){ if(!gr) return; var m = gr.m; gr = null; P.classList.remove("held"); P.style.height = ""; sDragged = sRose = Date.now(); sToggle(Math.abs(m) <= 6 ? !sSheet.open : Math.abs(m) > 40 ? m > 0 : sSheet.open); }
+  function drop(e){ if(!gr) return; sRoseAt = e.timeStamp; var m = gr.m; gr = null; P.classList.remove("held"); P.style.height = ""; sDragged = sRose = Date.now(); sToggle(Math.abs(m) <= 6 ? !sSheet.open : Math.abs(m) > 40 ? m > 0 : sSheet.open); }
   P.addEventListener("pointerup", drop); P.addEventListener("pointercancel", drop);
 }
 function sToggle(v){ sSheet.open = v; sOpenSheet(v); if($("sStage")){ sMeasure({i:sPlace(starModel(plModel())).i, a:/^star\/./.test(route())}); } }
@@ -489,10 +492,11 @@ document.addEventListener("click", function(ev){
   if((x = t.closest("[data-sview]"))){ if(/^star\/./.test(route())){ SKY.view(x.getAttribute("data-sview")); location.hash = "#star"; } else SKY.view(x.getAttribute("data-sview")); return; }
   if((x = t.closest("[data-sshape]"))){ putRaw("pl.sky", SKY.shape(x.getAttribute("data-sshape"))); sBar(); return; }
   if(t.closest("[data-ssound]")){ putRaw("pl.skysound", SKY.sound(!SKY.sound()) ? "1" : "0"); sBar(); return; }
+  if(t.closest("[data-sgoal]")){ sGoal(); return; }
   if((x = t.closest("[data-sstep]"))){ sStep(x.getAttribute("data-sstep") || null, x.getAttribute("data-sline")); return; }
   if((x = t.closest("[data-spart]"))){ var k = x.getAttribute("data-spart"); if(sParts[k]) delete sParts[k]; else sParts[k] = 1; plDraw(); return; }
 });
-document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("#sPanel [data-pmadd],#sPanel [data-lifelog]")) sSent = Date.now(); }, true);
+document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("#sPanel [data-pmadd],#sPanel [data-pmlink],#sPanel [data-lifelog]")) sSent = Date.now(); }, true);
 document.addEventListener("keydown", function(e){
   if(!/^star/.test(route()) || !$("sStage") || $("sheet").classList.contains("on") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   var d = {ArrowLeft:[60, 0], ArrowRight:[-60, 0], ArrowUp:[0, 60], ArrowDown:[0, -60]}[e.key];

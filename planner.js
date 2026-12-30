@@ -4,7 +4,17 @@
    the same everywhere, so every write lands in the same file in the same shape.
    PC data: desktop/portfolio.json (project packs, filtered on the PC) and desktop/brief.json (windows, waiting items). */
 
-var PORT = get("pj.port", null), BRIEF = get("pj.brief", null);
+/* The project records as the pages expect them: lists are lists without holes, and counts are numbers. */
+function plTidy(P){
+  var num = function(o, ks){ ks.forEach(function(k){ if(o[k] != null && typeof o[k] !== "number") o[k] = isFinite(Number(o[k])) ? Number(o[k]) : 0; }); };
+  if(P && Array.isArray(P.projects)) P.projects.forEach(function(p){
+    var r = p && p.rec; if(!r || typeof r !== "object") return;
+    ["phases", "tasks", "done_recent", "trend"].forEach(function(k){ if(r[k] != null) r[k] = Array.isArray(r[k]) ? r[k].filter(function(z){ return z != null; }) : []; });
+    num(r, ["passed", "total", "risk_count"]); (r.phases || []).forEach(function(h){ num(h, ["done", "total"]); }); (r.tasks || []).forEach(function(t){ num(t, ["blocks"]); });
+  });
+  return P;
+}
+var PORT = plTidy(get("pj.port", null)), BRIEF = get("pj.brief", null);
 var ANS = getAs("brief.answered", {});          // answered here; hidden until the PC drops them
 /* What he typed or tapped on a decision card, with a copy of the card, so the card can still say "Sent: ..." and be
    answered again. Kept for a week on this device only. */
@@ -71,7 +81,7 @@ function plLoad(){
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
               deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
-    if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
+    if(r[9]){ PORT = plTidy(r[9]); put("pj.port", PORT); }
     GAME.portTried = true; if(r[9]) GAME.portFresh = true;      // asked and answered, or failed: the game tells the two apart; "fresh" is read in this session
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }

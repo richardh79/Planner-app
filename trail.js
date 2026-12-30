@@ -3,7 +3,7 @@
    a star with a time. Nothing here is stored. A real date (a due day, an event, a tick, a gate that was passed) is used as it is;
    a step of a plan has no date of its own, so it gets an estimated one between the start and the likely finish, marked est.
    A line: {id, n, k (area), g (group), c, href, pct, quiet, end, endEst, s:[step]}
-   A step: {id, n, t, done (0 or its time), est, press (waits for him today), late, sent, sub, act, label, ix (its place in flySteps)} */
+   A step: {id, n, t, done (0 or its time), past (an event that is over, not ticked), est, press (waits for him today), late, sent, sub, act, label, ix (its place in flySteps)} */
 
 /* ---------- pure logic (tests/trail.unit.js runs this part on its own) ---------- */
 /* TRAIL-START */
@@ -43,15 +43,16 @@ function trReach(times, now){
 /* TRAIL-END */
 
 function trailOf(M, A, day){
-  var mid = trMs(localDay(), 0), noon = mid + TR_DAY / 2, td = localDay(), used = Object.create(null), dust = [], lines = [];
+  var mid = trMs(localDay(), 0), noon = mid + TR_DAY / 2, td = localDay(), dust = [], lines = [];
   function line(d, n, s){
-    var o = {id:n.id, n:n.n, k:d.k, g:n.g, c:d.c, href:sHash(d.k, n.g, n.id), pct:n.pct, quiet:d.k === "faith", s:s, end:null, endEst:true, x:!!n.x};
+    var o = {id:n.id, n:String(n.n == null ? "" : n.n), k:d.k, g:n.g, c:d.c, href:sHash(d.k, n.g, n.id), pct:n.pct, quiet:d.k === "faith", s:s, end:null, endEst:true, x:!!n.x};
     lines.push(o); return o;
   }
   LIFE_AREAS.forEach(function(d){
     A[d.k].items.forEach(function(n){
       if(n.rest && !n.it) return;
-      var o = n.x ? trProject(n, noon, used) : trItem(n, noon, mid, td), l = line(d, n, o.s);
+      var o, l; try{ o = n.x ? trProject(n, noon) : trItem(n, noon, mid, td); }catch(e){ o = {s:[]}; }      // one record that cannot be read costs its own line, never the page
+      l = line(d, n, o.s);
       l.end = o.end || null; l.endEst = o.est !== false;
     });
   });
@@ -66,17 +67,17 @@ function trailOf(M, A, day){
   var st = flyStat(day || []);
   return {areas:LIFE_AREAS.map(function(d){ return {k:d.k, n:d.s, c:d.c, pct:A[d.k].pct}; }), lines:lines, dust:dust, left:st.left, share:mean(LIFE_AREAS.map(function(d){ return {pct:A[d.k].pct}; })) || 0};
 }
-function trStep(s, ix){ return {id:s.id, n:s.t, t:s.at, done:s.done ? s.at : 0, est:!!s.est, press:!!s.press, late:!!s.late, nodate:!!s.nodate, sent:!!s.sent, sub:s.sub || "", gate:s.gate || "", act:s.act || "", label:s.label || "", ix:ix}; }
+function trStep(s, ix){ return {id:s.id, n:String(s.t == null ? "" : s.t), t:s.at, done:s.done ? s.at : 0, est:!!s.est, press:!!s.press, late:!!s.late, nodate:!!s.nodate, sent:!!s.sent, sub:s.sub || "", gate:s.gate || "", act:s.act || "", label:s.label || "", ix:ix}; }
 function trTodo(s, t, noon, td){
   if(t.done) s.at = Math.min(+new Date(t.at) || noon, noon + TR_DAY / 2);
   else if(t.due){ s.at = trMs(t.due); s.press = t.due <= td; s.late = t.due < td; }
   else { s.at = noon + 5 * TR_DAY; s.est = s.nodate = true; }
 }
 /* One project: the steps of its plan, his to-dos in it, and the cards that wait for him. */
-function trProject(n, noon, used){
+function trProject(n, noon){
   var x = n.x, r = recOf(x), td = localDay(), fl = flySteps(n) || [], pins = Object.create(null), dates = r.dates || {}, closed = isClosed(x) && r.closed && r.closed.date, recent = Object.create(null);
-  (r.phases || []).forEach(function(p){ if(p.gate_passed) pins[flyGate(p.title)] = trMs(p.gate_passed); });
-  (Array.isArray(r.done_recent) ? r.done_recent : []).forEach(function(d){ if(d.date) recent[d.title] = trMs(d.date); });
+  (Array.isArray(r.phases) ? r.phases : []).forEach(function(p){ if(p && p.gate_passed) pins[flyGate(p.title)] = trMs(p.gate_passed); });
+  (Array.isArray(r.done_recent) ? r.done_recent : []).forEach(function(d){ if(d && d.date) recent[d.title] = trMs(d.date); });
   var plan = fl.map(function(s, i){ return {s:s, ix:i, gate:s.gate || "", done:0, t:null, est:false}; }).filter(function(o){ return !o.s.todo; });
   var was = plan.filter(function(o){ return o.s.done; }), open = plan.filter(function(o){ return !o.s.done; });
   was.forEach(function(o){ if(recent[o.s.t] && recent[o.s.t] <= noon) o.t = o.done = recent[o.s.t]; });
@@ -90,7 +91,7 @@ function trProject(n, noon, used){
     var s = trStep({id:o.s.id, t:o.s.t, at:o.t, done:o.s.done, est:o.est, sent:o.s.sent, sub:o.s.sub, gate:o.s.gate, act:o.s.act, label:o.s.label}, o.ix), q = "task-" + x.id + "-" + o.s.id;
     if(!s.done && (due[q] || due[o.s.id])){ s.press = !s.sent; delete due[q]; delete due[o.s.id]; }
     return s; });
-  fl.forEach(function(s, i){ var t = s.todo && todos[s.id]; if(!t) return; used[s.id] = 1; delete due[s.id]; var o = {id:s.id, t:s.t, sub:s.sub, done:s.done, act:s.act, label:s.label}; trTodo(o, t, noon, td); out.push(trStep(o, i)); });
+  fl.forEach(function(s, i){ var t = s.todo && todos[s.id]; if(!t) return; delete due[s.id]; var o = {id:s.id, t:s.t, sub:s.sub, done:s.done, act:s.act, label:s.label}; trTodo(o, t, noon, td); out.push(trStep(o, i)); });
   Object.keys(due).forEach(function(q){
     var d = due[q]; if(d.kind !== "go" && d.kind !== "question" && d.kind !== "task") return;
     out.push(trStep({id:q, t:d.kind === "task" ? plCap(String(d.text || "")) : dQuestion(d), at:noon, press:true, act:'data-d="' + esc(q) + '"', label:d.kind === "task" ? "Open" : "Answer", sub:"Waits for your answer"}, -1)); });
@@ -115,6 +116,7 @@ function trItem(n, noon, mid, td){
   } else if(it.kind === "event"){
     d = it.date && trMs(it.date, specMin(it.start, timesOn(new Date(it.date + "T12:00:00"))));
     if(d) out.push(trStep({id:"event", t:it.n, at:d, done:it.date < td || lifeDone(it, it.date), press:it.date === td && !lifeDone(it, td), act:it.date === td ? trTick(it, td) : "", label:"Done"}, -1));
+    if(d && it.date < td && !lifeDone(it, it.date)) out[0].past = true;      // its day is over; nobody said it was done
   } else {
     var t = lifeToday().filter(function(z){ return z.it.id === it.id; })[0];
     if(t) out.push(trStep({id:"today", t:it.n, at:mid + (t.from == null ? 720 : t.from) * 60000, done:t.done, press:!t.done && n.g != null && it.area !== "faith", act:trTick(it, t.day), label:"Done"}, -1));

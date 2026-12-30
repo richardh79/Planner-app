@@ -20,7 +20,7 @@ var SKY = (function(){
 
   var st = null, sky, neb, g, gl = null, prog = {}, W = 0, H = 0, R = 1, T = 0, now = Date.now(), raf = 0, touched = 0, lastF = 0, gasAt = 0, dirty = 2, slow = 0, q0 = .42;
   var shape = "river", view = "all", place = {}, D = {areas:[], lines:[], dust:[], left:0, share:0}, lanes = [], byKey = Object.create(null), fx = [], labels = [], boxes = [], fades = new Map(), morph = 0;
-  var reg = null, cur = {l:0, t:0, r:1, b:1}, cx = 0, yc = 0, bx = 1, by = 1, ar = 1, fly = null, vel = {x:0, y:0}, on = {}, sayEnd = 0, sayT = 0, sound = true, ac = null;
+  var reg = null, cur = {l:0, t:0, r:1, b:1}, cx = 0, yc = 0, bx = 1, by = 1, ar = 1, fly = null, vel = {x:0, y:0}, on = {}, sayEnd = 0, sayT = 0, sound = true, ac = null, hush = 0;
   var cam = {x:0, y:0, zx:1, zy:1, N:.6, S:.42, C:9.9};
 
   /* ---------- the two shapes ---------- */
@@ -217,7 +217,7 @@ var SKY = (function(){
     if(s.mv){ var e = smooth(0, 1, (T - s.mv.t) / 900); if(e >= 1) s.mv = 0; else u = mix(s.mv.u, u, e); } return u;
   }
   function own(l){ return !place.item || place.item === l.id && place.area === l.k; }
-  function picked(s){ return place.step === s.id && own(s.l) && place.item === s.l.id; }
+  function picked(s){ return place.step === s.id && (place.item ? own(s.l) : place.next && s.l.id === "todos"); }
   function draw(){
     g.setTransform(R, 0, 0, R, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.setLineDash([]);
     var lit = !!prog[shape]; if(lit) g.clearRect(0, 0, W, H); else { g.fillStyle = NIGHT; g.fillRect(0, 0, W, H); } if(!lanes.length) return;
@@ -324,7 +324,7 @@ var SKY = (function(){
   /* ---------- sound and words ---------- */
   function chime(n){
     if(!sound || !(navigator.userActivation && navigator.userActivation.hasBeenActive)) return;
-    try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); n.forEach(function(f, i){ var t = ac.currentTime + i * .09, o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = f; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.12, t + .02); v.gain.exponentialRampToValueAtTime(.0004, t + 1.5); o.connect(v); v.connect(ac.destination); o.start(t); o.stop(t + 1.6); }); }catch(e){}
+    try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); n.forEach(function(f, i){ var t = ac.currentTime + i * .09, o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = f; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.12, t + .02); v.gain.exponentialRampToValueAtTime(.0004, t + 1.5); o.connect(v); v.connect(ac.destination); o.start(t); o.stop(t + 1.6); }); clearTimeout(hush); hush = setTimeout(function(){ ac.suspend(); }, 2000 + n.length * 90); }catch(e){}      // no sound is running between two chimes
   }
   function say(b, s, ms){ var e = $("sSay"); if(!e) return; e.innerHTML = "<b></b><span></span>"; e.firstChild.textContent = b; e.lastChild.textContent = s; e.className = "s-say on"; clearTimeout(sayT); sayEnd = performance.now() + ms; sayT = setTimeout(function(){ e.className = "s-say"; wake(); }, ms); }
 
@@ -343,7 +343,7 @@ var SKY = (function(){
           s.l = l; s.i = q; s.ph = (hash(l.id + s.id) * TAU); s.w = (hash(s.id + l.id) - .5) * l.gap * (n < 3 ? .5 : .62); var key = l.k + "|" + l.id + "|" + s.id, o = old[key]; byKey[key] = s; if((s.done || s.t) >= lastT){ lastT = s.done || s.t; last = s; }
           if(!s.done && (!l.next || s.t < l.next.t)) l.next = s;
           if(!s.done && s.press && (!D.first || s.t < D.first.t)) D.first = s;
-          if(o){ s.from = [o.x, o.y]; s.x = o.x; s.y = o.y; s.u = o.u; if(o.mv) s.mv = o.mv; if(!!o.done !== !!s.done || !!o.sent !== !!s.sent){ s.mv = {u:o.u == null ? 0 : o.u, t:T}; if(s.done && !o.done || s.sent && !o.sent){ lit.push(s); was = 1; } } }
+          if(o){ s.from = [o.x, o.y]; s.x = o.x; s.y = o.y; s.u = o.u; if(o.mv) s.mv = o.mv; if(!!o.done !== !!s.done || !!o.sent !== !!s.sent){ s.mv = {u:o.u == null ? 0 : o.u, t:T}; if(s.done && !o.done && !s.past || s.sent && !o.sent){ lit.push(s); was = 1; } } }
         });
         if(last) last.last = true; if(was && l.full) done.push(l);
       });
@@ -373,7 +373,7 @@ var SKY = (function(){
       var p = ptr.get(e.pointerId); if(!p){ if(e.pointerType === "mouse"){ sky.style.cursor = hit(e.clientX, e.clientY) ? "pointer" : ""; wakeSoft(); } return; } var dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
       if(ptr.size === 1){ if(!down.moved && Math.hypot(p.x - down.x, p.y - down.y) < 7) return; if(!down.moved){ down.moved = true; dx = p.x - down.x; dy = p.y - down.y; } pan(dx, dy); vel.x = mix(vel.x, dx, .5); vel.y = mix(vel.y, dy, .5); }
       else { var a = Array.from(ptr.values()), d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mx = (a[0].x + a[1].x) / 2, my = (a[0].y + a[1].y) / 2; if(pin){ pan(mx - pin.x, my - pin.y); zoomAt(mx, my, d / Math.max(1, pin.d)); } pin = {d:d, x:mx, y:my}; } });
-    function up(e){ if(!ptr.delete(e.pointerId)) return; pin = null; if(skyStill.matches) vel.x = vel.y = 0; if(e.type === "pointerup" && !ptr.size && down && !down.moved) tap(e.clientX, e.clientY); if(ptr.size) down = {x:0, y:0, moved:true}; }
+    function up(e){ if(!ptr.delete(e.pointerId)) return; pin = null; if(skyStill.matches) vel.x = vel.y = 0; if(e.type === "pointerup" && !ptr.size && down && !down.moved) tap(e.clientX, e.clientY, e.timeStamp); if(ptr.size) down = {x:0, y:0, moved:true}; }
     sky.addEventListener("pointerup", up); sky.addEventListener("pointercancel", up);
     sky.addEventListener("wheel", function(e){ e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * (e.deltaMode ? 20 : 1), -120, 120) * (e.ctrlKey ? .01 : .0028))); }, {passive:false});
   }
@@ -386,18 +386,18 @@ var SKY = (function(){
     if(near.length < 4 || place.item || near[0][0] < 5 && near[0][1].l.thin > 14) { var m = near.filter(function(q){ return own(q[1].l); }); return (place.item && m.length ? m : near)[0][1]; }
     return near[0][1].l.thin > 12 ? near[0][1].l : D.areas.filter(function(a){ return a.k === near[0][1].l.k; })[0];
   }
-  function tap(x, y){ if(on.pick) on.pick(hit(x, y)); }
+  function tap(x, y, at){ if(on.pick) on.pick(hit(x, y), at); }
 
   return {
     mount:function(stage, o){
-      on = o || {}; st = stage; sky = stage.querySelector("#sSky"); neb = stage.querySelector("#sGas"); g = sky.getContext("2d"); W = H = 0; reg = null; q0 = .42; fades = new Map(); fx = []; ptr = new Map(); down = pin = null; start(); hands();
-      neb.addEventListener("webglcontextlost", function(e){ e.preventDefault(); prog = {}; wake(); }); neb.addEventListener("webglcontextrestored", function(){ prog = {}; wake(); }); cam = SHAPES[shape].views("all"); view = "all"; place = {}; measure();
+      if(gl){ var ex = gl.getExtension("WEBGL_lose_context"); if(ex) ex.loseContext(); } on = o || {}; st = stage; sky = stage.querySelector("#sSky"); neb = stage.querySelector("#sGas"); g = sky.getContext("2d"); W = H = 0; reg = null; q0 = .42; fades = new Map(); fx = []; ptr = new Map(); down = pin = null; start(); hands();
+      neb.addEventListener("webglcontextlost", function(e){ if(e.target !== neb) return; e.preventDefault(); prog = {}; wake(); }); neb.addEventListener("webglcontextrestored", function(){ prog = {}; wake(); }); cam = SHAPES[shape].views("all"); view = "all"; place = {}; measure();
     },
     set:set, region:region, wake:wake, cheer:cheer, zoom:function(k){ zoomAt(cx, yc, k); }, pan:pan,
     look:function(p, ms){ var was = JSON.stringify([place.area, place.group, place.item, place.next]), nw = JSON.stringify([p.area, p.group, p.item, p.next]); place = p; if(was !== nw || ms === 0) { if(!p.area) view = p.next ? "today" : view || "all"; aim(ms === 0 ? 1 : 0); if(on.view) on.view(view); } wake(); },
     view:function(v){ if(v) setView(v); return view; },
     shape:function(k){
-      if(!k || k === shape || !SHAPES[k]) return shape; D.lines.forEach(function(l){ l.s.forEach(function(s){ s.from = [s.x, s.y]; }); }); shape = k; fly = null; frame(); cam = SHAPES[k].views(view || "all"); var v = view; aim(1); if(fly){ cam = fly.b; fly = null; } view = v;
+      if(!k || k === shape || !Object.prototype.hasOwnProperty.call(SHAPES, k)) return shape; D.lines.forEach(function(l){ l.s.forEach(function(s){ s.from = [s.x, s.y]; }); }); shape = k; fly = null; frame(); cam = SHAPES[k].views(view || "all"); var v = view; aim(1); if(fly){ cam = fly.b; fly = null; } view = v;
       if(!skyStill.matches && W) morph = performance.now(); wake(); return shape; },
     sound:function(v){ if(v != null) sound = v; return sound; },
     ok:function(){ return !!prog[shape]; }, when:when, hit:hit,
