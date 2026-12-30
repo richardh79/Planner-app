@@ -883,7 +883,7 @@ async function openWith(ctx, noHandler) {
   {
     reset();
     const lifeAt = new Date().toISOString(), L = o => JSON.stringify(o) + "\n";
-    files["data/life.jsonl"] = ["a", "b", "c"].map((id, i) => L({ op: "set", id: "r" + id, n: "Routine " + id.toUpperCase(), area: "work", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], at: lifeAt })).join("");      // no times: all three are "any time today", whatever the hour
+    files["data/life.jsonl"] = ["a", "b", "c"].map((id, i) => L({ op: "set", id: "r" + id, n: "Routine " + id.toUpperCase(), area: "work", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", at: lifeAt })).join("");      // from midnight: all three are already open, whatever the hour
     delete files["data/game.jsonl"];
     const cc = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" }), pc = await openWith(cc), ce = [];
     pc.on("pageerror", e => ce.push(String(e)));
