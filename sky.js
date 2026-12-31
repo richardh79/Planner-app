@@ -1,340 +1,408 @@
 "use strict";
-/* The scene behind the star page: one full-page 3D drawing on the graphics chip (WebGL, no library).
-   The ten rings of the star run past the edges of the screen, so the whole page is the star; the years in view are
-   bright and the later ones fade into the ground. star.js says what to show (skySet) and reads back where a tile is on
-   the screen (skyAt) and what is under a finger (skyHit). Without WebGL the page still works: names, goal and cards
-   are ordinary page elements placed by the same sums. */
+/* The sky of the star page: past, present and future in one picture, in two shapes over the same data.
+     river   the past flows in from the left, today is a line of light, the goal is the star on the far right
+     spiral  the goal is the centre, today is a ring, the past lies outside it and the future runs in to the goal
+   Stars, lines and names are drawn on a 2D canvas at the full sharpness of the screen; the glowing gas is one WebGL picture
+   under it, and is simply missing where WebGL is. The data comes from trail.js; star.js says where to look and hears what was tapped.
+   Time is stretched near today and squeezed far away: u = asinh(days / half a day), so hours and years fit on one screen. */
 
-var SKY = {cv:null, gl:null, on:false, t:0, last:0, busy:0, raf:0, each:null, px:0, py:0, tx:0, ty:0, rip:-9, ripC:[0, 0], sparks:[], flare:null, intro:0,
-  now:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
-  to:{cx:0, cy:0, s:1, spin:0, tilt:20, zoom:1, open:0, tint:[0, 0, 0], lift:[0, 0, 0, 0, 0, 0, 0, 0]},
-  kt:null, fold:0, foldTo:0, grow:0,
-  st:[0, 0, 0, 0, 0, 0, 0, 0], gold:[0, 0, 0, 0, 0, 0, 0, 0], year:1,
-  col:null, lvl:null, lv:0, lk:"", lkv:null};      // the game: a colour for each crystal, and the rank that colours the space (null: as before)
-var SKY_P = 1700;                                                        // how far the eye is, in screen pixels
-var SKY_LOOK = {
-  dark:{b0:"#1a4a5a", b1:"#040d16", edge:"#0d2838", slab:"#133c50", line:"#b8923f", gold:"#f2c14e", eye:"#0a141e", amb:.50, top:1.12, off:.13, glow:.42, tint:.20},
-  light:{b0:"#f7f1e2", b1:"#cdbf9d", edge:"#f3ebd9", slab:"#c3dad5", line:"#b18a34", gold:"#e3a92c", eye:"#fbf5e6", amb:.66, top:1.0, off:.34, glow:.30, tint:.12},
-  mid:{b0:"#e6d6a8", b1:"#b59a5c", edge:"#ead9a9", slab:"#dcc78d", line:"#6b4d1a", gold:"#d99a1c", eye:"#f5e9c8", amb:.64, top:1.0, off:.34, glow:.28, tint:.12}};
 var skyStill = window.matchMedia ? matchMedia("(prefers-reduced-motion:reduce)") : {matches:false};
-function skyRgb(h){ var n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
-/* The game paints from copies: SKY_LOOK and the area colours are never changed. A crystal goes from grey to its own colour
-   with its rank; the space goes from a quiet, greyed look (Stone) through the plain one (Crystal) to a golden one (Crown). */
-var SKY_GREY = {dark:"#56636d", light:"#a2abb0", mid:"#a69f8a"}, SKY_RANKMIX = [0, .30, .62, .92, 1];
-var SKY_SPACE = {      // Stone and Crown for the dark scene, as approved; the other themes are worked out from their own look below
-  s0:{b0:"#1b2a33", b1:"#05090d", gold:"#8f7a48", line:"#5d5a4c", slab:"#1b2a33", glow:.12},
-  s4:{b0:"#6a5a2c", b1:"#0c2a35", edge:"#1c4a58", gold:"#ffd566", line:"#ffd778", slab:"#1b6a80", glow:1, off:.3}};
-function skyHex2(v){ return ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); }
-function skyMixHex(a, b, t){ return "#" + skyMix(skyRgb(a), skyRgb(b), t).map(skyHex2).join(""); }
-function skyGrey(h, t){ var c = skyRgb(h), y = .3 * c[0] + .59 * c[1] + .11 * c[2]; return skyMixHex(h, "#" + [y, y, y].map(skyHex2).join(""), t); }
-function skyCrystal(hex, rank){ return skyMix(skyRgb(SKY_GREY[document.documentElement.dataset.theme] || SKY_GREY.dark), skyRgb(hex), SKY_RANKMIX[Math.max(0, Math.min(4, rank))]); }
-function skyEnds(th, B){
-  if(th === "dark" || !SKY_LOOK[th]) return [Object.assign({}, B, SKY_SPACE.s0), Object.assign({}, B, SKY_SPACE.s4)];
-  var s0 = Object.assign({}, B), s4 = Object.assign({}, B);
-  ["b0", "b1", "edge", "slab", "line", "gold"].forEach(function(k){ s0[k] = skyGrey(B[k], .6); });
-  s0.glow = B.glow * .35;
-  s4.b0 = skyMixHex(B.b0, "#ffe08a", .26); s4.line = skyMixHex(B.line, "#f2b834", .5); s4.gold = skyMixHex(B.gold, "#f5b82e", .5); s4.glow = Math.min(1, B.glow * 2.2);
-  return [s0, s4];
-}
-/* The look for this theme at the level the star has reached, 0 (Stone) to 4 (Crown); 2 is the plain look. */
-function skyLookNow(){
-  var th = document.documentElement.dataset.theme, B = SKY_LOOK[th] || SKY_LOOK.dark;
-  if(SKY.lvl == null) return B;
-  var key = th + "|" + SKY.lv.toFixed(3); if(SKY.lk === key) return SKY.lkv;
-  var E = skyEnds(th, B), lo = SKY.lv < 2, a = lo ? E[0] : B, b = lo ? B : E[1], t = lo ? SKY.lv / 2 : (SKY.lv - 2) / 2, o = Object.assign({}, B);
-  Object.keys(b).forEach(function(k){ if(typeof b[k] === "string" && /^#/.test(b[k]) && /^#/.test(a[k])) o[k] = skyMixHex(a[k], b[k], t); else if(typeof b[k] === "number") o[k] = a[k] + (b[k] - a[k]) * t; });
-  SKY.lk = key; SKY.lkv = o; return o;
-}
-/* The game's colours for the crystals and its rank for the space; null for both puts the plain look back. */
-function skyGame(col, lvl){
-  SKY.col = col;
-  if(lvl == null) SKY.lvl = null; else { if(SKY.lvl == null || !skyOk()) SKY.lv = lvl; SKY.lvl = lvl; }
-  skyWake();
-}
-function skyColAt(i){ return SKY.col && SKY.col[i] ? SKY.col[i] : skyRgb(LIFE_AREAS[i].c); }
 
-/* ---------- the shapes ---------- */
-function skyMid(R, q){ var h = R[q + 1] - R[q], a = Math.min(.40, .854 - .146 * R[q] / h - .06); return (R[q] + a * h) / Math.cos(Math.PI / 8); }
-function skyKite(R, k, i){ var a = -90 + 45 * i, m = skyMid(R, k); return [pol(0, 0, R[k], a), pol(0, 0, m, a + 22.5), pol(0, 0, R[k + 1], a), pol(0, 0, m, a - 22.5)]; }
-/* Each corner carries: place (3), which way it faces (3), its tile's middle (2), area, ring, part.
-   Parts: 0 ground slab, 1 gem, 2 small star, 3 gold wheel, 4 gold inlay, 5 the eye. */
-function skyMesh(){
-  var R = sRadii(), V = [];
-  function tri(a, b, c, mid, area, ring, part){
-    var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    var n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
-    var out = n[0] * ((a[0] + b[0] + c[0]) / 3 - mid[0]) + n[1] * ((a[1] + b[1] + c[1]) / 3 - mid[1]) + n[2] * 30 < 0 ? -1 : 1;
-    [a, b, c].forEach(function(p){ V.push(p[0], p[1], p[2], out * n[0] / l, out * n[1] / l, out * n[2] / l, mid[0], mid[1], area, ring, part); });
-  }
-  function at(p, z){ return p.map(function(q){ return [q[0], q[1], z]; }); }
-  function band(lo, hi, mid, area, ring, part){ lo.forEach(function(p, j){ var j2 = (j + 1) % lo.length; tri(p, lo[j2], hi[j2], mid, area, ring, part); tri(p, hi[j2], hi[j], mid, area, ring, part); }); }
-  function lid(p, z, mid, area, ring, part){ var c = [mid[0], mid[1], z]; p.forEach(function(q, j){ tri(c, q, p[(j + 1) % p.length], mid, area, ring, part); }); }
-  function burst(mid, n, r, ri, rot){ var a = []; for(var j = 0; j < n * 2; j++) a.push(pol(mid[0], mid[1], j % 2 ? ri : r, rot + j * 180 / n)); return a; }
-  for(var k = 0; k < 10; k++) for(var i = 0; i < 8; i++){
-    var a = -90 + 45 * i, z = -k * 13, h = R[k + 1] - R[k], u = h / 45, c = pol(0, 0, (R[k] + R[k + 1]) / 2, a), K = skyKite(R, k, i);
-    var f1 = k ? [pol(0, 0, R[k], a), pol(0, 0, skyMid(R, k - 1), a + 22.5), pol(0, 0, R[k], a + 45), pol(0, 0, skyMid(R, k), a + 22.5)] : [pol(0, 0, R[0], a), pol(0, 0, R[0], a + 45), pol(0, 0, skyMid(R, 0), a + 22.5)];
-    var c1 = pol(0, 0, k ? (skyMid(R, k - 1) + skyMid(R, k)) / 2 : R[0] * 1.02, a + 22.5), s1 = shrinkTo(f1, c1, .93);
-    band(at(f1, z - 9), at(s1, z - 1), c1, i, k, 0); lid(at(s1, z - 1), z + 1.5, c1, i, k, 0);
-    var f2 = [pol(0, 0, R[k + 1], a), pol(0, 0, skyMid(R, k), a + 22.5), pol(0, 0, R[k + 1], a + 45)], c2 = [(f2[0][0] + f2[1][0] + f2[2][0]) / 3, (f2[0][1] + f2[1][1] + f2[2][1]) / 3], s2 = shrinkTo(f2, c2, .93);
-    band(at(f2, z - 9), at(s2, z - 2), c2, i, k, 0); lid(at(s2, z - 2), z - 1, c2, i, k, 0);
-    var k1 = shrinkTo(K, c, .98), k2 = shrinkTo(K, c, .90), k3 = shrinkTo(K, c, .56);
-    band(at(k1, z - 9), at(k1, z + 3), c, i, k, 4); band(at(k1, z + 3), at(k2, z + 3.6), c, i, k, 4);
-    band(at(k2, z + 3), at(k3, z + 5 + 9 * Math.min(u, 2.2)), c, i, k, 1); lid(at(k3, z + 5 + 9 * Math.min(u, 2.2)), z + 5 + 9.6 * Math.min(u, 2.2), c, i, k, 1);
-    var b = burst(c, 8, h * .185, h * .1, a), top = z + 6 + 10 * Math.min(u, 2.2);
-    band(at(b, top - 3), at(b, top + 1), c, i, k, 2); lid(at(b, top + 1), top + 5 * Math.min(u, 2.2), c, i, k, 2);
-  }
-  var O = [0, 0], w1 = burst(O, 16, 96, 84, 0), w2 = shrinkTo(w1, O, .95), e1 = burst(O, 24, 80, 80, 0), e2 = burst(O, 24, 75, 75, 0);
-  band(at(w1, -8), at(w1, 12), O, 8, 0, 3); band(at(w1, 12), at(w2, 17), O, 8, 0, 3); band(at(w2, 17), at(shrinkTo(w1, O, .86), 19), O, 8, 0, 3);
-  band(at(e1, 12), at(e1, 23), O, 8, 0, 3); band(at(e1, 23), at(e2, 21), O, 8, 0, 3); lid(at(e2, 20), 20, O, 8, 0, 5);
-  return new Float32Array(V);
-}
+var SKY = (function(){
+  var TAU = Math.PI * 2, PI = Math.PI, DAY = 86400000, TW = .95, SEC = TAU / 8, IN = .1, INK = "#f6f1e7", SOFT = "#c9c3d2", NIGHT = "#08070d";
+  var P0 = 7, C0 = 7.4, amp = .2;                       // how far the picture reaches back and ahead, in u; the goal stands at C0
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+  function mix(a, b, t){ return a + (b - a) * t; }
+  function smooth(a, b, t){ t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function rgb(c){ return [1, 3, 5].map(function(i){ return parseInt(c.slice(i, i + 2), 16) / 255; }); }
+  function warp(d){ return Math.asinh(d / .5); }
+  function uOf(t){ return warp((t - now) / DAY); }
 
-/* ---------- the drawing programs ---------- */
-var SKY_BG = "uniform vec2 uRes,uC;uniform vec3 uB0,uB1,uGold,uTint;uniform float uGlow,uGR,uTintA;" +
-  "vec3 ground(vec2 p){float d=distance(p,uC)/length(uRes);vec3 c=mix(uB0,uB1,smoothstep(0.,.62,d));c=mix(c,uTint,uTintA*(1.-smoothstep(.05,.6,d)));" +
-  "float g=distance(p,uC)/uGR;return mix(c,uGold,uGlow*exp(-g*g));}";
-var SKY_VS = "attribute vec3 aP,aN;attribute vec2 aM;attribute vec3 aK;" +
-  "uniform vec2 uView,uAt;uniform vec2 uRipC;uniform float uS,uSpin,uTilt,uYaw,uT,uIntro,uZoom,uOpen,uYear,uRip,uP;uniform vec3 uCol[8];uniform float uSt[8],uAu[8],uLift[8];uniform vec3 uEdge,uSlab,uLine,uGoldV,uEye;" +
-  "varying vec3 vC,vN;varying float vF,vG,vShine,vM;varying vec2 vL,vR;" +
-  "vec3 turn(vec3 p,vec3 x,float a){float c=cos(a),s=sin(a);return p*c+cross(x,p)*s+x*dot(x,p)*(1.-c);}" +
-  "void main(){vec3 p=aP,n=aN;vec2 o=aP.xy-aM;float i=aK.x,k=aK.y,part=aK.z,r=length(aM);int ix=int(min(i,7.)+.5);vec3 a=uCol[ix];" +
-  "bool tile=part==1.||part==2.||part==4.;float mine=1.-step(.5,abs(k+1.-uYear)),st=uSt[ix],lit=0.;" +
-  "vec3 ax=r>1.?vec3(aM/r,0.):vec3(1.,0.,0.);vec3 m=vec3(aM,-k*13.);vG=0.;float puff=0.;" +
-  "vL=r>1.?vec2(dot(o,aM/r),dot(o,vec2(-aM.y,aM.x)/r))/(r*.17):o/85.;vM=part==0.||part==5.?0.:part==1.?2.:1.;if(part==2.)vM=uAu[ix]*mine;" +
-  /* tiles come in ring by ring and settle flat */
-  "float q=clamp(uIntro*2.4-k*.13-mod(i*3.,8.)*.05,0.,1.);q=1.-pow(1.-q,3.);if(part!=3.&&part!=5.){p.xy+=ax.xy*(1.-q)*(60.+r*.25);p.z-=(1.-q)*60.;}" +
-  /* a touch sends a ring of light outward; nothing turns over */
-  "if(tile){float w=(uT-uRip)*620.-distance(aM,uRipC),e=clamp(w/230.,0.,1.);puff=sin(e*3.1416)*.34;" +
-  "p.z+=uLift[ix]*(mine>.5?30.:9.)*(1.-uOpen);p.xy=m.xy+(p.xy-m.xy)*(1.+uLift[ix]*(mine>.5?.10:.0));}" +
-  "p.z+=sin(uT*.9-r*.012+i*.785)*2.4*(1.-uOpen);" +
-  "float sp=part==3.?0.:uSpin;float c=cos(sp),s=sin(sp);p.xy=mat2(c,s,-s,c)*p.xy;n.xy=mat2(c,s,-s,c)*n.xy;vR=part==3.||part==5.?vec2(999.):p.xy;p*=uS;" +
-  "c=cos(uTilt);s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);" +
-  "c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
-  "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);if(w<.12)gl_Position=vec4(2.,2.,2.,1.);" +
-  "vec3 off=mix(uEdge,a,.24);vShine=.35;" +
-  "if(part==0.)vC=uSlab;else if(part==1.){lit=mine*step(.5,st);vC=mix(off,mix(mix(uEdge,a,.6),a,step(1.5,st)),lit);vC=mix(vC,mix(uEdge,a,.6),(1.-step(uYear-1.5,k))*.8);vShine=.4+.6*lit;vG=lit*uLift[ix]*.25;}" +
-  "else if(part==2.){lit=mine*step(.5,st);vC=mix(mix(off,uLine,.5),mix(vec3(1.,.98,.92),uGoldV,uAu[ix]),lit);vG=lit*(.10+.22*uAu[ix]*(.5+.5*sin(uT*2.4+i)));}" +
-  "else if(part==4.){lit=mine*step(.5,st);vC=mix(mix(uEdge,uLine,.55),uGoldV,lit*.9);vG=lit*uLift[ix]*.3;}else if(part==3.){vC=uGoldV;vShine=.9;}else{vC=uEye;vShine=.1;}" +
-  /* light runs out from the goal */
-  "float wave=mod(uT*70.,560.),d=(r-wave)/34.;vG+=puff;if(part!=3.&&part!=5.)vG+=.13*exp(-d*d)*(1.-wave/640.)*(1.-uOpen);" +
-  "float out1=max(0.,k-uZoom+1.);vF=k<uZoom-1.?1.:mix(1.,.56*pow(.76,out1-1.),clamp(out1,0.,1.));if(part==3.||part==5.)vF=1.;vF*=mix(1.,k<.5?1.:.34,uOpen)*clamp(q*1.6,0.,1.);vN=n;}";
-/* An open area: a plate that unfolds from its tile, with columns of gems on it. Each corner carries its colour, and
-   when it appears, how far it is from the hub and what it is (0 plain, 1 filled, 2 being worked on, 3 rewarded). */
-var SKY_KV = "attribute vec3 aP,aN,aC,aX,aL;uniform vec2 uView,uAt,uAxis;uniform float uS,uTilt,uYaw,uT,uP,uFold,uGrow;varying vec3 vC,vN;varying float vF,vG,vShine,vM;varying vec2 vL,vR;" +
-  "vec3 turn(vec3 p,vec3 x,float a){float c=cos(a),s=sin(a);return p*c+cross(x,p)*s+x*dot(x,p)*(1.-c);}" +
-  "void main(){vec3 p=aP,n=aN;vL=aL.xy;vM=aL.z;vR=vec2(999.);float q=clamp(uGrow*2.6-aX.x,0.,1.);q=1.-pow(1.-q,3.);if(aX.x>0.)p.z-=(1.-q)*46.;p.z+=26.;" +
-  "float a=(1.-uFold)*.5;p=turn(p,vec3(uAxis,0.),a)*(.12+.88*uFold);n=turn(n,vec3(uAxis,0.),a);p*=uS;" +
-  "float c=cos(uTilt),s=sin(uTilt);p=vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c);c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);" +
-  "float w=(uP-p.z)/uP;vec2 xy=uAt*w+p.xy;gl_Position=vec4(xy.x/uView.x*2.-w,w-xy.y/uView.y*2.,-p.z/6000.*w,w);vC=aC;vN=n;vF=smoothstep(0.,.35,uFold);" +
-  "float d=(aX.y-mod(uT*210.,1100.))/46.;vG=aX.z>.5?.34*exp(-d*d):0.;if(aX.z>1.5&&aX.z<2.5)vG+=.22+.22*sin(uT*3.2);if(aX.z>2.5)vG+=.16+.16*sin(uT*2.1+aX.y);vShine=aX.x>0.?(aX.z>.5?1.:.3):.18;}";
-var SKY_FS = "precision highp float;" + SKY_BG + "varying vec3 vC,vN;varying float vF,vG,vShine,vM;varying vec2 vL,vR;uniform float uAmb,uTop;uniform vec3 uSun;" +
-  "uniform vec2 uShade;uniform float uT;" +
-  /* a lattice of eight-pointed stars joined by lines, engraved on the open plate */
-  "float khatim(vec2 p){vec2 c=abs(fract(p)-.5);float s=min(max(c.x,c.y),(c.x+c.y)*.7071)-.29,l=1.-smoothstep(.006,.03,abs(s));" +
-  "l=max(l,step(.41,c.x)*(1.-smoothstep(.004,.024,c.y)));return max(l,step(.41,c.y)*(1.-smoothstep(.004,.024,c.x)));}" +
-  "void main(){vec3 n=normalize(normalize(vN)+vec3(vL,0.)*(vM==3.?0.:.16));float d=max(dot(n,uSun),0.);vec3 r=2.*n.z*n-vec3(0.,0.,1.);float s=max(dot(r,uSun),0.),lum=uAmb+(uTop-uAmb)*d;vec3 c;" +
-  /* what the metal and the gems see: a bright sky above, a dark floor, a window to one side */
-  "float env=.12+.62*smoothstep(-.55,.85,-r.y)+.95*pow(s,7.)+.3*smoothstep(.42,.5,r.x)*(1.-smoothstep(.62,.72,r.x));" +
-  "if(vM>.5&&vM<1.5){c=mix(vC*vec3(.46,.34,.24),vC*1.02,clamp(env,0.,1.05))+vec3(1.,.93,.78)*pow(s,48.)*.5*vShine;}" +
-  "else if(vM>1.5&&vM<2.5){float a=atan(vL.y,vL.x),q=length(vL),f1=abs(fract(a*1.2732+q*.8+n.x*1.9)-.5)*2.,f2=abs(fract(a*.6366-q*1.3+n.y*2.3)-.5)*2.;" +
-  "float cut=smoothstep(.15,.95,f1)*.6+smoothstep(.45,.9,f2)*.5;c=vC*(lum*.72+cut*.34*vShine);c+=vC*vC*(1.-smoothstep(.0,.9,q))*.45*vShine;" +
-  "c=mix(c,vec3(1.),clamp((env-.55)*.55,0.,.5)*vShine);c+=vec3(1.,.97,.9)*pow(s,38.)*.8*vShine;vec2 g=floor(vL*9.);float h=fract(sin(dot(g,vec2(12.98,78.23)))*43758.5);c+=vec3(1.)*step(.955,h)*(1.-smoothstep(.05,.3,length(fract(vL*9.)-.5)))*pow(max(0.,sin(uT*1.7+h*170.+n.x*9.)),18.)*.6*step(.8,vShine);}" +
-  "else{c=vC*lum+vec3(1.,.93,.78)*pow(s,30.)*vShine*.35;if(vM>2.5){float sweep=(vL.x+vL.y*.6-mod(uT*.16,2.6)+1.3)*4.5;c*=1.12-.5*length(vL);c=mix(c,uGold,khatim(vL*9.+.5)*(.11+.42*exp(-sweep*sweep)));}}" +
-  /* the wheel throws a soft shadow on the ring around it */
-  "c*=mix(.42,1.,smoothstep(86.,126.,length(vR-uShade)));" +
-  "c+=uGold*vG;gl_FragColor=vec4(mix(ground(gl_FragCoord.xy),c,vF),1.);}";
-/* Soft light around what is lit, and the sparks when something is done. Placed by the page, in screen pixels. */
-var SKY_HV = "attribute vec4 aD,aE;uniform vec2 uView;uniform float uDpr;varying vec4 vE;void main(){gl_Position=vec4(aD.x/uView.x*2.-1.,1.-aD.y/uView.y*2.,0.,1.);gl_PointSize=min(aD.z*uDpr,900.);vE=vec4(aE.rgb,aD.w);}";
-var SKY_HF = "precision mediump float;varying vec4 vE;void main(){float d=length(gl_PointCoord-.5)*2.,a=max(0.,1.-d);a=a*a*vE.a;gl_FragColor=vec4(vE.rgb*a,0.);}";
-var SKY_DV = "attribute vec4 aD;uniform vec2 uView,uLook,uAt;uniform float uT,uDpr,uCR;varying float vA;void main(){float z=.35+aD.z*.65;" +
-  "vec2 p=fract(vec2(aD.x+sin(uT*.05+aD.w*6.)*.02,aD.y-uT*.006*z)+uLook*z*.05);gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,.99,1.);gl_PointSize=(3.+9.*z*z)*uDpr;vA=(.25+.75*pow(.5+.5*sin(uT*(.6+aD.w)+aD.w*40.),3.))*z*smoothstep(.9,1.15,distance(p*uView,uAt)/uCR);}";
-var SKY_DF = "precision mediump float;uniform vec3 uDust;varying float vA;void main(){vec2 p=abs(gl_PointCoord-.5)*2.;float s=max(0.,1.-(p.x+p.y)-6.*p.x*p.y);float a=s*vA*.8;gl_FragColor=vec4(uDust*a,a);}";
-var SKY_GV = "attribute vec2 aQ;void main(){gl_Position=vec4(aQ,.999,1.);}";
-var SKY_GF = "precision highp float;" + SKY_BG + "void main(){gl_FragColor=vec4(ground(gl_FragCoord.xy),1.);}";
+  var st = null, sky, neb, g, gl = null, prog = {}, W = 0, H = 0, R = 1, T = 0, now = Date.now(), raf = 0, touched = 0, lastF = 0, gasAt = 0, dirty = 2, slow = 0, q0 = .42;
+  var shape = "river", view = "all", place = {}, D = {areas:[], lines:[], dust:[], left:0, share:0}, lanes = [], byKey = Object.create(null), fx = [], labels = [], boxes = [], fades = new Map(), morph = 0;
+  var reg = null, cur = {l:0, t:0, r:1, b:1}, cx = 0, yc = 0, bx = 1, by = 1, ar = 1, fly = null, vel = {x:0, y:0}, on = {}, sayEnd = 0, sayT = 0, sound = true, ac = null, hush = 0;
+  var cam = {x:0, y:0, zx:1, zy:1, N:.6, S:.42, C:9.9};
 
-function skyProg(gl, v, f, at){
-  var p = gl.createProgram();
-  [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function(x){ var s = gl.createShader(x[0]); gl.shaderSource(s, x[1]); gl.compileShader(s); gl.attachShader(p, s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error("shader: " + gl.getShaderInfoLog(s)); });
-  at.forEach(function(n, i){ gl.bindAttribLocation(p, i, n); });
-  gl.linkProgram(p);
-  if(!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("program: " + gl.getProgramInfoLog(p));
-  var u = Object.create(null), n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0;
-  for(var i = 0; i < n; i++){ var nm = gl.getActiveUniform(p, i).name; u[nm.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, nm); }
-  return {p:p, u:u};
-}
-function skyBuild(){
-  var gl = SKY.gl, buf = function(d){ var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
-  SKY.tile = skyProg(gl, SKY_VS, SKY_FS, ["aP", "aN", "aM", "aK"]); SKY.dust = skyProg(gl, SKY_DV, SKY_DF, ["aD"]); SKY.kite = skyProg(gl, SKY_KV, SKY_FS, ["aP", "aN", "aC", "aX", "aL"]); SKY.halo = skyProg(gl, SKY_HV, SKY_HF, ["aD", "aE"]); SKY.bH = gl.createBuffer(); SKY.back = skyProg(gl, SKY_GV, SKY_GF, ["aQ"]);
-  var m = skyMesh(), d = [], x = 7; for(var i = 0; i < 90 * 4; i++){ x = (x * 16807) % 2147483647; d.push(x / 2147483647); }
-  SKY.n = m.length / 11; SKY.bT = buf(m); SKY.bK = gl.createBuffer(); if(SKY.kt) skyKiteLoad(); SKY.bD = buf(new Float32Array(d)); SKY.bQ = buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
-}
-function skyOk(){ return !!SKY.gl && !SKY.lost; }
-/* One canvas for the life of the page: it is put back each time the star opens, so graphics contexts never pile up. */
-function skyMount(host){
-  if(!SKY.cv){
-    var c = SKY.cv = document.createElement("canvas"); c.className = "s-sky"; c.setAttribute("aria-hidden", "true");
-    try{ SKY.gl = c.getContext("webgl", {antialias:true, alpha:false, powerPreference:"low-power"}); if(SKY.gl) skyBuild(); }
-    catch(e){ SKY.gl = null; if(window.console) console.warn("The 3D scene is off: " + e.message); }
-    c.addEventListener("webglcontextlost", function(e){ e.preventDefault(); SKY.lost = true; sRedraw(); });
-    c.addEventListener("webglcontextrestored", function(){ SKY.lost = false; try{ skyBuild(); }catch(e){ SKY.gl = null; } sRedraw(); skyWake(); });
-    document.addEventListener("visibilitychange", function(){ if(!document.hidden) skyWake(); });
-    window.addEventListener("deviceorientation", function(e){ if(e.gamma == null || e.beta == null || !SKY.cv.isConnected) return; SKY.tx = Math.max(-1, Math.min(1, e.gamma / 28)); SKY.ty = Math.max(-1, Math.min(1, (e.beta - 45) / 32)); });
+  /* ---------- the two shapes ---------- */
+  function MAPS(k){ return {all:{N:.6, S:.42, C:C0}, past:{N:.3, S:.72, C:C0}, today:{N:.64, S:2.1, C:Math.min(3.3, C0)}, future:{N:.95, S:.9, C:C0}}[k] || MAPS("all"); }
+  function spread(u){ return 1 - .72 * smooth(C0 * .62, C0, u); }
+  function wave(u){ return amp * Math.sin(u * .42 + .5) * (1 - smooth(C0 * .7, C0, u)); }
+  function rad(u, m){ return u < 0 ? m.N - m.S * u / P0 : Math.max(.02, IN + (m.N - IN) * (1 - u / m.C)); }
+  var SHAPES = {
+    /* v is the place across the lanes, 0 to 8; the answer is a place in the world and how far from the goal it is */
+    river:{
+      spot:function(v, u){ return [u, 4 + (v - 4) * spread(u) + wave(u), 1]; },
+      views:function(k){ var a = k === "past" ? -P0 - .3 : k === "today" ? -1.5 : k === "future" ? -1.6 : -P0 - .3, b = k === "past" ? .5 : k === "today" ? 2.45 : C0 + .75; return cams({x:(a + b) / 2, y:4, zx:(C0 + P0 + 1.05) / (b - a), zy:1}); },
+      fit:function(pts, o){ var q = box(pts), near = pts.filter(function(z){ return z[0] < C0 * .45; }), e = box(near.length ? near : pts); q[1] = e[1]; q[3] = e[3]; var zy = clamp(Math.min(6.4 / Math.max(.3, (q[3] - q[1]) * 1.35), o.row ? o.row / (o.gap * by) : 40), 1, 40); return cams({x:(q[0] + q[2]) / 2, y:(q[1] + q[3]) / 2, zx:clamp((C0 + P0 + 1) / Math.max(.6, (q[2] - q[0]) * 1.3), 1, 40), zy:zy}); },
+      hold:function(c){ c.zx = clamp(c.zx, 1, 90); c.zy = clamp(c.zy, 1, 40); var hx = (C0 + P0 + 1.05) / 2 / c.zx, hy = 4.07 / c.zy, a = -P0 - .3 + hx, b = C0 + .75 - hx; c.x = clamp(c.x, a, Math.max(a, b)); c.y = clamp(c.y, -.07 + hy, Math.max(-.07 + hy, 8.07 - hy)); return c; }
+    },
+    spiral:{
+      spot:function(v, u, m){ m = m || cam; var r = rad(u, m), t = -PI / 2 + v * SEC + TW * (.6 - r); return [ar * r * Math.cos(t), r * Math.sin(t), r]; },
+      views:function(k){ return cams({x:0, y:0, zx:1, zy:1}, MAPS(k)); },
+      fit:function(pts, o){ var q = box(pts), z = clamp(Math.min((cur.r - cur.l - 70) / Math.max(20, (q[2] - q[0]) * by), (cur.b - cur.t - 60) / Math.max(20, (q[3] - q[1]) * by)), 1, o.max || 7); return cams({x:(q[0] + q[2]) / 2, y:(q[1] + q[3]) / 2, zx:z, zy:z}); },
+      hold:function(c){ c.zx = c.zy = clamp(c.zx, 1, 60); var k = 1 - .8 / c.zx; c.x = clamp(c.x, -1.1 * ar * k, 1.1 * ar * k); c.y = clamp(c.y, -1.1 * k, 1.1 * k); return c; }
+    }
+  };
+  function cams(o, m){ return Object.assign({}, m || MAPS("all"), o); }
+  function box(p){ var a = [1e9, 1e9, -1e9, -1e9]; p.forEach(function(q){ a[0] = Math.min(a[0], q[0]); a[1] = Math.min(a[1], q[1]); a[2] = Math.max(a[2], q[0]); a[3] = Math.max(a[3], q[1]); }); return a; }
+  function spot(v, u, m){ return SHAPES[shape].spot(v, u, m); }
+  function X(x){ return cx + (x - cam.x) * bx * cam.zx; }
+  function Y(y){ return yc + (y - cam.y) * by * cam.zy; }
+  function iX(x){ return cam.x + (x - cx) / (bx * cam.zx); }
+  function iY(y){ return cam.y + (y - yc) / (by * cam.zy); }
+  /* the bend of the river in lanes: less when he is near, so a line is still a line */
+  function bend(){ amp = .2 / Math.pow(cam.zy, .75); }
+  function river(){ return shape === "river"; }
+
+  /* ---------- size: the sky covers the screen, the picture stands in the part the cards leave free ---------- */
+  function measure(){
+    if(!st) return; var w = st.clientWidth, h = st.clientHeight, r = Math.min(3, window.devicePixelRatio || 1);
+    if(w !== W || h !== H || r !== R || neb.q !== q0){
+      W = w; H = h; R = r; neb.q = q0; sky.width = W * R; sky.height = H * R; var q = Math.min(1, R * q0); neb.width = Math.max(1, W * q); neb.height = Math.max(1, H * q);
+    }
+    frame();
   }
-  host.insertBefore(SKY.cv, host.firstChild);
-  SKY.kt = null; SKY.fold = SKY.foldTo = 0; SKY.held = false;
-  SKY.fresh = true; SKY.intro = skyStill.matches ? 1 : 0;
-}
-/* The plate and its columns. k: {base, axis, at, s, shape (the plate's corners), c, cols:[{segs, cap, star, c, on, part, gold, dim}],
-   hub:{x, y, pct, c}}, in the 900 by 900 units that star.js draws the names in. */
-function skyMix(a, b, t){ return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-function skyKiteLoad(){
-  var gl = SKY.gl, k = SKY.kt, L = skyLookNow(), V = [], bx = k.base[0], by = k.base[1], hx = k.hub.x, hy = k.hub.y;
-  var gold = skyRgb(L.gold), edge = skyRgb(L.edge), line = skyRgb(L.line), eye = skyRgb(L.eye), plate = skyMix(edge, skyRgb(k.c), .12), X = [0, 0, 0], col = plate, mat = 1, loc = [450, 450, 900];
-  function tri(a, b, c, m){
-    var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
-    var o = n[0] * ((a[0] + b[0] + c[0]) / 3 - m[0]) + n[1] * ((a[1] + b[1] + c[1]) / 3 - m[1]) + n[2] * 60 < 0 ? -1 : 1;
-    [a, b, c].forEach(function(p){ V.push(p[0] - bx, p[1] - by, p[2], o * n[0] / l, o * n[1] / l, o * n[2] / l, col[0], col[1], col[2], X[0], X[1], X[2], (p[0] - loc[0]) / loc[2], (p[1] - loc[1]) / loc[2], mat); });
+  function frame(){
+    var fw = Math.max(60, cur.r - cur.l), fh = Math.max(80, cur.b - cur.t); cx = cur.l + fw / 2;
+    if(river()){ yc = cur.t + 24 + (fh - 24) / 2; bx = fw / (C0 + P0 + 1.05); by = (fh - 30) / 8.15; ar = 1; }
+    else { yc = cur.t + fh / 2; by = bx = fh / 2 - 12; ar = Math.min(fw / 2 - 8, by * 1.8) / by; if(fh > fw * 1.7) { ar = 1; by = bx = Math.min(by, (fw / 2 - 8) * 1.45); ar = (fw / 2 - 8) / by; } }
+    dirty = 2;
   }
-  function mid(p){ var m = [0, 0]; p.forEach(function(q){ m[0] += q[0] / p.length; m[1] += q[1] / p.length; }); return m; }
-  function band(p, z, q, y, m){ p.forEach(function(a, i){ var j = (i + 1) % p.length, A = [a[0], a[1], z], B = [p[j][0], p[j][1], z], C = [q[j][0], q[j][1], y], D = [q[i][0], q[i][1], y]; tri(A, B, C, m); tri(A, C, D, m); }); }
-  function lid(p, z, top, m){ p.forEach(function(a, i){ var b = p[(i + 1) % p.length]; tri([m[0], m[1], top], [a[0], a[1], z], [b[0], b[1], z], m); }); }
-  function gem(p, h, c, rim, stuff){ var m = mid(p), a = shrinkTo(p, m, .88), b = shrinkTo(p, m, .5), far = 1; p.forEach(function(q){ far = Math.max(far, Math.hypot(q[0] - m[0], q[1] - m[1])); }); loc = [m[0], m[1], far]; mat = 1; if(rim){ col = rim; band(p, 0, p, h * .35, m); band(p, h * .35, a, h * .4, m); } else { col = c; band(p, 0, a, h * .4, m); } col = c; mat = stuff == null ? 2 : stuff; band(a, h * .4, b, h, m); lid(b, h, h * 1.04, m); }
-  var m0 = mid(k.shape), s1 = shrinkTo(k.shape, m0, .975);
-  col = gold; band(k.shape, -16, k.shape, 0, m0); band(k.shape, 0, s1, 1, m0); col = plate; band(s1, 1, shrinkTo(k.shape, m0, .945), -5, m0); mat = 3; lid(shrinkTo(k.shape, m0, .945), -5, -5, m0);
-  k.cols.forEach(function(q, i){
-    var c = skyRgb(q.c), soft = function(x){ return q.dim ? skyMix(plate, x, .28) : x; };
-    q.segs.forEach(function(g, j){ var m = mid(g), on = j < q.on, now = j === q.on && q.part; X = [.25 + i * .05 + j * .16, Math.hypot(m[0] - hx, m[1] - hy), q.dim ? 0 : on ? 1 : now ? 2 : 0];
-      gem(g, on ? 24 : now ? 17 : 7, soft(on ? c : now ? skyMix(edge, c, .62) : skyMix(edge, c, L.off)), soft(on || now ? gold : skyMix(edge, c, .5))); });
-    var d = mid(q.cap); X = [.95 + i * .05, Math.hypot(d[0] - hx, d[1] - hy), q.gold && !q.dim ? 3 : 0];
-    gem(q.cap, q.gold ? 22 : 9, soft(q.gold ? gold : skyMix(edge, line, .25)), soft(skyMix(edge, line, .9)), 1); mat = q.gold ? 0 : 1;
-    col = soft(q.gold ? [1, .97, .86] : skyMix(edge, line, .8)); band(q.star, q.gold ? 20 : 8, q.star, q.gold ? 25 : 11, d); lid(q.star, q.gold ? 25 : 11, q.gold ? 31 : 14, d);
-  });
-  var H = [hx, hy], ring = function(r, a, b){ return [[hx + r * Math.cos(a), hy + r * Math.sin(a)], [hx + r * Math.cos(b), hy + r * Math.sin(b)]]; }, N = 60;
-  X = [.05, 0, 0]; loc = [hx, hy, 80];
-  for(var i = 0; i < N; i++){
-    var a = (i / N - .25) * 2 * Math.PI, b = ((i + 1) / N - .25) * 2 * Math.PI, on = i < N * (k.hub.pct || 0) / 100, o = ring(80, a, b), q = ring(68, a, b), r = ring(56, a, b), z = on ? 26 : 13; mat = 1; X[2] = on ? 1 : 0; X[1] = i * 18;
-    col = on ? skyRgb(k.hub.c) : skyMix(edge, line, .35); var P = function(e, h){ return [e[0], e[1], h]; };
-    [[o, -5, o, z * .5], [o, z * .5, q, z], [q, z, r, z * .5], [r, z * .5, r, 0]].forEach(function(f){ tri(P(f[0][0], f[1]), P(f[0][1], f[1]), P(f[2][1], f[3]), H); tri(P(f[0][0], f[1]), P(f[2][1], f[3]), P(f[2][0], f[3]), H); });
-    col = eye; mat = 0; X[2] = 0; tri([hx, hy, 4], P(r[0], 4), P(r[1], 4), H);
+  function region(r, jump){
+    var had = reg; reg = r; if(had && ["l", "t", "r", "b"].every(function(k){ return had[k] === r[k]; })) return;
+    if(!had || jump || skyStill.matches){ cur = {l:r.l, t:r.t, r:r.r, b:r.b}; frame(); }
+    wake();
   }
-  gl.bindBuffer(gl.ARRAY_BUFFER, SKY.bK); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.DYNAMIC_DRAW); SKY.nK = V.length / 15;
-}
-function skyKiteShow(k, fresh, still){
-  if(!k){ SKY.foldTo = 0; skyWake(); return; }
-  SKY.kt = k; SKY.foldTo = 1; if(fresh) SKY.fold = 0; if(!still) SKY.grow = 0; if(skyStill.matches){ SKY.fold = SKY.grow = 1; }
-  if(skyOk()) skyKiteLoad();
-  skyWake();
-}
-/* Where a place on the open plate is on the screen. */
-function skyKiteAt(x, y, z){
-  var k = SKY.kt, X = (x - k.base[0]) * k.s, Y = (y - k.base[1]) * k.s, Z = ((z || 0) + 26) * k.s, t = skyLean(), w = skyYaw(), y1 = Y * Math.cos(t) - Z * Math.sin(t), z1 = Y * Math.sin(t) + Z * Math.cos(t), x2 = X * Math.cos(w) + z1 * Math.sin(w), f = SKY_P / (SKY_P - (z1 * Math.cos(w) - X * Math.sin(w)));
-  return [k.at[0] + x2 * f, k.at[1] + y1 * f];
-}
-function skyLean(){ return (9 - SKY.py * 7) * Math.PI / 180; }
-/* What to show. Everything glides there; the first call after the page opens is placed at once. */
-function skySet(o){
-  Object.keys(o).forEach(function(k){ if(k in SKY.to) SKY.to[k] = o[k]; else SKY[k] = o[k]; });
-  if("spin" in o){ var d = (o.spin - SKY.now.spin) % 360; SKY.to.spin = SKY.now.spin + (d > 180 ? d - 360 : d < -180 ? d + 360 : d); }
-  if(SKY.fresh || skyStill.matches){ SKY.fresh = false; ["cx", "cy", "s", "spin", "tilt", "zoom", "open"].forEach(function(k){ SKY.now[k] = SKY.to[k]; }); SKY.now.tint = SKY.to.tint.slice(); SKY.now.lift = SKY.to.lift.slice(); }
-  skyWake();
-}
-function skyWake(){ SKY.busy = Date.now() + 2500; if(!SKY.raf) SKY.raf = requestAnimationFrame(skyFrame); }
-/* A ring of light runs out from the goal, or from one area's gem. */
-function skyRipple(i){ if(!skyStill.matches){ SKY.rip = SKY.t; SKY.ripC = i == null ? [0, 0] : skyGem(i); skyWake(); } }
-function skyGem(i){ var R = sRadii(), k = Math.min(SKY.year, 10) - 1; return pol(0, 0, (R[k] + R[k + 1]) / 2, -90 + 45 * i); }
-/* Something is done: its gem flares and throws sparks. */
-function skyCheer(i){
-  if(i < 0 || skyStill.matches) return;
-  skyRipple(i); var g = skyGem(i), c = skyAt(g[0], g[1], 20), col = skyColAt(i); SKY.flare = {i:i, t:SKY.t};
-  if(SKY.sparks.length > 120) SKY.sparks = [];
-  for(var k = 0; k < 34; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 210; SKY.sparks.push({x:c[0], y:c[1], vx:Math.cos(a) * v, vy:Math.sin(a) * v - 60, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
-}
-/* Sparks from any place on the screen. */
-function skyBurst(x, y, col){
-  if(skyStill.matches) return; if(SKY.sparks.length > 120) SKY.sparks = [];
-  for(var k = 0; k < 30; k++){ var a = Math.random() * 6.283, v = 60 + Math.random() * 230; SKY.sparks.push({x:x, y:y, vx:Math.cos(a) * v, vy:Math.sin(a) * v - 70, t:SKY.t, life:.7 + Math.random() * .7, c:k % 3 ? col : [1, .82, .4]}); }
-  skyWake();
-}
-function skyHalos(gain){
-  var out = [], n = SKY.now, k = Math.min(SKY.year, 10) - 1, p, f;
-  for(var i = 0; i < 8; i++) if(SKY.st[i] && SKY.intro > .6){
-    f = SKY.flare && SKY.flare.i === i ? Math.exp(-(SKY.t - SKY.flare.t) * 1.5) : 0; var g = skyGem(i), c = skyColAt(i); p = skyAt(g[0], g[1], 14 - k * 13);
-    out.push(p[0], p[1], (118 + 60 * n.lift[i] + 190 * f) * n.s, gain * ((.13 + .20 * n.lift[i]) * (1 - n.open * .5) + f * .8), c[0], c[1], c[2], 0);
+
+  /* ---------- where to look ---------- */
+  function goTo(to, ms){
+    vel.x = vel.y = 0; to = SHAPES[shape].hold(Object.assign({}, cam, to));
+    if(skyStill.matches || !W){ cam = to; fly = null; dirty = 2; return; }
+    fly = {a:Object.assign({}, cam), b:to, t:performance.now(), ms:ms || 1200}; wake();
   }
-  if(SKY.kt && SKY.fold > .5) SKY.kt.cols.forEach(function(q){ if(q.gold && !q.dim){ p = skyKiteAt((q.cap[0][0] + q.cap[2][0]) / 2, (q.cap[0][1] + q.cap[2][1]) / 2, 24); out.push(p[0], p[1], 150 * SKY.kt.s, gain * SKY.grow * (.42 + .14 * Math.sin(SKY.t * 2.1)), 1, .8, .36, 0); } });
-  SKY.sparks = SKY.sparks.filter(function(s){ return SKY.t - s.t < s.life; });
-  SKY.sparks.forEach(function(s){ var t = SKY.t - s.t, e = 1 - t / s.life; out.push(s.x + s.vx * t, s.y + s.vy * t + 150 * t * t, 5 + 13 * e, Math.min(1, gain * 2) * e * 1.6, s.c[0], s.c[1], s.c[2], 0); });
-  return out;
-}
-/* From the star's own plane to the screen: the same sums as the vertex program. */
-function skyAt(x, y, z){
-  var n = SKY.now, a = n.spin * Math.PI / 180, X = (x * Math.cos(a) - y * Math.sin(a)) * n.s, Y = (x * Math.sin(a) + y * Math.cos(a)) * n.s, Z = (z || 0) * n.s;
-  var t = skyTilt(), w = skyYaw(), y1 = Y * Math.cos(t) - Z * Math.sin(t), z1 = Y * Math.sin(t) + Z * Math.cos(t), x2 = X * Math.cos(w) + z1 * Math.sin(w), z2 = z1 * Math.cos(w) - X * Math.sin(w), f = SKY_P / Math.max(200, SKY_P - z2);
-  return [n.cx + x2 * f, n.cy + y1 * f];
-}
-function skyTilt(){ return (SKY.now.tilt - SKY.py * 7) * Math.PI / 180; }
-function skyYaw(){ return SKY.px * 9 * Math.PI / 180; }
-/* "goal", an area's number, or null */
-function skyHit(x, y){
-  var R = sRadii(), c = skyAt(0, 0, 20); if(Math.hypot(x - c[0], (y - c[1]) / Math.cos(skyTilt())) < 92 * SKY.now.s) return "goal";
-  for(var k = 0; k < (SKY.to.open ? 1 : 10); k++) for(var i = 0; i < 8; i++){
-    var p = skyKite(R, k, i).map(function(q){ return skyAt(q[0], q[1], -k * 13 + 4); }), inside = false;
-    for(var a = 0, b = 3; a < 4; b = a++) if((p[a][1] > y) !== (p[b][1] > y) && x < (p[b][0] - p[a][0]) * (y - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) inside = !inside;
-    if(inside) return i;
+  function ptsOfLine(l, m){ var p = l.s.map(function(s){ return spot(l.v + s.w, uAt(s), m); }); if(l.end) p.push(spot(l.v, clamp(uOf(l.end), .02, C0), m)); return p; }
+  function aim(ms){
+    var S = SHAPES[shape], m = MAPS("all"), l, L, i, p, hit; amp = 0;
+    if(place.item){ l = D.lines.filter(function(z){ return z.id === place.item && z.k === place.area; })[0]; }
+    if(place.area){
+      i = D.areas.map(function(a){ return a.k; }).indexOf(place.area); L = lanes[i];
+      if(l && l.s.length){
+        p = ptsOfLine(l, m); if(p.length < 2) p.push(spot(l.v, 0, m)); view = ""; return goTo(S.fit(p, {row:92, gap:l.gap, max:Math.min(16, Math.max(7, 90 / (l.gap * SEC * by)))}), ms);
+      }
+      hit = place.group ? D.lines.filter(function(z){ return z.k === place.area && z.g === place.group; }) : []; view = "";
+      if(hit.length){ p = []; hit.forEach(function(z){ p = p.concat(ptsOfLine(z, m)); }); p.push(spot(hit[0].v, 0, m)); return goTo(S.fit(p, {row:64, gap:hit[0].gap}), ms); }
+      p = []; [-P0 * .9, -3, 0, 3, C0 * .85].forEach(function(u){ [-.46, .46].forEach(function(f){ p.push(spot(L.c + L.w * f, u, m)); }); });
+      return goTo(S.fit(p, {max:5}), ms);
+    }
+    if(!view) view = place.next ? "today" : "all";
+    goTo(S.views(view), ms || 1400);
   }
-  return null;
-}
-function skyFrame(ms){
-  SKY.raf = 0;
-  if(!SKY.cv.isConnected || document.hidden) return;                      // another page is open: nothing is drawn
-  if(Date.now() > SKY.busy + 45000) return;                               // left alone for a while: it rests until the next touch
-  var calm = Date.now() > SKY.busy, gap = ms - SKY.last;
-  if(!skyStill.matches || !calm) SKY.raf = requestAnimationFrame(skyFrame);
-  if($("sheet").classList.contains("on")){ SKY.busy = Date.now(); return; }   // a form covers it; it moves again when the form closes
-  if(calm && gap < 31) return;                                            // at rest: 30 pictures a second is enough
-  var dt = Math.min(.05, Math.max(.001, gap / 1000)), n = SKY.now, to = SKY.to, e = 1 - Math.exp(-dt * 6.5), slow = 1 - Math.exp(-dt * 3);
-  SKY.last = ms; if(!skyStill.matches) SKY.t += dt;
-  SKY.intro = Math.min(1, SKY.intro + dt / 1.7);
-  ["cx", "cy", "s", "tilt", "zoom", "open"].forEach(function(k){ n[k] += (to[k] - n[k]) * e; });
-  if(!SKY.held) n.spin += (to.spin - n.spin) * e;
-  for(var i = 0; i < 8; i++) n.lift[i] += (to.lift[i] - n.lift[i]) * e;
-  for(i = 0; i < 3; i++) n.tint[i] += (to.tint[i] - n.tint[i]) * slow;
-  if(SKY.lvl != null) SKY.lv = skyStill.matches || Math.abs(SKY.lvl - SKY.lv) < .003 ? SKY.lvl : SKY.lv + (SKY.lvl - SKY.lv) * slow * .5;      // the space changes colour over a second or two
-  SKY.px += ((skyStill.matches ? 0 : SKY.tx + Math.sin(SKY.t * .31) * .22) - SKY.px) * slow; SKY.py += ((skyStill.matches ? 0 : SKY.ty + Math.cos(SKY.t * .24) * .2) - SKY.py) * slow;
-  SKY.fold += (SKY.foldTo - SKY.fold) * (1 - Math.exp(-dt * (SKY.foldTo ? 5.5 : 9))); if(!SKY.foldTo && SKY.fold < .02) SKY.fold = 0;
-  SKY.grow = Math.min(1, SKY.grow + dt / 1.5);
-  if(skyOk()) skyPaint();
-  if(SKY.each) SKY.each();
-}
-function skyPaint(){
-  var gl = SKY.gl, c = SKY.cv, W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1), n = SKY.now;
-  if(!W || !H) return;
-  if(c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
-  var L = skyLookNow(), dk = (SKY_LOOK[document.documentElement.dataset.theme] || SKY_LOOK.dark) === SKY_LOOK.dark, gold = skyRgb(L.gold);
-  gl.viewport(0, 0, c.width, c.height); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-  function ground(P){
-    gl.useProgram(P.p); gl.uniform2f(P.u.uRes, c.width, c.height); gl.uniform2f(P.u.uC, n.cx * dpr, (H - n.cy) * dpr);
-    gl.uniform3fv(P.u.uB0, skyRgb(L.b0)); gl.uniform3fv(P.u.uB1, skyRgb(L.b1)); gl.uniform3fv(P.u.uGold, gold); gl.uniform3fv(P.u.uTint, n.tint);
-    gl.uniform1f(P.u.uGlow, L.glow); gl.uniform1f(P.u.uGR, 185 * n.s * dpr); gl.uniform1f(P.u.uTintA, L.tint * (1 + n.open));
+  function setView(v){ view = v; goTo(SHAPES[shape].views(v), 1400); if(on.view) on.view(v); }
+
+  /* ---------- the gas ---------- */
+  var NOISE = "precision highp float;uniform vec2 res;uniform vec3 cam,lay;uniform vec4 map;uniform float tm,goal;uniform vec2 ln[8];uniform vec3 cl[8];" +
+    "float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}" +
+    "float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}" +
+    "float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}";
+  /* map: river = pixels per u, pixels per lane, the same at rest; spiral = pixels per unit, stretch, today's ring */
+  var FS = {
+    river:NOISE + "uniform float C0,amp;void main(){vec2 px=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)*lay.z;float u=cam.x+(px.x-lay.x)/map.x,v=cam.y+(px.y-lay.y)/map.y;" +
+      "float far=smoothstep(C0*.62,C0,u),sp=1.-.72*far,wv=amp*sin(u*.42+.5)*(1.-smoothstep(C0*.7,C0,u)),r=(v-4.-wv)/sp+4.;" +
+      "float z=max(0.,log2(map.y/map.w));vec2 lg=max(vec2(0),vec2(log2(map.x/map.z),z)),li=floor(lg),lf=smoothstep(0.,1.,fract(lg));" +
+      "vec2 p=vec2(u*.55,v*1.05);float w=fbm(p*1.3+vec2(tm*.012,0));vec2 q=p*exp2(li)*vec2(1.,1.7)+w*1.6-vec2(tm*.02,0),a=p*vec2(1.,1.7)*exp2(li);" +
+      "float c=mix(mix(fbm(q),fbm(q+vec2(a.x,0)),lf.x),mix(fbm(q+vec2(0,a.y)),fbm(q+a),lf.x),lf.y),d=fbm(q*2.3+c*2.);" +
+      "float past=1.-smoothstep(-.25,.5,u),lit=mix(.32,1.,past);vec3 o=vec3(.026,.022,.042)+vec3(.02,.012,.035)*c;float rr=r+(w-.5)*.9;" +
+      "for(int i=0;i<8;i++){float k=(rr-ln[i].x)/(.47*ln[i].y);o+=cl[i]*exp(-k*k)*lit*(.05+.85*pow(c,2.4)*(.35+1.1*d));}" +
+      "o*=1.-.62*smoothstep(.46,.74,fbm(q*1.4+c+9.))*mix(.4,1.,past);float e=abs(u)*map.x;o+=vec3(1.,.93,.8)*(.3*exp(-e/9.)+.13*exp(-e/60.));" +
+      "vec2 gd=vec2((u-C0)*map.x,(v-4.)*map.y);float gr=length(gd)/(1.+.12*z);o+=vec3(1.,.9,.68)*(.28+.5*goal)*(exp(-gr/42.)*.8+.28*exp(-gr/150.));" +
+      "o+=(h(gl_FragCoord.xy)-.5)/170.;gl_FragColor=vec4(o,1.);}",
+    spiral:NOISE + "void main(){vec2 px=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)*lay.z,wd=(cam.xy+(px-lay.xy)/map.x),e=wd/vec2(map.y,1.);float N=map.z;" +
+      "float r=max(length(e),1e-4),tw=.95*(.6-r),lane=mod(atan(e.y,e.x)+1.570796-tw,6.283185)/.785398;" +
+      "float a=-tw*1.9-tm*.004,ca=cos(a),sa=sin(a);vec2 sc=vec2(map.y,1.)/min(map.y,1.),p=mat2(ca,sa,-sa,ca)*(e*mix(vec2(1),sc,.6))*3.1+20.;float w=fbm(p*1.2+vec2(tm*.012,0));" +
+      "float z=max(0.,log2(cam.z)),zi=floor(z),zf=smoothstep(0.,1.,z-zi);vec2 q=p*1.5*exp2(zi);float c=mix(fbm(q+w*1.7),fbm(q*2.+w*1.7),zf),d=fbm(q*2.6+c*2.);" +
+      "float past=smoothstep(N-.05,N+.05,r),lit=mix(.4,1.,past)*(1.-smoothstep(1.,1.5,r)*.85);vec3 o=vec3(.024,.021,.04)+vec3(.018,.012,.034)*c;float l=lane+(w-.5)*1.1;" +
+      "for(int i=0;i<8;i++){float k=(mod(l-ln[i].x+4.,8.)-4.)/(.43*ln[i].y);o+=cl[i]*exp(-k*k)*lit*(.05+.95*pow(c,2.3)*(.35+1.15*d));}" +
+      "o*=1.-.62*smoothstep(.45,.75,fbm(q*1.3+c+9.))*mix(.4,1.,past);float g=abs(r-N)*length(wd)/r*map.x;o+=vec3(1.,.93,.8)*(.34*exp(-g/6.)+.15*exp(-g/36.));" +
+      "float gr=length(wd)*map.x/(1.+.25*z);o+=vec3(1.,.9,.68)*(.3+.5*goal)*(exp(-gr/26.)*.9+.36*exp(-gr/100.));o+=(h(gl_FragCoord.xy)-.5)/170.;gl_FragColor=vec4(o,1.);}"
+  };
+  function start(){ prog = {}; try{ gl = neb.getContext("webgl", {antialias:false, alpha:false}); }catch(e){ gl = null; } }
+  function program(k){
+    if(!gl || gl.isContextLost()) return null; if(k in prog) return prog[k];
+    function sh(t, s){ var x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }
+    var P = gl.createProgram(), b; gl.attachShader(P, sh(gl.VERTEX_SHADER, "attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}")); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS[k])); gl.bindAttribLocation(P, 0, "a"); gl.linkProgram(P);
+    if(!gl.getProgramParameter(P, gl.LINK_STATUS)) return (prog[k] = null);
+    b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    var u = {p:P}; ["res", "cam", "lay", "map", "tm", "goal", "ln", "cl", "C0", "amp"].forEach(function(n){ u[n] = gl.getUniformLocation(P, n); }); return (prog[k] = u);
   }
-  function bind(b, l, stride){ gl.bindBuffer(gl.ARRAY_BUFFER, b); var o = 0; for(var i = 0; i < 5; i++) if(l[i]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, l[i], gl.FLOAT, false, stride * 4, o * 4); o += l[i]; } else gl.disableVertexAttribArray(i); }
-  var T = SKY.tile, u = T.u; ground(T);
-  gl.uniform2f(u.uView, W, H); gl.uniform2f(u.uAt, n.cx, n.cy); gl.uniform1f(u.uS, n.s); gl.uniform1f(u.uSpin, n.spin * Math.PI / 180); gl.uniform1f(u.uTilt, skyTilt()); gl.uniform1f(u.uYaw, skyYaw());
-  gl.uniform1f(u.uT, SKY.t); gl.uniform1f(u.uRip, SKY.rip); gl.uniform1f(u.uIntro, SKY.intro); gl.uniform1f(u.uZoom, n.zoom); gl.uniform1f(u.uOpen, n.open); gl.uniform1f(u.uYear, SKY.year); gl.uniform1f(u.uP, SKY_P); gl.uniform2f(u.uRipC, SKY.ripC[0], SKY.ripC[1]);
-  gl.uniform3fv(u.uCol, [].concat.apply([], LIFE_AREAS.map(function(a, i){ return skyColAt(i); }))); gl.uniform1fv(u.uSt, SKY.st); gl.uniform1fv(u.uAu, SKY.gold); gl.uniform1fv(u.uLift, n.lift);
-  gl.uniform3fv(u.uEdge, skyRgb(L.edge)); gl.uniform3fv(u.uSlab, skyRgb(L.slab)); gl.uniform3fv(u.uLine, skyRgb(L.line)); gl.uniform3fv(u.uGoldV, gold); gl.uniform3fv(u.uEye, skyRgb(L.eye)); gl.uniform1f(u.uAmb, L.amb); gl.uniform1f(u.uTop, L.top);
-  var sx = -.45 + Math.sin(SKY.t * .23) * .3 + SKY.px * .4, sy = -.55 + SKY.py * .3, sz = .78, sl = Math.hypot(sx, sy, sz); gl.uniform3f(u.uSun, sx / sl, sy / sl, sz / sl); gl.uniform2f(u.uShade, -sx * 16, -sy * 16);
-  bind(SKY.bT, [3, 3, 2, 3], 11); gl.drawArrays(gl.TRIANGLES, 0, SKY.n);
-  if(SKY.kt && SKY.fold > 0){
-    var q = SKY.kt, K = SKY.kite, v = K.u; ground(K); gl.uniform2f(v.uView, W, H); gl.uniform2f(v.uAt, q.at[0], q.at[1]); gl.uniform2f(v.uAxis, q.axis[0], q.axis[1]); gl.uniform1f(v.uS, q.s); gl.uniform1f(v.uTilt, skyLean()); gl.uniform1f(v.uYaw, skyYaw());
-    gl.uniform1f(v.uT, SKY.t); gl.uniform1f(v.uP, SKY_P); gl.uniform1f(v.uFold, SKY.fold); gl.uniform1f(v.uGrow, SKY.grow); gl.uniform1f(v.uAmb, L.amb); gl.uniform1f(v.uTop, L.top); gl.uniform3f(v.uSun, sx / sl, sy / sl, sz / sl);
-    bind(SKY.bK, [3, 3, 3, 3, 3], 15); gl.drawArrays(gl.TRIANGLES, 0, SKY.nK);
+  function gas(){
+    var u = program(shape); neb.style.visibility = u ? "" : "hidden"; if(!u || !lanes.length) return;
+    gl.useProgram(u.p); gl.viewport(0, 0, neb.width, neb.height); gl.uniform2f(u.res, neb.width, neb.height); gl.uniform3f(u.cam, cam.x, cam.y, cam.zy); gl.uniform3f(u.lay, cx, yc, W / neb.width);
+    if(river()){ gl.uniform4f(u.map, bx * cam.zx, by * cam.zy, bx, by); gl.uniform1f(u.C0, C0); gl.uniform1f(u.amp, amp); } else gl.uniform4f(u.map, by * cam.zx, ar, cam.N, 0);
+    gl.uniform1f(u.tm, skyStill.matches ? 0 : T / 1000); gl.uniform1f(u.goal, D.share / 100);
+    gl.uniform2fv(u.ln, [].concat.apply([], lanes.map(function(l){ return [l.c, l.w]; }))); gl.uniform3fv(u.cl, [].concat.apply([], D.areas.map(function(a){ return rgb(a.c); })));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  ground(SKY.back); bind(SKY.bQ, [2], 2); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
-  var D = SKY.dust; gl.useProgram(D.p); gl.uniform2f(D.u.uView, W, H); gl.uniform2f(D.u.uLook, -SKY.px, -SKY.py); gl.uniform2f(D.u.uAt, n.cx, n.cy); gl.uniform1f(D.u.uCR, 96 * n.s); gl.uniform1f(D.u.uT, SKY.t); gl.uniform1f(D.u.uDpr, dpr); gl.uniform3fv(D.u.uDust, dk ? [1, .9, .66] : skyRgb(L.gold));
-  bind(SKY.bD, [4], 4); gl.drawArrays(gl.POINTS, 0, 90);
-  var h = skyHalos(dk ? 1 : .3); if(!h.length) return;
-  gl.useProgram(SKY.halo.p); gl.uniform2f(SKY.halo.u.uView, W, H); gl.uniform1f(SKY.halo.u.uDpr, dpr);
-  gl.bindBuffer(gl.ARRAY_BUFFER, SKY.bH); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(h), gl.DYNAMIC_DRAW); bind(SKY.bH, [4, 4], 8); gl.drawArrays(gl.POINTS, 0, h.length / 8);
-}
+
+  /* ---------- the stars ---------- */
+  var seed = 77; function rnd(){ seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x9e3779b9 | 0; return ((seed ^ seed >>> 13) >>> 0) / 4294967296; }
+  function hash(s){ var h = 7, i; for(i = 0; i < s.length; i++) h = Math.imul(h, 31) + s.charCodeAt(i) | 0; return ((h ^ h >>> 13) >>> 0) / 4294967296; }
+  var back = Array.apply(null, Array(800)).map(function(){ return {x:rnd(), y:rnd(), d:.15 + rnd() * .5, r:.3 + Math.pow(rnd(), 5) * 1.1, a:.12 + rnd() * .5, p:rnd() * TAU}; });
+  var glow = {};
+  function halo(c){
+    if(glow[c]) return glow[c]; var k = document.createElement("canvas"); k.width = k.height = 256; var x = k.getContext("2d"), r = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+    [[0, ""], [.12, "b0"], [.32, "42"], [.62, "12"], [1, "00"]].forEach(function(s){ r.addColorStop(s[0], c + s[1]); }); x.fillStyle = r; x.fillRect(0, 0, 256, 256); return (glow[c] = k);
+  }
+  function dot(x, y, r){ g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+  function hoop(x, y, r){ g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); }
+  function puff(c, x, y, r, a){ g.globalAlpha = clamp(a, 0, 1); g.drawImage(halo(c), x - r, y - r, 2 * r, 2 * r); }
+  function spikes(x, y, r, a, c){ g.globalAlpha = clamp(a, 0, 1); g.fillStyle = c || "#fff"; for(var q = 0; q < 4; q++){ var t = q * TAU / 4, a1 = Math.cos(t), b1 = Math.sin(t), w = Math.max(.6, r * .035); g.beginPath(); g.moveTo(x - b1 * w, y + a1 * w); g.lineTo(x + a1 * r, y + b1 * r); g.lineTo(x + b1 * w, y - a1 * w); g.fill(); } }
+  function font(s, w){ return (w || 700) + " " + s + "px Inter,system-ui,sans-serif"; }
+
+  /* A name asks for a place; it is drawn only where nothing stronger already stands. */
+  function ask(key, txt, x, y, o){ labels.push(Object.assign({key:key, txt:txt.length > 34 ? txt.slice(0, 33).trim() + "…" : txt, x:x, y:y, s:13, w:600, c:INK, a:1, pr:0, al:"left"}, o)); }
+  function names(){
+    labels.sort(function(a, b){ return b.pr - a.pr; }); boxes = T < sayEnd ? [[cx - 170, cur.t + 26, cx + 170, cur.t + 92]] : []; var seen = Object.create(null);
+    labels.forEach(function(l){
+      g.font = font(l.s, l.w); var w = g.measureText(l.txt).width, h = l.s * 1.15 + (l.sub ? 14 : 0), ok = null, tries = l.at || [[l.x, l.y]], i;
+      if(l.sub){ g.font = font(12, 500); w = Math.max(w, g.measureText(l.sub).width); }
+      for(i = 0; i < tries.length && !ok; i++){
+        var x = l.al === "center" ? tries[i][0] - w / 2 : tries[i][0], y = tries[i][1]; if(l.keep) x = clamp(x, cur.l + 6, Math.max(cur.l + 6, cur.r - w - 6));
+        var b = [x - 4, y - h / 2 - 1, x + w + 4, y + h / 2 + 1]; if(b[0] < cur.l || b[2] > cur.r || b[1] < cur.t || b[3] > cur.b) continue;
+        if(!boxes.some(function(q){ return b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]; })) ok = {x:x, y:y, b:b};
+      }
+      if(!ok) return; ok.b.of = l.of; ok.b.key = l.key; ok.b.txt = l.txt; boxes.push(ok.b); seen[l.key] = 1;
+      var f = Math.min(1, (fades.get(l.key) || 0) + (skyStill.matches ? 1 : .1)), y1 = l.sub ? ok.y - 7 : ok.y; fades.set(l.key, f); if(f < 1) dirty = Math.max(dirty, 1);
+      g.globalAlpha = l.a * f; g.textAlign = "left"; g.textBaseline = "middle"; g.lineJoin = "round"; g.strokeStyle = "rgba(8,7,13,.85)"; g.lineWidth = 4;
+      g.font = font(l.s, l.w); g.strokeText(l.txt, ok.x, y1); g.fillStyle = l.c; g.fillText(l.txt, ok.x, y1);
+      if(l.sub){ g.font = font(12, 500); g.strokeText(l.sub, ok.x, y1 + l.s + 2); g.fillStyle = SOFT; g.fillText(l.sub, ok.x, y1 + l.s + 2); }
+    });
+    fades.forEach(function(v, k){ if(!seen[k]) fades.delete(k); }); labels = [];
+  }
+
+  /* ---------- time in words ---------- */
+  function midnight(){ var m = new Date(now); m.setHours(0, 0, 0, 0); return m; }
+  function days(t){ var a = new Date(t); a.setHours(0, 0, 0, 0); return Math.round((a - midnight()) / DAY); }
+  function dayAt(d, h){ var m = midnight(); m.setDate(m.getDate() + d); m.setHours(h || 0); return +m; }
+  function fmt(t, o){ return new Date(t).toLocaleDateString("en-GB", o); }
+  function two(n){ return ("0" + n).slice(-2); }
+  function when(s){
+    if(s.nodate && !s.done) return "No day set"; if(s.press && s.act.indexOf("data-d=") === 0) return "Waits for you";
+    var t = s.done || s.t, d = days(t), h = new Date(t), w = !d ? (s.est || h.getHours() === 12 && !h.getMinutes() ? "Today" : "Today " + two(h.getHours()) + ":" + two(h.getMinutes())) : d === 1 ? "Tomorrow" : d === -1 ? "Yesterday" : d > 1 && d < 7 ? fmt(t, {weekday:"long"}) : fmt(t, Math.abs(d) > 150 ? {day:"numeric", month:"short", year:"numeric"} : {day:"numeric", month:"short"});
+    return s.est ? "About " + w.replace(/^(Today|Tomorrow|Yesterday)/, function(m){ return m.toLowerCase(); }) : s.late ? "Late since " + w.replace(/^Y/, "y") : w;
+  }
+  /* Marks of time: hours, days, weeks, months or years, as far as there is room. */
+  function axis(pu){
+    var out = [], a0, far = Math.hypot(cam.x, cam.y) * by * cam.zx;
+    if(!river()){ a0 = -PI / 2; if(far > 60) a0 = Math.atan2(cam.y, cam.x / ar) + Math.min(1.2, (cur.r - cur.l) * .3 / far) * (cam.x < 0 ? 1 : -1); }
+    function put(t, txt, pr, strong){
+      var u = uOf(t), x, y, r = 0; if(u > (river() ? C0 : cam.C) || u < -P0 - .3) return;
+      if(river()){ x = X(u); y = cur.t + 11; if(x < cur.l - 40 || x > cur.r + 40) return; }
+      else { r = rad(u, cam); x = X(ar * r * Math.cos(a0)); y = Y(r * Math.sin(a0)); if(x < cur.l - 40 || x > cur.r + 40 || y < cur.t - 20 || y > cur.b + 20){ out.push([r, x, strong, pr]); return; } }
+      out.push([r, x, strong, pr]); ask("ax" + txt + days(t), txt, x, y, {al:"center", s:strong ? 14 : 12, w:strong ? 700 : 500, c:strong ? "#fff" : SOFT, pr:river() ? 1000 + pr : (strong ? 1100 : 840) + pr / 10});
+    }
+    put(now, "Today", 99, 1); var n = new Date(now), q, t, d, y0 = n.getFullYear();
+    if(pu < 52) [[-1095, "3 years ago", 6], [1095, "3 years", 2], [-365, "1 year ago", 9], [365, "1 year", 9], [-90, "3 months ago", 5], [90, "3 months", 4], [-30, "1 month ago", 6], [30, "1 month", 8], [-7, "1 week ago", 8], [7, "1 week", 7], [-1, "1 day ago", 1], [1, "1 day", 1]].forEach(function(k){ if(k[2] > 1 || pu > 28) put(now + k[0] * DAY, k[1], k[2]); });
+    else {
+      for(q = y0 - 5; q < y0 + 6; q++){ t = +new Date(q, 0, 1); if(Math.abs(days(t)) > 40) put(t, "" + q, 50 - Math.abs(q - y0 - .4)); }
+      for(q = -30; q <= 30; q++){ t = +new Date(y0, n.getMonth() + q, 1); d = Math.abs(days(t)); if((new Date(t).getMonth() || d < 41) && d > 6) put(t, fmt(t, {month:"short"}), 40 - Math.abs(q) * .1); }
+      for(q = -20; q <= 20; q++) if(q) put(dayAt(q), q === 1 ? "Tomorrow" : q === -1 ? "Yesterday" : Math.abs(q) < 7 ? fmt(dayAt(q), {weekday:"short"}) : fmt(dayAt(q), {day:"numeric", month:"short"}), 30 - Math.abs(q) * .1 + (Math.abs(q) === 7 ? 2 : 0));
+      if(pu > 150) for(q = 1; q < 24; q++) put(dayAt(0, q), two(q) + ":00", 10 + (q % 6 ? 0 : 4) + (q % 3 ? 0 : 2));
+    }
+    return out.sort(function(a, b){ return b[3] - a[3]; });
+  }
+
+  /* ---------- one picture ---------- */
+  function uAt(s){
+    var u = s.done ? Math.min(-.02, uOf(s.done)) : s.press && (s.t < now || s.act.indexOf("data-d=") === 0) ? .03 + s.i % 4 * .03 : s.t < now ? .05 : uOf(s.t);
+    if(s.mv){ var e = smooth(0, 1, (T - s.mv.t) / 900); if(e >= 1) s.mv = 0; else u = mix(s.mv.u, u, e); } return u;
+  }
+  function own(l){ return !place.item || place.item === l.id && place.area === l.k; }
+  function picked(s){ return place.step === s.id && (place.item ? own(s.l) : place.next && s.l.id === "todos"); }
+  function draw(){
+    g.setTransform(R, 0, 0, R, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.setLineDash([]);
+    var lit = !!prog[shape]; if(lit) g.clearRect(0, 0, W, H); else { g.fillStyle = NIGHT; g.fillRect(0, 0, W, H); } if(!lanes.length) return;
+    var still = skyStill.matches, z = Math.sqrt(cam.zx * cam.zy), small = cur.r - cur.l < 700, big = Math.pow(z, river() ? .3 : .4) * (small ? .86 : 1.05), base = by * Math.sqrt(ar), pu = river() ? bx * cam.zx : z * base * (cam.N - IN) / cam.C, p, k;
+    var mo = morph ? smooth(0, 1, (T - morph) / 1300) : 1; if(mo >= 1) morph = 0; else dirty = 2;
+    function lanePx(w, r, u){ return river() ? w * by * cam.zy * spread(u || 0) : base * r * SEC * z * w; }
+    g.fillStyle = "#fff"; back.forEach(function(b){
+      var m = (.04 + b.d * .12) * Math.sqrt(z), kx = bx * m, ky = by * m, x = (((b.x * W - cam.x * kx) % W) + W) % W, y = (((b.y * H - cam.y * ky) % H) + H) % H; g.globalAlpha = b.a * (still ? .8 : .7 + .3 * Math.sin(T / 900 + b.p)); if(b.r > .6) dot(x, y, b.r); else g.fillRect(x, y, b.r * 2, b.r * 2); });
+    g.globalCompositeOperation = "lighter";
+    if(!lit) lanes.forEach(function(L, k){ [-P0 * .8, -P0 * .5, -P0 * .2].forEach(function(u){ var p = spot(L.c, u), r = Math.max(30, lanePx(L.w, p[2]) * 1.5); puff(D.areas[k].c, X(p[0]), Y(p[1]), r, .22); }); });
+    /* fine dust: the habits kept, day by day */
+    D.dust.forEach(function(d){ var p = spot(d.v, uOf(d.t)), x = X(p[0]), y = Y(p[1]); if(x < -5 || x > W + 5 || y < 0 || y > H) return; g.globalAlpha = .75 * mo; g.fillStyle = d.c; dot(x, y, 1.1 * Math.min(2.2, big)); });
+    D.lines.forEach(function(l){ l.s.forEach(function(s){
+      s.u = uAt(s); var p = spot(l.v + s.w, s.u); s.x = X(p[0]); s.y = Y(p[1]); s.r = p[2]; s.see = river() ? 1 : smooth(.05, .1, s.r) * (1 - smooth(1.12, 1.4, s.r));
+      if(mo < 1 && s.from){ s.x = mix(s.from[0], s.x, mo); s.y = mix(s.from[1], s.y, mo); } }); });
+    /* the marks of time and today itself */
+    g.globalCompositeOperation = "source-over"; g.lineWidth = 1; var seen = [], ticks = axis(pu);
+    ticks.forEach(function(k){
+      if(k[2]) return; var v = river() ? k[1] : k[0], gap = river() ? 34 : 19 / (Math.min(1, ar) * by * z); if(!river() && v < .07 || seen.some(function(q){ return Math.abs(q - v) < gap; })) return; seen.push(v); g.globalAlpha = .1 * mo; g.strokeStyle = "#fff";
+      if(river()){ g.beginPath(); g.moveTo(v, cur.t + 24); g.lineTo(v, H); g.stroke(); } else ring(v); });
+    function ring(r){ g.beginPath(); g.ellipse(X(0), Y(0), ar * r * by * z, r * by * z, 0, 0, TAU); g.stroke(); }
+    g.globalAlpha = .92 * mo; g.strokeStyle = "#fff8e6"; g.lineWidth = 1.8; if(river()){ var tx = X(0), gr = g.createLinearGradient(0, cur.t + 22, 0, H); gr.addColorStop(0, "#fff8e6"); gr.addColorStop(.8, "#fff8e6aa"); gr.addColorStop(1, "#fff8e600"); g.fillStyle = gr; g.fillRect(tx - .8, cur.t + 22, 1.6, H); } else ring(cam.N);
+    /* the lines between the steps of a project; the last star of an open one looks on to the goal */
+    function run(u1, v1, u2, v2, e){ var p1 = spot(v1, u1), p2 = spot(v2, u2), n = Math.ceil(clamp(Math.hypot(X(p1[0]) - X(p2[0]), Y(p1[1]) - Y(p2[1])) / 14, 1, 48)), q, p; g.beginPath(); for(q = 0; q <= n; q++){ p = spot(mix(v1, v2, q / n * e), mix(u1, u2, q / n * e)); g.lineTo(X(p[0]), Y(p[1])); } g.stroke(); }
+    D.lines.forEach(function(l){
+      var hot = place.item && own(l), dim = (own(l) ? 1 : .3) * (mo < 1 ? mo : 1), a, b, k, lit2, e; l.s.sort(function(p, q){ return p.u - q.u; }); g.strokeStyle = l.c;
+      for(k = 1; k < l.s.length; k++){
+        a = l.s[k - 1]; b = l.s[k]; lit2 = a.done && b.done; e = 1; if(Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > W + 30) continue; if(l.join){ e = clamp((T - l.join - k * 220) / 400, 0, 1); if(k === l.s.length - 1 && e >= 1) l.join = 0; }
+        g.globalAlpha = (lit2 ? l.full ? .85 : .55 : l.thin < 8 ? .14 : .28) * (hot ? 1.5 : 1) * dim * Math.min(a.see, b.see); if(g.globalAlpha < .02) continue; g.lineWidth = (lit2 ? l.full ? 1.7 : 1.3 : 1) * (hot ? 1.5 : 1) * (l.thin < 9 ? .75 : 1); g.setLineDash(lit2 ? [] : [2, 5]); run(a.u, l.v + a.w, b.u, l.v + b.w, e);
+      }
+      if(!l.full && l.s.length && (hot || !river())){ a = l.s[l.s.length - 1]; g.globalAlpha = .18 * dim; g.lineWidth = 1; g.setLineDash([1, 6]); run(a.u, l.v + a.w, Math.max(a.u, river() ? C0 : cam.C), river() ? 4 : l.v, 1); }
+      /* the likely finish */
+      if(hot && l.end && l.s.length > 1){ var ue = clamp(uOf(l.end), .02, C0), pe = spot(l.v + l.gap * .3, ue), ex = X(pe[0]), ey = Y(pe[1]); g.globalAlpha = .8 * mo; g.strokeStyle = "#fff"; g.lineWidth = 1.3; g.setLineDash([7, 6]); g.lineDashOffset = still ? 0 : -T / 60; run(0, l.v, ue, l.v + l.gap * .3, 1); g.setLineDash([]); g.lineDashOffset = 0; hoop(ex, ey, 8);
+        ask("end", l.endEst ? "Finish, a guess" : "Likely finish", ex, ey, {sub:when({t:l.end, est:l.endEst, act:""}), pr:940, at:[[ex + 14, ey], [ex - 104, ey], [ex - 40, ey + 28], [ex - 40, ey - 28]]}); }
+    });
+    g.setLineDash([]);
+    /* the stars themselves */
+    var first = D.first;
+    D.lines.forEach(function(l){
+      var row = 0, vis = null, dim0 = own(l) ? 1 : .35;
+      l.s.forEach(function(s){
+        var x = s.x, y = s.y, d = dim0 * s.see, r, t; if(d <= 0 || x < -60 || x > W + 60 || y < -60 || y > H + 60) return;
+        row = lanePx(l.gap, s.r, s.u); l.thin = row; var k = big * (own(l) && place.item ? 1 : clamp(row / 11, .5, 1)), last = s.last && l.full, sel = picked(s);
+        if(x > cur.l + 8 && x < cur.r - 8 && y > cur.t && y < cur.b && (s.done || !vis)) vis = s;
+        if(s.done){
+          t = still ? 1 : .88 + .12 * Math.sin(T / 700 + s.ph * 3); r = (last ? 3 : 2.1) * k; g.globalCompositeOperation = "lighter"; puff(l.c, x, y, r * 7.5 * t, .8 * d); if(last || z > 4 && row > 30) spikes(x, y, r * (last ? 7 : 4.5) * t, .55 * d);
+          g.globalCompositeOperation = "source-over"; g.globalAlpha = d; g.fillStyle = "#fffdf6"; dot(x, y, r);
+        } else if(s.press){
+          t = still ? .4 : (T / 1700 + s.ph / TAU) % 1; r = 3.3 * Math.max(k, .8); g.globalCompositeOperation = "lighter"; puff(l.c, x, y, r * 5, .6 * d); g.globalCompositeOperation = "source-over"; g.globalAlpha = (1 - t) * .9 * d; g.strokeStyle = "#fff"; g.lineWidth = 1.5; hoop(x, y, r + t * 12);
+          g.globalAlpha = d; g.fillStyle = "#0b0911"; dot(x, y, r); g.strokeStyle = "#fff"; g.lineWidth = 2; hoop(x, y, r); g.fillStyle = l.c; dot(x, y, r * .45);
+        } else { r = 2.4 * k; g.globalAlpha = .92 * d; if(r < 1.7){ g.globalAlpha = .6 * d; g.fillStyle = l.c; dot(x, y, r * .8); } else { g.fillStyle = "#0b0911"; dot(x, y, r); g.strokeStyle = l.c; g.lineWidth = 1.4; hoop(x, y, r); } }
+        if(sel){ g.globalAlpha = 1; g.strokeStyle = "#fff"; g.lineWidth = 2; hoop(x, y, 10 + 1.5 * big); }
+        var mine = place.item && own(l), roomy = pu > 60 && row > 40, soon = l.next === s && !l.quiet && pu > 44 && row > 26, alone = !place.item && !l.solo, call = s.press && (view === "today" || place.area === l.k || !small || s === first);
+        if(sel || mine && row > 24 || call && dim0 === 1 || alone && (roomy || soon)){
+          var q = 8 + 4 * k + (sel ? 7 : 0), at = [], sides = !river() && x < X(0) ? [-1, 1] : [1, -1]; g.font = font(s.press ? 14 : 13, s.press ? 700 : 500); var w = g.measureText(s.n.length > 34 ? s.n.slice(0, 34) : s.n).width;
+          sides.forEach(function(e){ at.push([e > 0 ? x + q : x - q - w, y]); }); sides.forEach(function(e){ at.push([e > 0 ? x + q : x - q - w, y - 14], [e > 0 ? x + q : x - q - w, y + 15]); }); at.push([x - w / 2, y + q + 11], [x - w / 2, y - q - 11]);
+          ask("s" + l.k + l.id + s.id, s.n, x, y, {of:s, s:s.press ? 14 : 13, w:s.press ? 700 : 500, a:d, c:s.press ? "#fff" : "#e4dfd8", at:at, sub:sel || mine && row > 60 || roomy && row > 70 || s.press && view === "today" && !small ? when(s) : 0, pr:sel ? 980 : s.press ? 600 + (s === first ? 200 : 0) + (mine ? 40 : 0) - s.i * .01 : mine ? 420 - Math.abs(s.u) : 200 + (s.done ? 0 : 20) - Math.abs(s.u)});
+        }
+      });
+      if(!vis || (l.id === "todos" || l.solo && l.s.some(function(s){ return s.press && !s.done; })) && !(place.item && own(l))) return; var isSel = place.item && own(l), inGroup = place.area === l.k && (!place.group || place.group === l.g);
+      if(isSel && small || isSel || row > 15 || row > 9 && !small && !l.quiet || inGroup && row > 12) ask("p" + l.k + l.id, l.n, vis.x, 0, {of:l, c:l.c, a:dim0 < 1 ? .65 : 1, s:row > 200 ? 16 : 13, w:700, al:"center", keep:1, pr:isSel ? 950 : inGroup ? 430 : 380 - (l.quiet ? 60 : 0), at:[[vis.x, vis.y - 17], [vis.x, vis.y + 17], [vis.x - 34, vis.y - 27], [vis.x + 34, vis.y + 27]]});
+    });
+    /* the kinds inside the area he is in */
+    if(place.area && !place.item) D.groups.forEach(function(q){ if(q.k !== place.area || q.n < 2) return; var at = [-P0 * .86, -P0 * .7, -P0 * .55, -2, C0 * .5].map(function(u){ var p = spot(q.v, u); return [X(p[0]), Y(p[1])]; }); ask("k" + q.g, q.g + " · " + q.n, 0, 0, {of:{group:q.g, k:q.k}, c:"#fff", s:13, w:700, al:"center", keep:1, pr:900, at:at}); });
+    /* the areas */
+    D.areas.forEach(function(a, k){
+      var L = lanes[k], at = [], u, p, x, y; if(lanePx(L.w, cam.N) > (cur.b - cur.t) * .9 && place.area === a.k) return;
+      if(river()){ y = Y(spot(L.c, iX(cur.l + (small ? 26 : 60)))[1]); var tall = lanePx(L.w); at = [[cur.l + 10, y - Math.min(tall * .3, 60)], [cur.l + 10, y], [cur.l + 10, y + Math.min(tall * .3, 60)]]; }
+      else for(var r = 1.04; r > cam.N * .5; r -= .04){ u = -PI / 2 + L.c * SEC + TW * (.6 - r); x = X(ar * r * Math.cos(u)); y = Y(r * Math.sin(u)); if(x > cur.l - 20 && x < cur.r + 20) at.push([x, y]); }
+      ask("a" + k, a.n, 0, 0, {of:a, c:a.c, a:!place.area || place.area === a.k ? 1 : .55, s:small ? 14 : 17, w:800, al:river() ? "left" : "center", keep:!river(), pr:970, sub:a.sub && !small ? a.sub : 0, at:at}); });
+    /* the goal */
+    p = river() ? [C0, 4] : [0, 0]; var gx = X(p[0]), gy = Y(p[1]), gs = (4.5 + 2.2 * Math.pow(z, .4)) * (small ? .85 : 1.1), sh = D.share / 100;
+    if(gx > -200 && gx < W + 200 && gy > -200 && gy < H + 200){ g.globalCompositeOperation = "lighter"; puff("#ffe9b8", gx, gy, gs * 7, .9); spikes(gx, gy, gs * (5 + 3 * sh) * (still ? 1 : .95 + .05 * Math.sin(T / 800)), .85, "#fff3d6"); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1; g.fillStyle = "#fff"; dot(gx, gy, gs); ask("goal", "My goal", gx, gy, {of:"goal", s:14, w:800, al:"center", keep:1, c:"#fff3d6", pr:1090, at:[[gx, gy + gs + 15], [gx, gy - gs - 15]]}); }
+    /* a star that was just lit: a burst, and its light runs to the goal */
+    for(k = fx.length; k--;){
+      var f = fx[k], t = (T - f.t) / f.ms; if(t >= 1){ fx.splice(k, 1); continue; } if(t < 0) continue; var s = f.s, x, y; if(f.v != null){ var fp = spot(f.v, 0); x = X(fp[0]); y = Y(fp[1]); } else { x = s.x; y = s.y; } var e = 1 - Math.pow(1 - t, 3), q, an, len, b, pp;
+      g.globalCompositeOperation = "lighter"; puff(f.c, x, y, 40 + f.r * 1.5 * e, 1 - t); spikes(x, y, f.r * 1.3 * Math.sin(t * PI), 1 - t); g.globalAlpha = 1 - t; g.strokeStyle = f.c; g.lineWidth = 3 * (1 - t); hoop(x, y, f.r * e); g.fillStyle = "#fff";
+      for(q = 0; q < 22; q++){ an = q * 2.4; len = f.r * (.5 + .7 * ((q * 37 % 11) / 11)) * e; g.globalAlpha = (1 - t) * .9; dot(x + Math.cos(an) * len, y + Math.sin(an) * len + 30 * t * t, 1.6 * (1 - t) + .3); }
+      if(f.r >= 70 && s) for(q = 0; q < 14; q++){ b = clamp(t * 1.25 - q * .018, 0, 1); pp = spot(mix(s.l.v, river() ? 4 : s.l.v, b), mix(0, river() ? C0 : cam.C, b * b)); g.globalAlpha = (1 - q / 14) * (1 - Math.max(0, t - .8) * 5) * .9; g.fillStyle = "#fff3d6"; dot(X(pp[0]), Y(pp[1]), 3.4 * (1 - q / 14)); }
+    }
+    g.globalCompositeOperation = "source-over"; names();
+  }
+
+  /* ---------- frames: it rests when nobody looks at it ---------- */
+  function step(dt){
+    var ks = ["l", "t", "r", "b"], off; if(reg && ks.some(function(k){ return cur[k] !== reg[k]; })){ off = 1 - Math.exp(-dt / 90); ks.forEach(function(k){ cur[k] = Math.abs(reg[k] - cur[k]) < .6 ? reg[k] : mix(cur[k], reg[k], off); }); frame(); }
+    if(fly){
+      var t = clamp((performance.now() - fly.t) / fly.ms, 0, 1), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, a = fly.a, b = fly.b;
+      cam.zx = Math.exp(mix(Math.log(a.zx), Math.log(b.zx), e)); cam.zy = Math.exp(mix(Math.log(a.zy), Math.log(b.zy), e)); ["N", "S", "C"].forEach(function(k){ cam[k] = mix(a[k], b[k], e); });
+      var f = function(p, q, za, zb, z){ return Math.abs(za - zb) < 1e-3 ? mix(p, q, e) : mix(p, q, (1 / za - 1 / z) / (1 / za - 1 / zb)); }; cam.x = f(a.x, b.x, a.zx, b.zx, cam.zx); cam.y = f(a.y, b.y, a.zy, b.zy, cam.zy);
+      if(t >= 1){ cam = b; fly = null; } dirty = 2;
+    } else if(!ptr.size && Math.abs(vel.x) + Math.abs(vel.y) > .1){ cam.x -= vel.x / (bx * cam.zx); cam.y -= vel.y / (by * cam.zy); vel.x *= .93; vel.y *= .93; SHAPES[shape].hold(cam); dirty = 2; }
+  }
+  function loop(t){
+    raf = 0; if(!st || !st.isConnected) return; if(document.hidden) return;
+    var idle = t - touched > 20000, busy = fly || ptr.size || fx.length || dirty || morph || Math.abs(vel.x) + Math.abs(vel.y) > .1 || reg && (cur.t !== reg.t || cur.b !== reg.b || cur.r !== reg.r); if(idle && !busy) return; raf = requestAnimationFrame(loop);
+    if($("sheet").classList.contains("on") && !busy || !busy && t - lastF < (skyStill.matches ? 1000 : 40)) return;
+    var dt = t - lastF; if(busy && dt < 400){ slow = dt > 36 ? slow + 1 : Math.max(0, slow - 1); if(slow > 14 && q0 > .1){ q0 *= .7; slow = 0; } }      // a slow device gets softer gas, never softer stars
+    lastF = t; T = t; now = Date.now(); measureSoft(); step(Math.min(dt, 100)); bend(); if(fly || ptr.size || dirty || t - gasAt > 120){ gas(); gasAt = t; } if(dirty) dirty--; draw();
+  }
+  function measureSoft(){ if(st.clientWidth !== W || st.clientHeight !== H || neb.q !== q0) measure(); }
+  function wake(){ touched = performance.now(); dirty = Math.max(dirty, 2); if(!raf && st) raf = requestAnimationFrame(loop); }
+
+  /* ---------- sound and words ---------- */
+  function chime(n){
+    if(!sound || !(navigator.userActivation && navigator.userActivation.hasBeenActive)) return;
+    try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); n.forEach(function(f, i){ var t = ac.currentTime + i * .09, o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = f; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.12, t + .02); v.gain.exponentialRampToValueAtTime(.0004, t + 1.5); o.connect(v); v.connect(ac.destination); o.start(t); o.stop(t + 1.6); }); clearTimeout(hush); hush = setTimeout(function(){ ac.suspend(); }, 2000 + n.length * 90); }catch(e){}      // no sound is running between two chimes
+  }
+  function say(b, s, ms){ var e = $("sSay"); if(!e) return; e.innerHTML = "<b></b><span></span>"; e.firstChild.textContent = b; e.lastChild.textContent = s; e.className = "s-say on"; clearTimeout(sayT); sayEnd = performance.now() + ms; sayT = setTimeout(function(){ e.className = "s-say"; wake(); }, ms); }
+
+  /* ---------- new data ---------- */
+  function set(m){
+    var old = byKey, had = D.lines.length, i, lit = [], done = [], ts = []; now = Date.now(); byKey = Object.create(null); D = m; D.groups = []; D.first = null;
+    m.lines.forEach(function(l){ l.s.forEach(function(s){ ts.push(s.done || s.t); }); if(l.end) ts.push(l.end); });
+    var re = trReach(ts, now); P0 = Math.ceil(warp(re.back) * 2) / 2; C0 = Math.ceil(warp(re.ahead) * 2) / 2 + .4;
+    lanes = trLanes(m.areas.map(function(a){ return m.lines.filter(function(l){ return l.k === a.k; }).length; }));
+    m.areas.forEach(function(a, k){
+      var L = lanes[k], ls = m.lines.filter(function(l){ return l.k === a.k; }), n = ls.length, gs = Object.create(null);
+      ls.forEach(function(l, j){
+        l.gap = L.w * .8 / Math.max(1, n); l.v = L.c + (n < 2 ? 0 : (j - (n - 1) / 2) * l.gap); l.full = l.s.length > 1 && l.s.every(function(s){ return s.done; }); l.thin = 20; l.next = null; l.solo = l.s.every(function(s){ return s.n === l.n; });
+        (gs[l.g] = gs[l.g] || []).push(l); var was = 0, lastT = 0, last = null;
+        l.s.forEach(function(s, q){
+          s.l = l; s.i = q; s.ph = (hash(l.id + s.id) * TAU); s.w = (hash(s.id + l.id) - .5) * l.gap * (n < 3 ? .5 : .62); var key = l.k + "|" + l.id + "|" + s.id, o = old[key]; byKey[key] = s; if((s.done || s.t) >= lastT){ lastT = s.done || s.t; last = s; }
+          if(!s.done && (!l.next || s.t < l.next.t)) l.next = s;
+          if(!s.done && s.press && (!D.first || s.t < D.first.t)) D.first = s;
+          if(o){ s.from = [o.x, o.y]; s.x = o.x; s.y = o.y; s.u = o.u; if(o.mv) s.mv = o.mv; if(!!o.done !== !!s.done || !!o.sent !== !!s.sent){ s.mv = {u:o.u == null ? 0 : o.u, t:T}; if(s.done && !o.done && !s.past || s.sent && !o.sent){ lit.push(s); was = 1; } } }
+        });
+        if(last) last.last = true; if(was && l.full) done.push(l);
+      });
+      Object.keys(gs).forEach(function(q){ if(q) D.groups.push({g:q, k:a.k, n:gs[q].length, v:mean3(gs[q])}); });
+    });
+    var by1 = Object.create(null); m.areas.forEach(function(a, k){ by1[a.k] = k; }); m.dust.forEach(function(d){ var L = lanes[by1[d.k]]; d.v = L.c + (hash(d.id) + hash("b" + d.id) - 1) * .42 * L.w; d.c = m.areas[by1[d.k]].c; });
+    if(had && lit.length && lit.length < 6) lit.forEach(function(s, k){ light(s, k, done.indexOf(s.l) >= 0); });
+    wake(); return !had;
+  }
+  function mean3(l){ return l.reduce(function(a, b){ return a + b.v; }, 0) / l.length; }
+  function light(s, k, end){
+    var N = [523.3, 587.3, 659.3, 784, 880, 1046.5], n = s.l.s.filter(function(z){ return z.done; }).length, now2 = performance.now(); fx.push({s:s, c:s.l.c, t:now2 + k * 200, ms:1500, r:end ? 130 : 80});
+    if(end){ if(!s.l.quiet) chime(N.concat(1318.5)); s.l.join = now2 + 900; s.l.s.forEach(function(q, i){ fx.push({s:q, c:s.l.c, t:now2 + 900 + i * Math.min(220, 3000 / s.l.s.length), ms:900, r:36}); }); say(s.l.n, "Finished. It stays in your sky.", 5200); }
+    else { if(!s.l.quiet) chime([N[n % 5], N[n % 5 + 1]]); say(s.n, s.sent && !s.done ? "Sent. The PC checks it and records it." : D.left ? D.left + " left today" : "Today is clear", 3000); }
+    wake();
+  }
+  function cheer(k){ var i = D.areas.map(function(a){ return a.k; }).indexOf(k); if(i < 0 || skyStill.matches) return; fx.push({v:lanes[i].c, c:D.areas[i].c, t:performance.now(), ms:1600, r:140}); wake(); }
+
+  /* ---------- hands ---------- */
+  var ptr = new Map(), down = null, pin = null;
+  function free(){ if(cam.zx < 1.03 && cam.zy < 1.03 || !view) return; view = ""; if(on.view) on.view(""); }
+  function zoomAt(x, y, k, ky){ fly = null; var u = iX(x), v = iY(y); cam.zx *= k; cam.zy *= river() ? (ky || k) : k; SHAPES[shape].hold(cam); cam.x = u - (x - cx) / (bx * cam.zx); cam.y = v - (y - yc) / (by * cam.zy); SHAPES[shape].hold(cam); free(); wake(); }
+  function pan(dx, dy){ fly = null; cam.x -= dx / (bx * cam.zx); cam.y -= dy / (by * cam.zy); SHAPES[shape].hold(cam); wake(); }
+  function hands(){
+    sky.addEventListener("pointerdown", function(e){ if(e.button) return; try{ sky.setPointerCapture(e.pointerId); }catch(x){} ptr.set(e.pointerId, {x:e.clientX, y:e.clientY}); fly = null; vel.x = vel.y = 0; if(ptr.size === 1) down = {x:e.clientX, y:e.clientY, moved:false}; else { if(down) down.moved = true; pin = null; } wake(); });
+    sky.addEventListener("pointermove", function(e){
+      var p = ptr.get(e.pointerId); if(!p){ if(e.pointerType === "mouse"){ sky.style.cursor = hit(e.clientX, e.clientY) ? "pointer" : ""; wakeSoft(); } return; } var dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if(ptr.size === 1){ if(!down.moved && Math.hypot(p.x - down.x, p.y - down.y) < 7) return; if(!down.moved){ down.moved = true; dx = p.x - down.x; dy = p.y - down.y; } pan(dx, dy); vel.x = mix(vel.x, dx, .5); vel.y = mix(vel.y, dy, .5); }
+      else { var a = Array.from(ptr.values()), d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mx = (a[0].x + a[1].x) / 2, my = (a[0].y + a[1].y) / 2; if(pin){ pan(mx - pin.x, my - pin.y); zoomAt(mx, my, d / Math.max(1, pin.d)); } pin = {d:d, x:mx, y:my}; } });
+    function up(e){ if(!ptr.delete(e.pointerId)) return; pin = null; if(skyStill.matches) vel.x = vel.y = 0; if(e.type === "pointerup" && !ptr.size && down && !down.moved) tap(e.clientX, e.clientY, e.timeStamp); if(ptr.size) down = {x:0, y:0, moved:true}; }
+    sky.addEventListener("pointerup", up); sky.addEventListener("pointercancel", up);
+    sky.addEventListener("wheel", function(e){ e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * (e.deltaMode ? 20 : 1), -120, 120) * (e.ctrlKey ? .01 : .0028))); }, {passive:false});
+  }
+  function wakeSoft(){ touched = performance.now(); if(!raf) raf = requestAnimationFrame(loop); }
+  /* What lies under a finger: a name first, then the goal, then the nearest star. */
+  function hit(x, y){
+    var b = boxes.filter(function(q){ return q.of && x > q[0] - 4 && x < q[2] + 4 && y > q[1] - 8 && y < q[3] + 8; })[0], p = river() ? [C0, 4] : [0, 0], near = []; if(b) return b.of; if(Math.hypot(x - X(p[0]), y - Y(p[1])) < 26) return "goal";
+    D.lines.forEach(function(l){ l.s.forEach(function(s){ var d = Math.hypot(s.x - x, s.y - y); if(d < 24 && s.see > .3) near.push([d, s]); }); }); near.sort(function(a, c){ return a[0] - c[0]; }); if(!near.length) return null;
+    /* in a crowd the finger means the project he is in, then the area under it, not one star of many */
+    if(near.length < 4 || place.item || near[0][0] < 5 && near[0][1].l.thin > 14) { var m = near.filter(function(q){ return own(q[1].l); }); return (place.item && m.length ? m : near)[0][1]; }
+    return near[0][1].l.thin > 12 ? near[0][1].l : D.areas.filter(function(a){ return a.k === near[0][1].l.k; })[0];
+  }
+  function tap(x, y, at){ if(on.pick) on.pick(hit(x, y), at); }
+
+  return {
+    mount:function(stage, o){
+      if(gl){ var ex = gl.getExtension("WEBGL_lose_context"); if(ex) ex.loseContext(); } on = o || {}; st = stage; sky = stage.querySelector("#sSky"); neb = stage.querySelector("#sGas"); g = sky.getContext("2d"); W = H = 0; reg = null; q0 = .42; fades = new Map(); fx = []; ptr = new Map(); down = pin = null; start(); hands();
+      neb.addEventListener("webglcontextlost", function(e){ if(e.target !== neb) return; e.preventDefault(); prog = {}; wake(); }); neb.addEventListener("webglcontextrestored", function(){ prog = {}; wake(); }); cam = SHAPES[shape].views("all"); view = "all"; place = {}; measure();
+    },
+    set:set, region:region, wake:wake, cheer:cheer, zoom:function(k){ zoomAt(cx, yc, k); }, pan:pan,
+    look:function(p, ms){ var was = JSON.stringify([place.area, place.group, place.item, place.next]), nw = JSON.stringify([p.area, p.group, p.item, p.next]); place = p; if(was !== nw || ms === 0) { if(!p.area) view = p.next ? "today" : view || "all"; aim(ms === 0 ? 1 : 0); if(on.view) on.view(view); } wake(); },
+    view:function(v){ if(v) setView(v); return view; },
+    shape:function(k){
+      if(!k || k === shape || !Object.prototype.hasOwnProperty.call(SHAPES, k)) return shape; D.lines.forEach(function(l){ l.s.forEach(function(s){ s.from = [s.x, s.y]; }); }); shape = k; fly = null; frame(); cam = SHAPES[k].views(view || "all"); var v = view; aim(1); if(fly){ cam = fly.b; fly = null; } view = v;
+      if(!skyStill.matches && W) morph = performance.now(); wake(); return shape; },
+    sound:function(v){ if(v != null) sound = v; return sound; },
+    ok:function(){ return !!prog[shape]; }, when:when, hit:hit,
+    /* for the tests: where things stand now */
+    peek:function(){ return {shape:shape, view:view, cam:cam, flying:!!fly, morphing:!!morph, resting:!raf, region:cur, boxes:boxes, fx:fx.length, lines:D.lines, areas:D.areas, at:function(l, s){ var z = D.lines.filter(function(q){ return q.id === l; })[0]; z = z && z.s.filter(function(q){ return q.id === s; })[0]; return z ? [z.x, z.y] : null; }}; }
+  };
+})();
+document.addEventListener("visibilitychange", function(){ if(!document.hidden) SKY.wake(); });

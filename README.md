@@ -31,14 +31,29 @@ installed earlier still work. Nothing else may be added to them.
 
 ## The star
 
-The app opens on the star (`star.js`, `star.css`): the life goal in the centre, eight areas around it, one ring per
-year. The star fills the screen and is drawn in 3D by `sky.js` (WebGL, no library), and the cards float over
-it. On a phone the cards are a deck: swiping them turns the star, and turning the star moves them; inside an area a
-sideways swipe goes to the one beside it. Without WebGL a flat star takes its place. The scene draws
-at 30 pictures a second at rest, not at all while another page or a form is open or nobody has touched it for 45 seconds, and stands still when the device asks for less
-motion. Marking something done makes the gem of its area flare. Today shows the prayers, routines, events and work blocks
-on one line of time, and Week shows the events and the routines that take time beside the blocks. An area opens as a kite whose columns fill as the work moves; a gold star marks a reward given by others. The
-address holds the place (`#star/work/Papers/<id>`), so Back, a pinch or a scroll outward goes up one level.
+The app opens on the star page (`star.js`, `star.css`): the whole life as one sky. The goal is one bright star, the eight
+areas are bands of light, every project, aim and routine is a line in its area, and every step is a star with a time: lit when
+it is done, a ring when it is ahead, beating when it waits for today. Fine dust is the routines kept, day by day.
+
+`trail.js` gives every step its time. A due day, an event, a tick, a reading or a gate with a known day is used as it is. A
+step of a plan has no day of its own, so it gets an estimated one between the start and the likely finish, and its card says so.
+
+`sky.js` draws it in two shapes over the same data, and the switch under the sky is remembered on the device. River: the past
+comes in from the left, today is a line of light, the goal stands on the far right. Spiral: the goal is the centre, today is a
+ring, the past lies outside it and the future runs in to the goal. Time is stretched near today and squeezed far away. The
+stars are drawn at the full sharpness of the screen on a 2D canvas; the gas behind them is one WebGL picture, without a
+library, and is only missing where WebGL is. The sky rests when nobody has touched it for 20 seconds, while another page or a
+form is open, and stands still when the device asks for less motion. This page is always night; the other pages keep the look
+he chose.
+
+A tap on a name, a line or a star, or a pinch and a drag, go nearer. What is there stands in a glass panel over the sky: the
+numbers, the phase it is in, what waits, the steps, and the timeline, tasks, links and files of a project, each folded. A job
+done from the panel lights its star, with a short sound (none for faith, and it can be turned off). The address holds the place
+(`#star/work/Papers/<id>`), so Back, Escape or a tap on empty sky goes up one level. `flight.js` holds the steps of a
+project and the moves of today.
+
+Today shows the prayers, routines, events and work blocks on one line of time, and Week shows the events and the routines
+that take time beside the blocks.
 
 Work, and any project that belongs to another area, is read from the same list as the Projects page. Everything else
 (routines, aims, a number to move, the place for prayer times, the goal) is one append-only file in the private

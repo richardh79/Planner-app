@@ -4,7 +4,18 @@
    the same everywhere, so every write lands in the same file in the same shape.
    PC data: desktop/portfolio.json (project packs, filtered on the PC) and desktop/brief.json (windows, waiting items). */
 
-var PORT = get("pj.port", null), BRIEF = get("pj.brief", null);
+/* The project records as the pages expect them: lists are lists without holes, and counts are numbers. */
+function plTidy(P){
+  var num = function(o, ks){ ks.forEach(function(k){ if(o[k] != null && typeof o[k] !== "number") o[k] = isFinite(Number(o[k])) ? Number(o[k]) : 0; }); };
+  var obj = function(z){ return z && typeof z === "object"; };
+  if(P && Array.isArray(P.projects)) (P.projects = P.projects.filter(obj)).forEach(function(p){
+    var r = p.rec; if(!r || typeof r !== "object") return;
+    ["phases", "tasks", "done_recent", "trend"].forEach(function(k){ if(r[k] != null) r[k] = Array.isArray(r[k]) ? r[k].filter(k === "trend" ? function(z){ return z != null; } : obj) : []; });
+    num(r, ["passed", "total", "risk_count"]); (r.phases || []).forEach(function(h){ h.title = String(h.title == null ? "" : h.title); num(h, ["done", "total"]); }); (r.tasks || []).forEach(function(t){ num(t, ["blocks"]); });
+  });
+  return P;
+}
+var PORT = plTidy(get("pj.port", null)), BRIEF = get("pj.brief", null);
 var ANS = getAs("brief.answered", {});          // answered here; hidden until the PC drops them
 /* What he typed or tapped on a decision card, with a copy of the card, so the card can still say "Sent: ..." and be
    answered again. Kept for a week on this device only. */
@@ -71,7 +82,7 @@ function plLoad(){
   var jobs = [pullBoard(), pullStatus(), pullPlan(), pullDates(), pullTodos(), pullAnswers(), pullWeekEdits(), pullAdded(), pullTicks(),
               deskFile("portfolio.json"), deskFile("brief.json"), pmPullReceipts(), pmPullFiles(), pullLife(), pullGame(), pullEvidence()].map(function(p){ return Promise.resolve(p).catch(function(){ return null; }); });
   Promise.all(jobs).then(function(r){
-    if(r[9]){ PORT = r[9]; put("pj.port", PORT); }
+    if(r[9]){ PORT = plTidy(r[9]); put("pj.port", PORT); }
     GAME.portTried = true; if(r[9]) GAME.portFresh = true;      // asked and answered, or failed: the game tells the two apart; "fresh" is read in this session
     if(r[10]){ BRIEF = r[10]; put("pj.brief", BRIEF); }
     if(FRESH && BRIEF && BRIEF.asked === FRESH.asked){ FRESH = null; plToast("Fresh from the PC"); }
@@ -318,10 +329,15 @@ function plNav(M){
     (queue.length ? " · " + queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send" : "") +
     " · version " + BUILD.slice(5) + (UPDATE_NOTE ? " · " + UPDATE_NOTE : "");
 }
+/* The sky of the star page is night in every look; the look he chose comes back on the other pages. */
+function plNight(on){
+  var was = document.body.classList.contains("starry"), d = document.documentElement; document.body.classList.toggle("starry", on);
+  if(on && d.dataset.theme !== "dark"){ d.dataset.theme = "dark"; document.querySelector("meta[name=theme-color]").setAttribute("content", "#08070d"); } else if(!on && was) window.plTheme.apply();
+}
 function plDraw(){
   var M = plModel(), r = route(), main = $("main");
   plNav(M);
-  document.body.classList.toggle("starry", r === "star" || r.indexOf("star/") === 0);
+  plNight(/^star(\/|$)/.test(r));
   document.body.classList.toggle("hung", r.split("/")[0] === "balance");
   document.body.classList.toggle("dash", r.split("/")[0] === "board");
   try{
@@ -1092,7 +1108,7 @@ document.addEventListener("click", function(ev){
   }
   if((x = t.closest("[data-pmdrop]"))){ closeSheet(); pmEditTodo(x.dataset.pmdrop, {done:true, dropped:true}, "Removed."); return; }
   if((x = t.closest("[data-pmview]"))){ pmViewFile(x.dataset.pmview); return; }
-  if((x = t.closest("[data-pmlink]"))){ var lx = pmHere(); if(lx && !pmAddLink(lx, $("pmLkT").value, $("pmLkU").value)) plToast("A name and an https link, please."); return; }
+  if((x = t.closest("[data-pmlink]"))){ var lx = pmHere(); if(lx && !pmAddLink(lx, $("pmLkT").value, $("pmLkU").value)){ sSent.at = 0; plToast("A name and an https link, please."); } return; }
   if((x = t.closest("[data-pmunlink]"))){ pmDropLink(x.dataset.pmunlink); return; }
   if((x = t.closest("[data-pmfresh]"))){ plRefresh(); return; }
   if((x = t.closest("[data-d]"))){ var d = plModel().D.filter(function(z){ return z.q === x.dataset.d; })[0]; if(d) decisionSheet(d); return; }

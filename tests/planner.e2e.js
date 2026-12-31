@@ -124,7 +124,7 @@ async function openWith(ctx, noHandler) {
     ok(same(lastSeen(3 * 60000, at(0, 1))) && same(lastSeen(10 * 60000, at(0, 4))) && !same(lastSeen(30 * 3600000, at(0, 1))) && lastSeen(3 * 60000, at(12, 0)) === "2026-12-23T11:57", "lastSeen at a fixed clock: just after midnight a few minutes ago is still today, and 30 hours ago is not"); }
   const base = "http://127.0.0.1:" + server.address().port + "/planner.html";
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }].filter(v => !process.env.VP || v.name === process.env.VP)) {
     reset();
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: "en-GB", colorScheme: "dark" });
     const page = await openWith(ctx), errors = [];
@@ -318,59 +318,51 @@ async function openWith(ctx, noHandler) {
     await page.click(".sheet.on .sh-x");
     await page.click("#fab"); await page.fill("#aText", "Buy printer ink"); await page.click('[data-addgo="todo"]'); await page.waitForTimeout(800);
     ok(wrote("data/todos.jsonl", /Buy printer ink/), vp.name + ": a to-do goes to todos.jsonl");
-    // The flight: a project is a road of steps to the star, and today's own moves are one too.
+    // The flight: a project is a line of stars, and the panel lists its steps; today's own moves are one list too.
     {
-      const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s), fly = () => page.evaluate(() => [FLY.done, FLY.steps.length, FLY.to].join()), was = files["data/answers.jsonl"] || "";
+      const hash = () => page.evaluate(() => location.hash), txt = s => page.textContent(s), fly = () => page.evaluate(() => { const f = flyStat(FLY.steps); return [f.done, f.n].join(); }), was = files["data/answers.jsonl"] || "";
+      const pull = async v => { if (vp.width < 900 && (await page.evaluate(() => sSheet.open)) !== v) { await page.click(".s-grip"); await page.waitForTimeout(500); } };
+      const see = async t => { await pull(true); await page.click('#sPanel .f-see:has-text("' + t + '")'); await page.waitForTimeout(700); };
       await page.goto(base + "#star"); await page.waitForTimeout(900);
-      ok(await page.locator("#sThread, .s-thread").count() === 0, vp.name + ": no line runs from a crystal to the cards");
       const sum = await txt(".s-moves"); ok(/\d+ done · \d+ ahead/.test(sum), vp.name + ": the star says how many moves are done and ahead (" + sum + ")");
       await page.click(".s-moves"); await page.waitForTimeout(1200);
-      ok(await hash() === "#star/next" && !(await broken()) && (await wide()) <= 0 && await page.locator(".f-card.on .f-go").isVisible(), vp.name + ": Your moves opens the road with the next job and its button");
-      ok(await page.locator(".f-card.on").evaluate(e => { const b = e.getBoundingClientRect(), p = document.querySelector("#sPanel").getBoundingClientRect(); return b.left >= 0 && b.top > 90 && (b.bottom <= p.top + 1 || b.right <= p.left + 1); }), vp.name + ": the job in hand is clear of the cards and the bar");
+      ok(await hash() === "#star/next" && !(await broken()) && (await wide()) <= 0 && await page.evaluate(() => SKY.view()) === "today" && /Ahead/.test(await txt("#sPanel")), vp.name + ": Your moves opens today in the sky with the list of what is ahead");
       await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = "## 0. Data (active)\n- [x] Get the approval (author)\n- [ ] Read ten cases <img src=x onerror=boom()> (author)\n- [~] Clean the tables (assistant)\n## 1. Write (planned)\n- [ ] Send it (external:lab)"; r.tasks = [{ id: "ten", title: "Read ten cases <img src=x onerror=boom()>", blocks: 2, status: "planned" }]; plDraw(); location.hash = "#star/work/Papers/cccc3333"; });
       await page.waitForTimeout(1300);
-      ok(await fly() === "1,4,1" && await txt("#sGoal") === "25%" && await page.locator("#sFly img, #sPanel img").count() === 0, vp.name + ": a plan becomes four stops, one behind, and its text stays text (" + await fly() + ")");
-      const s0 = await page.evaluate(() => SKY.to.s);
-      await page.mouse.move(60, 200); await page.mouse.wheel(0, -200); await page.waitForTimeout(900);
-      ok(await fly() === "1,4,2" && /Ask for it now/.test(await txt(".f-card.on")), vp.name + ": zooming in moves one step up the road, to a step of the assistant (" + await fly() + ")");
-      await page.click(".f-card.on .f-go"); await page.waitForTimeout(700);
-      ok(posts.some(p => /^Richard: Paper B/.test(p.title) && /Clean the tables/.test(p.body)) && await page.locator(".f-card.on .f-go").isDisabled(), vp.name + ": asking for a step sends one note to Richard and says so");
-      await page.mouse.move(60, 200); await page.mouse.wheel(0, 200); await page.waitForTimeout(900); ok(await fly() === "1,4,1" && await hash() === "#star/work/Papers/cccc3333", vp.name + ": zooming out comes back down the road first");
-      await page.dblclick(".f-card.on .f-go"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
+      const stars = () => page.evaluate(() => { const l = SKY.peek().lines.find(z => z.id === "cccc3333"); return l.s.map(s => s.done ? 1 : 0).join(""); });
+      ok(await fly() === "1,4" && /1\/4\s*steps/.test(await txt("#sPanel .s-nums")) && await stars() === "1000" && await page.locator("#sPage img").count() === 0, vp.name + ": a plan becomes four stars, one lit, and its text stays text (" + [await fly(), await stars()] + ")");
+      await see("Clean the tables");
+      ok(/Ask for it now/.test(await txt(".s-step")) && await page.locator(".s-step .btn").evaluate(e => { const b = e.getBoundingClientRect(), n = document.querySelector("#nav").getBoundingClientRect(); return b.top > 0 && (n.top < 100 || b.bottom <= n.top); }), vp.name + ": a step in the list opens its star, with a button that is in sight");
+      await page.click(".s-step [data-flyask]"); await page.waitForTimeout(700);
+      ok(posts.some(p => /^Richard: Paper B/.test(p.title) && /Clean the tables/.test(p.body)) && await page.locator(".s-step [data-flyask]").isDisabled(), vp.name + ": asking for a step sends one note to Richard and says so");
+      await see("Read ten cases"); const sentNow = () => page.waitForFunction(() => /Sent, the PC records it/.test((document.querySelector(".s-step") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {});
+      { const b = await page.locator(".s-step .s-go").boundingBox(), x = b.x + 20, y = b.y + b.height / 2; await page.mouse.click(x, y); await page.waitForTimeout(260); await page.mouse.click(x, y); }
+      await sentNow(); await page.waitForTimeout(400);
       const add = (files["data/answers.jsonl"] || "").slice(was.length).trim().split("\n").filter(l => /task-cccc3333/.test(l));
-      ok(add.length === 1 && /"q":"task-cccc3333-ten","a":"Done"/.test(add[0]) && /Sent, the PC records it/.test(await txt("#sFly")), vp.name + ": Done on the road writes one answer line, also on a double tap (" + add.length + ")");
+      ok(add.length === 1 && /"q":"task-cccc3333-ten","a":"Done"/.test(add[0]) && /Sent, the PC records it/.test(await txt(".s-step")), vp.name + ": Done on a star writes one answer line, also on a double tap (" + add.length + ")");
       /* Undo: a later line that reverses the earlier one; nothing is edited */
       const ansl = () => (files["data/answers.jsonl"] || "").split("\n").filter(l => /task-cccc3333/.test(l)).map(l => JSON.parse(l)), before = (files["data/answers.jsonl"] || "");
-      ok(await page.locator(".f-card.on [data-flyundo]").count() === 1, vp.name + ": a step marked done and not yet recorded offers Undo");
-      await page.click(".f-card.on [data-flyundo]"); await page.waitForFunction(() => !!document.querySelector(".f-card.on [data-flydone]"), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
+      ok(await page.locator(".s-step [data-flyundo]").count() === 1, vp.name + ": a step marked done and not yet recorded offers Undo");
+      await page.click(".s-step [data-flyundo]"); await page.waitForFunction(() => !!document.querySelector(".s-step [data-flydone]"), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
       const al = ansl();
       ok(al.length === 2 && al[0].a === "Done" && al[1].a === "Undo" && al[1].q === al[0].q && (files["data/answers.jsonl"] || "").startsWith(before), vp.name + ": Undo adds one later line that reverses the first, and the file only grows (" + al.map(z => z.a) + ")");
-      ok(await page.locator(".f-card.on [data-flydone]").count() === 1 && await page.locator(".f-card.on [data-flyundo]").count() === 0, vp.name + ": the step is open again and offers Done");
+      ok(await page.locator(".s-step [data-flydone]").count() === 1 && await page.locator(".s-step [data-flyundo]").count() === 0, vp.name + ": the step is open again and offers Done");
       await page.evaluate(() => { ANS = {}; put("brief.answered", ANS); return pullAnswers().then(() => { sSig = ""; plDraw(); }); }); await page.waitForTimeout(900);
-      ok(await page.evaluate(() => !answers["task-cccc3333-ten"]) && await page.locator("#sFly [data-flydone='task-cccc3333-ten']").count() === 1 && await page.locator("#sFly [data-flyundo]").count() === 0, vp.name + ": read again from the file (Done, then Undo) the step is still open");
+      ok(await page.evaluate(() => !answers["task-cccc3333-ten"]) && await page.locator(".s-step [data-flydone='task-cccc3333-ten']").count() === 1 && await page.locator("#sPanel [data-flyundo]").count() === 0, vp.name + ": read again from the file (Done, then Undo) the step is still open");
       { const rr = await page.evaluate(async () => { var q0 = queue, L = o => ({ kind: "answer", line: JSON.stringify(o) });
           queue = [L({ q: "task-zq-1", a: "Done", at: "x" })]; await pullAnswers(); var a = !!answers["task-zq-1"];
           queue = [L({ q: "task-zq-1", a: "Done", at: "x" }), L({ q: "task-zq-1", a: "Undo", at: "y" })]; await pullAnswers(); var b = !!answers["task-zq-1"];
           queue = [L({ q: "plain-zq", a: "Done", at: "x" }), L({ q: "plain-zq", a: "Undo", at: "y" })]; await pullAnswers(); var c = !!answers["plain-zq"];
           queue = q0; await pullAnswers(); return [a, b, c].join(); });
         ok(rr === "true,false,true", vp.name + ": an answer or Undo waiting to be sent is applied on reload (" + rr + "), and Undo is honoured only for a step of a project"); }
-      await page.click(".f-card.on [data-flydone]"); await page.waitForFunction(() => /Sent, the PC records it/.test((document.getElementById("sFly") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400);
-      /* the road's cards take the keyboard: one stop for Tab, the arrow keys move along the road and the focus goes with them */
-      ok(await page.locator("#sFly .f-card[tabindex='0']").count() === 1 && await page.locator("#sFly .f-card.on[tabindex='0']").count() === 1, vp.name + ": one card of the road is a stop of the Tab key, the current one");
-      await page.focus(".f-card.on"); const ix0 = await page.evaluate(() => document.activeElement.getAttribute("data-fly"));
-      ok(await page.evaluate(() => document.activeElement.classList.contains("f-card")), vp.name + ": a card of the road can take the focus");
-      await page.keyboard.press("ArrowUp"); await page.waitForTimeout(500);
-      const ix1 = await page.evaluate(() => document.activeElement.getAttribute("data-fly") + ":" + document.activeElement.classList.contains("on"));
-      ok(ix1 === (+ix0 + 1) + ":true", vp.name + ": the arrow key moves along the road and the focus goes with it (" + ix0 + " to " + ix1 + ")");
-      ok(/Done|Reached|Ask|Sent|Ahead|You|In work|Waiting|Helper|Assistant|Other/i.test(await page.evaluate(() => document.activeElement.getAttribute("aria-label") || "")), vp.name + ": a card is read out with its state and its words");
-      await page.keyboard.press("ArrowDown"); await page.waitForTimeout(400);
+      await page.click(".s-step [data-flydone]"); await sentNow(); await page.waitForTimeout(400);
       await page.evaluate(() => { const r = PORT.projects.find(z => z.id === "cccc3333").rec; r.doc_plan = r.doc_plan.replace("[ ] Read", "[x] Read"); plDraw(); }); await page.waitForTimeout(900);
-      ok(await fly() === "2,4,2" && await page.evaluate(() => SKY.to.s) > s0, vp.name + ": when the step is recorded the road moves on and the star is nearer");
+      ok(await fly() === "2,4" && await stars() === "1100" && /Done/.test(await txt(".s-step small")), vp.name + ": when the step is recorded its star is lit");
       await shot("star-flight");
-      if (vp.width < 900) { await page.click(".s-grip"); await page.waitForTimeout(500); }
+      await pull(true);
       await page.fill("#flyTell", "send the tables to the lab"); await page.press("#flyTell", "Enter"); await page.waitForTimeout(600);
       ok(posts.some(p => /^Richard: Paper B: send the tables to the lab/.test(p.title)), vp.name + ": a line typed beside a project reaches Richard with the project's name");
-      if (vp.width < 900 && !(await page.evaluate(() => sSheet.open))) { await page.click(".s-grip"); await page.waitForTimeout(500); }
+      await pull(true);
       await page.fill("#flyTell", "half a line"); await page.evaluate(() => { document.activeElement.blur(); sSig = ""; plDraw(); }); await page.waitForTimeout(300);
       ok(await page.inputValue("#flyTell") === "half a line", vp.name + ": a half-written line survives a redraw"); await page.fill("#flyTell", "");
       const un = await page.evaluate(() => {
@@ -388,28 +380,21 @@ async function openWith(ctx, noHandler) {
       const leave = async (was, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms && (await hash()) === was) await page.waitForTimeout(40); await page.waitForTimeout(250); };
       await page.goto(base + "#today"); await page.goto(base); await page.evaluate(() => { location.hash = ""; }); await page.waitForSelector("#sStage"); await page.waitForTimeout(1100);
       ok(!(await broken()) && (await wide()) <= 0, vp.name + ": the app opens on the star, no sideways scroll");
-      ok(await page.locator(".s-lab").count() === 8, vp.name + ": eight areas are named around the star");
+      ok(await page.evaluate(() => LIFE_AREAS.every((a, i) => SKY.peek().boxes.some(b => b.key === "a" + i && b.txt === a.s))), vp.name + ": eight areas are named in the sky (" + await page.evaluate(() => SKY.peek().boxes.filter(b => /^a\d$/.test(b.key)).map(b => b.key).join()) + ")");
       ok(/Morning walk/.test(await txt("#sPanel")), vp.name + ": today's routine shows in the panel");
       const full = await page.evaluate(() => { const r = document.querySelector("#sStage").getBoundingClientRect(); return [r.left, r.top, r.width - innerWidth, r.height - innerHeight, document.documentElement.scrollHeight - innerHeight].map(Math.round); });
       ok(full.slice(0, 4).every(n => n === 0) && await page.evaluate(() => getComputedStyle(document.body).overflow) === "hidden", vp.name + ": the star covers the whole screen (" + full + ")");
-      ok(await page.evaluate(() => !!SKY.gl), vp.name + ": the 3D scene is drawing");
-      const foc = () => page.evaluate(() => [sFoc.today, sFoc.i, ((Math.round(SKY.to.spin) % 360) + 360) % 360].join());
+      ok(await page.evaluate(() => SKY.ok()), vp.name + ": the gas is drawing");
+      const rested = () => page.waitForFunction(() => !SKY.peek().flying, null, { timeout: 8000 }).then(() => page.waitForTimeout(400));
+      const tapName = async key => { await rested(); const b = await page.evaluate(k => { const q = SKY.peek().boxes.find(z => z.key === k); return q ? [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2] : null; }, key); if (b) await page.mouse.click(b[0], b[1]); await page.waitForTimeout(900); return !!b; };
       if (vp.width < 900) {
-        ok(await page.evaluate(() => { const c = document.querySelector(".s-tod").getBoundingClientRect(), n = document.querySelector("#nav").getBoundingClientRect(); return c.bottom <= n.top + 1 && c.top > innerHeight / 2; }), vp.name + ": the Today card floats over the star, above the bar");
-        await page.evaluate(() => { const d = document.querySelector("#sDeck"), c = d.querySelectorAll(".s-ac")[2]; d.scrollLeft = c.offsetLeft - (d.clientWidth - c.offsetWidth) / 2; }); await page.waitForTimeout(500);
-        ok(await foc() === "false,2,90", vp.name + ": the card in hand turns the star to its area (" + await foc() + ")");
-        const c = await page.evaluate(() => [SKY.now.cx, SKY.now.cy]); await page.mouse.move(c[0] + 120, c[1]); await page.mouse.down(); for (let k = 1; k <= 9; k++) { await page.mouse.move(c[0] + 120 * Math.cos(k * Math.PI / 18), c[1] + 120 * Math.sin(k * Math.PI / 18)); await page.waitForTimeout(16); } await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(1000);
-        const at = await page.evaluate(() => { const d = document.querySelector("#sDeck"); return Math.round(d.scrollLeft / (d.querySelector(".s-tod").offsetWidth + 10)); });
-        ok(await foc() === "false,0,180" && at === 1 + await page.evaluate(() => document.querySelectorAll(".s-gc").length) && await hash() === "", vp.name + ": turning the star by hand brings the card of the area at the bottom (" + [await foc(), at] + ")");
-        await page.evaluate(() => { document.querySelector("#sDeck").scrollLeft = 0; }); await page.waitForTimeout(500);
-        await page.dblclick(".s-more"); await page.waitForTimeout(700); ok(await hash() === "", vp.name + ": a double tap on All of today opens nothing else"); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": All of today opens the list over the star");
+        ok(await page.evaluate(() => { const c = document.querySelector("#sPanel").getBoundingClientRect(), n = document.querySelector("#nav").getBoundingClientRect(); return c.bottom <= n.top + 1 && c.top > innerHeight / 2; }), vp.name + ": the glass stands at the bottom, above the bar");
+        await page.click(".s-grip"); await page.waitForTimeout(500); ok(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open")), vp.name + ": the grip opens the whole list over the star");
         await page.click(".s-grip"); await page.waitForTimeout(500); ok(!(await page.evaluate(() => document.querySelector("#sPanel").classList.contains("open"))), vp.name + ": the grip closes it again");
-      } else { await page.hover('.g-row[data-fa="4"]'); ok(/^false,4/.test(await foc()), vp.name + ": looking at a card lifts its tile"); await page.mouse.move(5, 400); }
-      await page.waitForTimeout(700); const tile = await page.evaluate(() => { const R = sRadii(), q = pol(0, 0, (R[0] + R[1]) / 2, -90); return skyAt(q[0], q[1], 8); });
-      await page.mouse.click(tile[0], tile[1]); await page.waitForTimeout(1100);
-      ok(await hash() === "#star/work" && /Papers/.test(await txt("#sFront")), vp.name + ": the Work tile opens Work with its kinds");
-      await page.locator('#sFront .s-col').first().dispatchEvent("click"); await page.waitForTimeout(1000);
-      ok(await hash() === "#star/work/Papers" && await page.locator("#sFront .s-col").count() > 3, vp.name + ": Papers opens one column per paper");
+      }
+      ok(await tapName("a0") && await hash() === "#star/work" && /Papers/.test(await txt("#sPanel")), vp.name + ": the name Work in the sky opens Work with its kinds");
+      ok(await tapName("kPapers") && await hash() === "#star/work/Papers" && await page.locator("#sPanel .s-row").count() > 3, vp.name + ": Papers opens one line per paper (" + await hash() + ")");
+      if (vp.width < 900) { await page.click(".s-grip"); await page.waitForTimeout(500); }
       await page.click('#sPanel .s-row:has-text("Paper one")'); await page.waitForTimeout(500);
       ok(/Next step/.test(await txt("#sPanel")) && await page.locator('#sPanel [data-stage="p1:1"]').count() === 1, vp.name + ": a paper shows its next step and its stages");
       if (vp.width < 900) {
@@ -419,23 +404,14 @@ async function openWith(ctx, noHandler) {
       }
       ok((await wide()) <= 0, vp.name + ": the open paper has no sideways scroll");
       await shot("star-paper");
-      const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).length);
-      ok(small === 0, vp.name + ": every button on the star page is tall enough to tap (" + small + " too small)");
+      const small = await page.$$eval("#sPanel button, #sPanel a.btn, .s-top button, .s-top .s-back", l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).map(e => (e.className || e.outerHTML.slice(0, 60)) + ":" + Math.round(e.getBoundingClientRect().height)));
+      ok(small.length === 0, vp.name + ": every button on the star page is tall enough to tap (" + small.slice(0, 5) + ")");
       ok(await page.evaluate(() => typeof cFilter === "undefined" || !cFilter), vp.name + ": using the star leaves the Projects filter alone");
-      await page.mouse.move(12, 180);
-      const lv = []; for (let i = 0; i < 3; i++) { const was = await hash(); await page.mouse.wheel(0, 200); await leave(was); await page.waitForTimeout(600); lv.push(await hash()); }
-      ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": zooming out goes back one level at a time (" + lv.join() + ")");
-      await page.goto(base + "#star/work/Papers"); await page.waitForSelector("#sFront .s-col", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700);
-      for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(30); } await until("#star/work"); await page.waitForTimeout(600);
-      ok(await hash() === "#star/work", vp.name + ": one long trackpad swipe goes back one level only (" + await hash() + ")");
-      /* a slow draw in the middle of one swipe: the events were made together, the page gets round to the rest 900 ms later, past the 700 ms rest after a step; it is still one swipe */
-      await page.goto(base + "#star/work/Papers"); await page.waitForSelector("#sFront .s-col", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700);
-      await page.evaluate(() => { const st = document.getElementById("sStage"), evs = Array.from({ length: 25 }, () => new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true })); for (let i = 0; i < 10; i++) st.dispatchEvent(evs[i]); const t = Date.now(); while (Date.now() - t < 900) {} for (let i = 10; i < 25; i++) st.dispatchEvent(evs[i]); });
-      await until("#star/work"); await page.waitForTimeout(700);
-      ok(await hash() === "#star/work", vp.name + ": a long swipe with a slow draw in the middle is still one swipe: one level up (" + await hash() + ")");
-      await page.keyboard.press("ArrowRight"); await until("#star/know"); ok(await hash() === "#star/know", vp.name + ": the right arrow goes to the area beside it (" + await hash() + ")");
-      await page.mouse.move(60, 250); await page.mouse.down(); await page.mouse.move(120, 252); await page.mouse.move(190, 254); await page.mouse.up(); await until("#star/work"); ok(await hash() === "#star/work", vp.name + ": a sideways swipe goes back to the one before (" + await hash() + ")");
-      await page.keyboard.press("Escape"); await until("#star"); ok(await hash() === "#star", vp.name + ": Escape goes up");
+      await page.evaluate(() => { if (sSheet.open) sToggle(false); }); await rested(); await page.mouse.move(120, 220); const z0 = await page.evaluate(() => SKY.peek().cam.zx), h0 = await hash(); await page.mouse.wheel(0, -300); await page.waitForTimeout(300);
+      ok(await page.evaluate(() => SKY.peek().cam.zx) > z0 && await hash() === h0, vp.name + ": the wheel comes nearer and stays at the same place (" + await hash() + ")");
+      const lv = []; for (let i = 0; i < 3; i++) { const was = await hash(); await page.keyboard.press("Escape"); await leave(was); lv.push(await hash()); }
+      ok(lv.join() === "#star/work/Papers,#star/work,#star", vp.name + ": Escape goes back one level at a time (" + lv.join() + ")");
+      await rested(); await page.evaluate(() => SKY.zoom(4)); await page.waitForTimeout(200); { const x0 = await page.evaluate(() => SKY.peek().cam.x); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(200); ok(await page.evaluate(() => SKY.peek().cam.x) > x0 && await hash() === "#star", vp.name + ": the arrow keys move the sky"); }
       await page.goto(base + "#star/constructor/toString"); await page.waitForTimeout(500);
       ok(!(await broken()), vp.name + ": an address that names nothing draws the star");
       await page.goto(base + "#star/health"); await page.waitForTimeout(900);
@@ -443,7 +419,7 @@ async function openWith(ctx, noHandler) {
       await page.click('#sPanel .btn[data-lifetick="walk"]'); await page.waitForTimeout(700);
       ok(wrote("data/life.jsonl", /"op":"done","id":"walk","day":"\d{4}/) && /Done today/.test(await txt("#sPanel")), vp.name + ": marking a routine done writes to life.jsonl");
       await page.click('#sPanel [data-lifeedit]'); await page.fill("#lfN", "Morning <b>walk"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
-      ok(wrote("data/life.jsonl", /Morning <b>walk/) && await page.locator("#sPanel h1 b, #sFront b").count() === 0, vp.name + ": a renamed routine is saved and shown as plain text");
+      ok(wrote("data/life.jsonl", /Morning <b>walk/) && await page.locator("#sPanel h1 b").count() === 0, vp.name + ": a renamed routine is saved and shown as plain text");
       await page.goto(base + "#star/own"); await page.waitForTimeout(700); await page.click("#sPanel [data-lifeadd]");
       await page.fill("#lfN", "Learn to sail"); await page.selectOption("#lfK", "aim"); await page.click("[data-lifesave]"); await page.waitForTimeout(700);
       ok(wrote("data/life.jsonl", /"n":"Learn to sail","area":"own","kind":"aim"/) && /Learn to sail/.test(await txt("#sPanel")), vp.name + ": an aim added in an empty area is saved and shown");
@@ -498,7 +474,7 @@ async function openWith(ctx, noHandler) {
       await page.goto(base + "#star"); await page.waitForTimeout(500);
       for (const t of ["light", "mid", "dark"]) { await page.goto(base + "#today"); await page.selectOption("#theme", t); await page.goto(base + "#star"); await page.waitForTimeout(400); ok(!(await broken()), vp.name + ": the star draws in the " + t + " look"); }
       await page.goto(base + "#today"); await page.selectOption("#theme", "auto"); await page.waitForTimeout(200);
-      ok(await page.evaluate(() => getComputedStyle(document.body).overflowY) !== "hidden" && await page.evaluate(() => !SKY.cv.isConnected), vp.name + ": the other pages scroll as before and the scene rests");
+      ok(await page.evaluate(() => getComputedStyle(document.body).overflowY) !== "hidden" && await page.evaluate(() => !document.querySelector("#sSky")), vp.name + ": the other pages scroll as before and the scene rests");
     }
     await page.click("#fresh"); await page.waitForTimeout(800);
     ok(wrote("data/refresh.jsonl", /"at":"\d{4}-/), vp.name + ": Refresh asks the PC through refresh.jsonl");
@@ -550,7 +526,7 @@ async function openWith(ctx, noHandler) {
   }
 
   /* ---------- the game: ranks, the star, the cards, promotions and proof ---------- */
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "pc", width: 1366, height: 900 }].filter(v => !process.env.VP || v.name === process.env.VP)) {
     const phone = vp.width < 900, G = (s) => vp.name + " game: " + s;
     const lifeAt = new Date().toISOString();
     const L = o => JSON.stringify(o) + "\n";
@@ -589,16 +565,14 @@ async function openWith(ctx, noHandler) {
     ok(reportsOf().length === 1 && puts.filter(x => x.path === "data/game.jsonl").length === 1, G("all of them in one write, one commit"));
     ok(new Set(rankLines().map(r => r.area)).size === rankLines().length, G("one line for each area"));
     const star = await page.evaluate(() => [GAME.G.star, LIFE_AREAS.map(a => GAME.G.areas[a.k].rank)].join("|"));
-    ok(await page.locator(".s-lab").count() === 8 && (await page.locator(".s-lab").first().textContent()).match(/Stone|Glass|Crystal|Gold|Crown|empty/), G("the names carry their rank (" + star + ")"));
-    ok(await page.locator(".s-lab .gp i").count() === 4 * (await page.evaluate(() => GAME.G.held.length)), G("four pips for each area that holds something"));
-    ok(await page.locator(".s-lab.g-lab").first().getAttribute("aria-label") !== null, G("a label is read with its rank"));
-    ok(await page.evaluate(() => SKY.lvl === GAME.G.star || SKY.lvl === 2) && await page.evaluate(() => LIFE_AREAS[0].c === "#7384ea" && SKY_LOOK.dark.b0 === "#1a4a5a"), G("the space follows the star rank and LIFE_AREAS and SKY_LOOK are left as they were"));
+    ok(await page.evaluate(() => SKY.peek().areas.length === 8 && SKY.peek().areas.every(a => !a.sub || a.sub === gameName(GAME.G.areas[a.k].rank)) && SKY.peek().areas.some(a => a.sub)), G("the names carry their rank (" + star + ")"));
+    ok(await page.evaluate(() => LIFE_AREAS[0].c === "#7384ea"), G("LIFE_AREAS keeps its colours"));
     ok(await page.locator(".s-gc").count() === 3 && await page.evaluate(() => document.querySelector("#sDeck .box").classList.contains("s-tod")), G("Today stays first, then three cards"));
     ok(phone ? await page.locator(".g-slim").isHidden() : (await page.textContent(".g-slim")).match(/^\S+ ?\d+ stars? earned . Your star: \w+$/) && await page.evaluate(() => document.querySelector("#sDeck").firstElementChild.classList.contains("g-slim")), G(phone ? "the slim line is for the wide screen only" : "one slim line with the stars and the rank sits above Today"));
     const heads = await page.evaluate(() => [].map.call(document.querySelectorAll(".s-gc h3"), h => h.firstChild.textContent.trim()));
     ok(heads.join() === "Your year,Your areas,Waiting for proof", G("Your year, Your areas, Waiting for proof (" + heads + ")"));
-    const yr = await page.evaluate(() => [lifeYear(), GAME.G.ring.n, (document.querySelector(".g-year .s-hj").textContent.match(/\d+/) || [])[0], GAME.G.ring.start, GAME.G.ring.end, SKY.year]);
-    ok(yr[0] === yr[1] && String(yr[1]) === yr[2] && yr[5] === yr[0], G("the year label, lifeYear() and the ring of the rules are the same (" + yr + ")"));
+    const yr = await page.evaluate(() => [lifeYear(), GAME.G.ring.n, (document.querySelector(".g-year .s-hj").textContent.match(/\d+/) || [])[0], GAME.G.ring.start, GAME.G.ring.end]);
+    ok(yr[0] === yr[1] && String(yr[1]) === yr[2], G("the year label, lifeYear() and the ring of the rules are the same (" + yr + ")"));
     ok(yr[3] === day(-30) && yr[4] === day(-30).replace(/^\d{4}/, y => +y + 1), G("year 1 runs from the start day to its next anniversary (" + yr[3] + " to " + yr[4] + ")"));
     ok(/Your star: \w+\./.test(await page.textContent(".g-line")) && (await page.textContent(".g-line")).split(/ and | do/).length < 5, G("the star line names its rank"));
     ok(!(await wideOf(page)) , G("no sideways scroll"));
@@ -892,8 +866,8 @@ async function openWith(ctx, noHandler) {
       if (!body) await page.route("https://api.github.com/**/contents/data/game.jsonl", r => r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sha: "s1", size: 2000000 }) }) : r.fallback());
       errs = []; page.on("pageerror", e => errs.push(String(e)));
       await page.goto(base + "#star"); await page.waitForSelector("#sStage"); await page.waitForTimeout(2500);
-      ok(await page.locator(".s-gc").count() === 0 && await page.locator(".s-lab .gp").count() === 0 && await page.locator("#gov").count() === 0, G("a " + label + " game file: the star looks as it does today"));
-      ok(/\d+%|thing|empty/.test(await page.textContent(".s-lab")) && await page.evaluate(() => SKY.lvl === null && SKY.col === null), G("a " + label + " game file: the percent labels and the plain colours stay"));
+      ok(await page.locator(".s-gc").count() === 0 && await page.locator("#gov").count() === 0, G("a " + label + " game file: the star looks as it does today"));
+      ok(await page.evaluate(() => SKY.peek().areas.every(a => /^(\d+%)?$/.test(a.sub)) && SKY.peek().areas.some(a => a.sub)), G("a " + label + " game file: the percent stays beside the names"));
       ok(files["data/game.jsonl"] === (body || "x") && reportsOf().length === 0, G("a " + label + " game file is never overwritten"));
       ok(errs.length === 0, G("a " + label + " game file: no script error"));
       await ctx.close();
@@ -909,25 +883,25 @@ async function openWith(ctx, noHandler) {
   {
     reset();
     const lifeAt = new Date().toISOString(), L = o => JSON.stringify(o) + "\n";
-    files["data/life.jsonl"] = ["a", "b", "c"].map((id, i) => L({ op: "set", id: "r" + id, n: "Routine " + id.toUpperCase(), area: "work", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], at: lifeAt })).join("");      // no times: all three are "any time today", whatever the hour
+    files["data/life.jsonl"] = ["a", "b", "c"].map((id, i) => L({ op: "set", id: "r" + id, n: "Routine " + id.toUpperCase(), area: "work", kind: "routine", days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", at: lifeAt })).join("");      // from midnight: all three are already open, whatever the hour
     delete files["data/game.jsonl"];
     const cc = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" }), pc = await openWith(cc), ce = [];
     pc.on("pageerror", e => ce.push(String(e)));
     await pc.goto(base + "#star"); await pc.waitForSelector("#sStage"); await pc.waitForTimeout(2500);
     const dones = () => (files["data/life.jsonl"] || "").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(o => o.op === "done");
-    const first = pc.locator(".s-panel .s-tod .s-up .s-tick").first(), box = await first.boundingBox();
-    ok(box && await pc.locator(".s-panel .s-tod .s-up .s-tick").count() === 2, "phone: the closed Today card shows the next two routines (" + (box ? "found" : "missing") + ")");
+    const first = pc.locator(".s-panel .s-nxt .s-go"), box = await first.boundingBox();
+    ok(box && box.y + box.height < 844 - 60 && /Routine A/.test(await pc.textContent(".s-nxt b")), "phone: the closed glass shows the next routine with its button (" + (box ? "found" : "missing") + ")");
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     await pc.mouse.click(cx, cy); await pc.waitForTimeout(950);
     await pc.mouse.click(cx, cy); await pc.waitForTimeout(900);
     ok(dones().length === 1 && dones()[0].id === "ra", "phone: a second tap soon after, in the place where the next routine slid in, does not tick it (" + dones().map(d => d.id + (d.undo ? "-undo" : "")) + ")");
     await pc.waitForTimeout(1200);
-    await pc.locator(".s-panel .s-tod .s-up .s-tick").first().click(); await pc.waitForTimeout(900);
+    await pc.locator(".s-panel .s-nxt .s-go").click(); await pc.waitForTimeout(900);
     ok(dones().length === 2 && dones()[1].id === "rb", "phone: a tap after a pause counts again (" + dones().length + ")");
-    ok(ce.length === 0, "phone: no script error on the closed card");
+    ok(ce.length === 0, "phone: no script error on the closed glass");
     await cc.close();
   }
-  /* without WebGL the star is drawn flat and keeps its ranks and colours */
+  /* without WebGL only the gas is missing */
   {
     reset();
     const b2 = await chromium.launch(Object.assign(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}, { args: ["--disable-gpu", "--disable-webgl", "--disable-3d-apis"] }));
@@ -936,13 +910,9 @@ async function openWith(ctx, noHandler) {
     await p3.goto(base + "#star"); await p3.waitForSelector("#sStage"); await p3.waitForTimeout(2500);
     if (await p3.locator("#gov").count()) await p3.click("#gov");
     await p3.waitForTimeout(500);
-    const fl = await p3.evaluate(() => ({ gl: skyOk(), tiles: document.querySelectorAll("#sFlat .s-tile").length, on: document.querySelectorAll("#sFlat .s-tile.on").length, gold: document.getElementById("sStage").style.getPropertyValue("--s-gold"), bg: document.getElementById("sStage").style.getPropertyValue("--s-bg"),
-      col: [].slice.call(document.querySelectorAll("#sFlat .s-tile")).slice(0, 8).map(t => t.style.getPropertyValue("--a")), pips: document.querySelectorAll(".s-lab .gp i").length, held: GAME.G.held.length, ranks: LIFE_AREAS.map(a => GAME.G.areas[a.k].rank) }));
-    ok(!fl.gl && fl.tiles === 24, "flat fallback: the star is drawn without WebGL (" + fl.tiles + " tiles)");
-    ok(fl.pips === 4 * fl.held && fl.held > 0, "flat fallback: labels carry rank and four pips");
-    ok(fl.gold !== "" && /radial-gradient/.test(fl.bg), "flat fallback: the space colours come from the star rank");
-    ok(fl.col.some(c => /^#/.test(c) && c !== "#7384ea") && fl.col[0] !== "", "flat fallback: crystals follow their area's rank (" + fl.ranks + ")");
-    ok(e3.length === 0 && !(await wideOf(p3)), "flat fallback: no script error, no sideways scroll");
+    const fl = await p3.evaluate(() => { const c = document.querySelector("#sSky"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 600) n++; return { gl: SKY.ok(), n, dark: d[3] === 255, names: SKY.peek().boxes.filter(b => /^a\d$/.test(b.key)).length, gas: getComputedStyle(document.querySelector("#sGas")).visibility }; });
+    ok(!fl.gl && fl.dark && fl.n > 200 && fl.names === 8 && fl.gas === "hidden", "no WebGL: the stars, the lines and the eight names are drawn on a plain night (" + JSON.stringify(fl) + ")");
+    ok(e3.length === 0 && !(await wideOf(p3)), "no WebGL: no script error, no sideways scroll");
     await c3.close(); await b2.close();
   }
   await browser.close(); server.close();
