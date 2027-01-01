@@ -340,6 +340,7 @@ function plDraw(){
   plNight(/^star(\/|$)/.test(r));
   document.body.classList.toggle("hung", r.split("/")[0] === "balance");
   document.body.classList.toggle("dash", r.split("/")[0] === "board");
+  if(window.SKY_NEW && window.sBehind) window.sBehind(M);      // the new sky lies behind every page (star2.js)
   try{
     if(r === "star" || r.indexOf("star/") === 0) vStar(M);
     else if(r.split("/")[0] === "balance") BAL.draw(M);
@@ -801,6 +802,7 @@ function vMore(){
     '<div class="f"><label>Access token' + (token ? " (one is saved on this device)" : "") + '</label><input id="mTok" type="password" placeholder="' + (token ? "Leave empty to keep it" : "Paste the token") + '" autocomplete="off"></div>' +
     '<button class="btn pri" data-save="1">Save</button><p class="note">The token stays on this device only.</p></div>' +
     '<div class="box"><h3>Look</h3><div class="seg" role="group" aria-label="Look">' + [["auto","Follow device"],["light","Bright"],["mid","Parchment"],["dark","Dark"]].map(function(o){ return '<button class="btn" data-look="' + o[0] + '" aria-pressed="' + (window.plTheme.get() === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>' +
+    '<div class="box"><h3>The sky</h3><div class="seg" role="group" aria-label="The sky">' + [["", "Today\'s"], ["1", "New, on trial"]].map(function(o){ return '<button class="btn" data-newsky="' + o[0] + '" aria-pressed="' + (window.SKY_NEW === (o[0] === "1")) + '">' + o[1] + '</button>'; }).join("") + '</div><p class="note">The new sky has planets and lies behind every page. This device only; you can go back at any time.</p></div>' +
     '<div class="box"><h3>Other views</h3><a class="btn" style="display:inline-block;text-decoration:none" href="#balance">Balance, the hanging mobile</a></div>' +
     '<div class="box"><h3>Notifications</h3><div id="pushWrap"></div></div>' +
     '<div class="box"><h3>Sending</h3><p>' + (queue.length ? queue.length + " change" + (queue.length > 1 ? "s" : "") + " waiting to send." : "Everything is sent.") + '</p>' +
@@ -1165,6 +1167,7 @@ document.addEventListener("click", function(ev){
     plToast("Saved."); plLoad(); return;
   }
   if((x = t.closest("[data-look]"))){ setLook(x.getAttribute("data-look")); return; }
+  if((x = t.closest("[data-newsky]"))){ setSky(x.getAttribute("data-newsky")); return; }
   if(t.closest("[data-flush]")){ flushQueue().then(function(){ plToast(queue.length ? "Still waiting: no connection." : "Everything is sent."); plDraw(); }); return; }
   if(t.closest("[data-repair]")){ repairInstall(); return; }
 });
@@ -1174,6 +1177,8 @@ window.addEventListener("hashchange", function(){ vToday.keep = {}; vToday.early
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ plLoad(); plUpdate(); pushRepair(); } });
 $("fresh").onclick = plRefresh;
 /* One choice, two places: the control in the top bar and the Look box in More stay in step. */
+/* The sky is chosen before the page is built (skypick.js), so a change opens the app again, on the star. */
+function setSky(v){ if((v === "1") === window.SKY_NEW) return; putRaw("pl.newsky", v === "1" ? "1" : "0"); putRaw("pl.newsky.try", "0"); putRaw("pl.skylean", "0"); if(getRaw("pl.newsky") !== (v === "1" ? "1" : "0")){ plToast("This browser does not let the app remember it."); return; } history.replaceState(null, "", "#star"); location.reload(); }
 function setLook(v){ window.plTheme.set(v); $("theme").value = window.plTheme.get(); if(route() === "more") vMore(); }
 $("theme").value = window.plTheme.get();
 $("theme").onchange = function(){ setLook(this.value); };

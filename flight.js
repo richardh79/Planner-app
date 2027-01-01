@@ -135,7 +135,7 @@ document.addEventListener("submit", function(e){
 });
 /* After a finished job the list moves: the second tap of a double tap is dropped, because another job has taken that place by then. */
 document.addEventListener("click", function(ev){
-  var b = ev.target.closest && $("sStage") && ev.target.closest(".s-now .s-go,.s-step .s-go,.s-step .btn,.f-row .btn"); if(!b) return;
+  var b = ev.target.closest && $("sPage") && ev.target.closest(".s-now .s-go,.s-step .s-go,.s-step .btn,.f-row .btn"); if(!b) return;
   if(b.matches("[data-flyundo]")){ if(Date.now() - flyTell.at < 600){ ev.stopPropagation(); ev.preventDefault(); } return; }      // Undo takes the place of Done: the second tap of a double tap is not an Undo
   if(Date.now() - flyTell.at < 700){ ev.stopPropagation(); ev.preventDefault(); return; }
   flyTell.at = Date.now(); if(b.matches("[data-d],[data-flyask]")) return;

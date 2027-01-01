@@ -201,7 +201,7 @@ var DASH = (function(){
     if($("dNone")) $("dNone").hidden = !!n || !q;
   }
   function draw(M){
-    if(!$("dScene")){ var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.id = "dScene"; s.setAttribute("viewBox", "0 0 1440 900"); s.setAttribute("preserveAspectRatio", "xMidYMax slice"); s.setAttribute("aria-hidden", "true"); s.innerHTML = SCENE; document.body.appendChild(s); }
+    if(!window.SKY_NEW && !$("dScene")){ var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.id = "dScene"; s.setAttribute("viewBox", "0 0 1440 900"); s.setAttribute("preserveAspectRatio", "xMidYMax slice"); s.setAttribute("aria-hidden", "true"); s.innerHTML = SCENE; document.body.appendChild(s); }
     var r = route().split("/"), id = r.slice(2).join("/"), k = LIFE_AREAS.some(function(d){ return d.k === r[1]; }) ? r[1] : null, main = $("main"), j;
     if(r[1] === "p" && id){ try{ id = decodeURIComponent(id); }catch(e){} project(M, id); }
     else { var S = model(M); main.innerHTML = '<div id="dPage">' + (k ? area(S, k) : home(S)) + '</div>'; if(k) sift(); }
