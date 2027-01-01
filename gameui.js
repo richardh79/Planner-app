@@ -235,7 +235,7 @@ function gameMoment(){
   d.innerHTML = '<div class="k">' + esc(k) + '</div><h2 id="govT">' + esc(h) + '</h2><p>' + esc(p) + '</p>' + extra + '<button class="gbt" data-govx="1">Continue</button>';
   document.body.appendChild(d);
   var b = d.querySelector("button"); if(b) b.focus({preventScroll:true});
-  if(!w && $("sStage")) list.forEach(function(m2){ SKY.cheer(m2.area); });
+  if(!w && $("sPage")) list.forEach(function(m2){ SKY.cheer(m2.area); });
 }
 function gameMomentClose(){
   var d = $("gov"), b = GAME.back; if(d) d.remove();

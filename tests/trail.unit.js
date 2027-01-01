@@ -1,8 +1,8 @@
 // The times of the stars, alone: real days stay, estimated days are spread between them, and the lanes always fill the sky.
-//   node tests/trail.unit.js
+//   node tests/trail.unit.js [trail2.js]        the rules of the new sky are in trail2.js; without a name both are run
 const fs = require("fs"), path = require("path"), vm = require("vm");
 let fail = 0; const ok = (c, n, d) => { if (!c) fail++; console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  " + (d || ""))); };
-const src = fs.readFileSync(path.join(__dirname, "..", "trail.js"), "utf8"), box = vm.createContext({ Math, Object, Date, String, isNaN });
+const src = fs.readFileSync(path.join(__dirname, "..", process.argv[2] || "trail.js"), "utf8"), box = vm.createContext({ Math, Object, Date, String, isNaN });
 vm.runInContext(src.slice(src.indexOf("/* TRAIL-START */"), src.indexOf("/* TRAIL-END */")), box);
 const D = 86400000, now = +new Date(2031, 4, 20, 12), st = (g, done, t) => ({ gate: g, done: done || 0, t: t == null ? null : t, est: false }), up = l => l.every((s, i) => !i || s.t > l[i - 1].t);
 ok(box.trMs("2031-05-20") === now && box.trMs("2031-05-20", 0) === now - D / 2 && box.trMs("") === null && box.trMs("next week") === null, "a day stands at noon, and what is not a day is nothing");
@@ -18,4 +18,6 @@ for (const ns of [[0,0,0,0,0,0,0,0], [40,2,5,3,2,1,1,0]]) { const L = box.trLane
   ok(Math.abs(sum - 8) < 1e-9 && edge && Math.min(...L.map(l => l.w)) > .3, "eight lanes side by side fill the sky, and an empty area keeps its place (" + ns + ")"); }
 ok(box.trLanes([40,2,5,3,2,1,1,0])[0].w > 2 * box.trLanes([40,2,5,3,2,1,1,0])[1].w, "an area with many lines gets more room");
 { const a = box.trReach([], now), b = box.trReach([now - 400 * D, now + 90000 * D], now); ok(a.back === 150 && a.ahead === 156 && b.back === 500 && b.ahead === 6000, "the sky reaches at least four months each way, as far as the data, and no further than it can be drawn", JSON.stringify([a, b])); }
+if (box.trTod) { const m = now - D / 2, x = o => box.trTod({ t: now, done: 0, ...o }, m); ok(x({}) && x({ t: now - 9 * D, press: true }) && x({ done: now }) && !x({ est: true }) && !x({ t: now + D }) && !x({ done: now - D }), "what waits, has a time or was finished today belongs to today, an estimate does not"); }
+if (!process.argv[2]) fail += require("child_process").spawnSync(process.execPath, [__filename, "trail2.js"], { stdio: "inherit" }).status;
 console.log(fail ? fail + " FAILED" : "all passed"); process.exit(fail ? 1 : 0);

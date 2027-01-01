@@ -38,9 +38,16 @@ function check(files, label) {
 let fail = 0;
 for (const page of ["planner.html"]) {
   const html = fs.readFileSync(path.join(ROOT, page), "utf8");
-  const scripts = [...html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m => m[1]);
-  if (!scripts.length) { console.log("FAIL " + page + ": no scripts found"); fail++; continue; }
-  fail += check(scripts, page);
+  /* the two skies: skypick.js writes the scripts of one of them in its own place, so the page is checked once with each */
+  const named = [...html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m => m[1]);
+  if (!named.length) { console.log("FAIL " + page + ": no scripts found"); fail++; continue; }
+  const pick = fs.readFileSync(path.join(ROOT, "skypick.js"), "utf8"), head = named.indexOf("skypick.js"), at = named.lastIndexOf("skypick.js");
+  for (const on of ["0", "1"]) {
+    const out = [], box = { window: {}, localStorage: { getItem: () => on }, document: { write: t => out.push(t) } }; require("vm").createContext(box); require("vm").runInContext(pick, box); require("vm").runInContext(pick, box);
+    const set = out.slice(1).map(t => /src="([^"?]+)/.exec(t)[1]), list = named.slice(0, at).filter((f, i) => i !== head).concat(set, named.slice(at + 1)), sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+    fail += check(["skypick.js"].concat(list), page + (on === "1" ? " with the new sky" : ""));
+    const gone = out.map(t => /(?:src|href)="([^"]+)"/.exec(t)[1]).filter(f => !sw.includes('"./' + f + '"')); if (gone.length) { console.log("FAIL sw.js does not keep " + gone.join(", ")); fail++; }
+  }
 }
 fail += check(["sw.js"], "sw.js");
 process.exit(fail ? 1 : 0);

@@ -31,6 +31,13 @@ installed earlier still work. Nothing else may be added to them.
 
 ## The star
 
+Two skies for a while. Today's one is described here. A new one is on trial, off until it is turned on under More, "The sky", and
+only on that device: `skypick.js` loads `sky2.js`, `trail2.js`, `star2.js`, `star2.css` and `cosmos.js` in place of `sky.js`, `trail.js`,
+`star.js` and `star.css`. In the new one a star opens into its planets (a phase, his to-dos, what waits for him) with their steps as
+moons, each orbit is a clock that is full at 12, a finished step is tied to the past and shows what comes next, and the sky lies behind
+every page. A slow device gives up the blur of the glass first, then some sharpness of the gas, and remembers it. When one of the two
+has won, the other set and `skypick.js` go; this is the one exception to the rule at the end of this file.
+
 The app opens on the star page (`star.js`, `star.css`): the whole life as one sky. The goal is one bright star, the eight
 areas are bands of light, every project, aim and routine is a line in its area, and every step is a star with a time: lit when
 it is done, a ring when it is ahead, beating when it waits for today. Fine dust is the routines kept, day by day.
